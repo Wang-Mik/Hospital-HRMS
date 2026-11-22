@@ -262,7 +262,7 @@ export const PayrollManagement: React.FC = () => {
 
         const netPay = dbNetPay > 0 ? dbNetPay : Math.max(0, grossPay - tax - si - dbOther);
         const periodLabel = s.run_start_date && s.run_end_date
-          ? `${s.run_start_date} – ${s.run_end_date}`
+          ? `${s.run_start_date} - ${s.run_end_date}`
           : (s.run_id || t('payroll.kpi_default_period', 'Kỳ Quyết Toán'));
 
         const rateFromDb = Number(s.base_hourly_rate) || (serverPayRate?.base_hourly_rate ? Number(serverPayRate.base_hourly_rate) : 0);
@@ -305,7 +305,7 @@ export const PayrollManagement: React.FC = () => {
   const runs: PayrollRunItem[] = (serverRuns && serverRuns.length > 0)
     ? serverRuns.map((r: any) => ({
         id: r.id,
-        period_label: `${r.start_date} – ${r.end_date}`,
+        period_label: `${r.start_date} - ${r.end_date}`,
         start_date: r.start_date,
         end_date: r.end_date,
         employee_count: Number(r.employee_count) || 0,
@@ -320,7 +320,7 @@ export const PayrollManagement: React.FC = () => {
     ? serverElections.map((e: any) => ({
         id: e.id,
         bank_name: e.bank_name,
-        account_number: `•••• •••• •••• ${e.account_number?.slice(-4) || '••••'}`,
+        account_number: `**** **** **** ${e.account_number?.slice(-4) || '****'}`,
         account_holder: (e.account_holder || currentStaffName).toUpperCase(),
         routing_number: e.routing_number || '',
         is_primary: Boolean(e.is_primary)
@@ -352,6 +352,17 @@ export const PayrollManagement: React.FC = () => {
       style: 'currency',
       currency: 'VND'
     }).format(val || 0);
+  };
+
+  const handlePrintPaySlip = () => {
+    document.body.classList.add('wd-printing-payslip');
+    const cleanup = () => {
+      document.body.classList.remove('wd-printing-payslip');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+    setTimeout(cleanup, 1000);
   };
 
   const currentNet = slips[0]?.net_pay || 0;
@@ -426,7 +437,7 @@ export const PayrollManagement: React.FC = () => {
         </div>
         <div className="flex-grow-1">
           <div className="fw-bold text-dark" style={{ fontSize: '13px' }}>
-            {t('payroll.askhr_title', 'Hỗ trợ Tiền lương')} &bull; {t('payroll.askhr_sub', 'Quyết toán thuế & Chuyển khoản trực tiếp')}
+            {t('payroll.askhr_title', 'Hỗ trợ Tiền lương')} | {t('payroll.askhr_sub', 'Quyết toán thuế & Chuyển khoản trực tiếp')}
           </div>
           <div className="text-muted" style={{ fontSize: '12px' }}>
             {t('payroll.askhr_desc', 'Thắc mắc về thuế TNCN, đóng BHXH bắt buộc hoặc phụ cấp trực đêm hồi sức? Liên hệ')}{' '}
@@ -468,67 +479,69 @@ export const PayrollManagement: React.FC = () => {
       {/* Tab 1: My Pay Slips */}
       {activeTab === 'slips' && (
         <div>
-          {/* Income Summary KPI Cards */}
-          <Row className="g-3 mb-4">
-            <Col xs={12} sm={6} lg={3}>
-              <div className="wd-card mb-0 p-3">
-                <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-                  {t('payroll.kpi_recent_net', 'Thực Lĩnh Kỳ Gần Nhất')}
-                </div>
-                <div className="fw-bold text-dark mt-1 font-mono" style={{ fontSize: '22px' }}>
-                  {formatCurrency(currentNet)}
-                </div>
-                <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                  {t('payroll.kpi_period_prefix', 'Kỳ:')} {slips[0]?.period_label || t('payroll.kpi_default_period', 'Kỳ quyết toán')}
-                </div>
-              </div>
-            </Col>
-            <Col xs={12} sm={6} lg={3}>
-              <div className="wd-card mb-0 p-3">
-                <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-                  {t('payroll.kpi_base_monthly', 'Lương Cơ Bản Tháng')}
-                </div>
-                <div className="fw-bold text-dark mt-1 font-mono" style={{ fontSize: '22px' }}>
-                  {formatCurrency(currentBasePay)}
-                </div>
-                <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                  {currentBaseRate > 0 ? `${formatCurrency(currentBaseRate)} ${t('payroll.kpi_rate_suffix', '/ giờ • ')}` : ''}{serverPayRate?.tax_tier || user?.role || t('payroll.kpi_hospital_quota', 'Định mức bệnh viện')}
-                </div>
-                {!serverPayRate?.is_salary_increment_hidden && serverPayRate?.last_salary_increment_date && (
-                  <div className="text-success mt-1 d-flex align-items-center gap-1" style={{ fontSize: '11px' }}>
-                    <CheckCircle2 size={12} />
-                    <span>{t('admin.last_increment_date', 'Ngày tăng lương cuối')}: {String(serverPayRate.last_salary_increment_date).slice(0, 10)}</span>
+          {/* Income Summary KPI Cards - shown only when staff has payslips */}
+          {slips.length > 0 && (
+            <Row className="g-3 mb-4">
+              <Col xs={12} sm={6} lg={3}>
+                <div className="wd-card mb-0 p-3">
+                  <div className="text-muted fw-semibold" style={{ fontSize: '11.5px' }}>
+                    {t('payroll.kpi_recent_net', 'Thực Lĩnh Kỳ Gần Nhất')}
                   </div>
-                )}
-              </div>
-            </Col>
-            <Col xs={12} sm={6} lg={3}>
-              <div className="wd-card mb-0 p-3">
-                <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-                  {t('payroll.kpi_night_diff', 'Phụ Cấp Trực Đêm')}
+                  <div className="fw-bold text-dark mt-1 font-mono" style={{ fontSize: '22px' }}>
+                    {formatCurrency(currentNet)}
+                  </div>
+                  <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
+                    {t('payroll.kpi_period_prefix', 'Kỳ:')} {slips[0]?.period_label || t('payroll.kpi_default_period', 'Kỳ quyết toán')}
+                  </div>
                 </div>
-                <div className="fw-bold text-dark mt-1 font-mono" style={{ fontSize: '22px', color: 'var(--wd-blue)' }}>
-                  +{formatCurrency(currentNightDiff)}
+              </Col>
+              <Col xs={12} sm={6} lg={3}>
+                <div className="wd-card mb-0 p-3">
+                  <div className="text-muted fw-semibold" style={{ fontSize: '11.5px' }}>
+                    {t('payroll.kpi_base_monthly', 'Lương Cơ Bản Tháng')}
+                  </div>
+                  <div className="fw-bold text-dark mt-1 font-mono" style={{ fontSize: '22px' }}>
+                    {formatCurrency(currentBasePay)}
+                  </div>
+                  <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
+                    {currentBaseRate > 0 ? `${formatCurrency(currentBaseRate)} ${t('payroll.kpi_rate_suffix', '/ giờ | ')}` : ''}{serverPayRate?.tax_tier || user?.role || t('payroll.kpi_hospital_quota', 'Định mức bệnh viện')}
+                  </div>
+                  {!serverPayRate?.is_salary_increment_hidden && serverPayRate?.last_salary_increment_date && (
+                    <div className="text-success mt-1 d-flex align-items-center gap-1" style={{ fontSize: '11px' }}>
+                      <CheckCircle2 size={12} />
+                      <span>{t('admin.last_increment_date', 'Ngày tăng lương cuối')}: {String(serverPayRate.last_salary_increment_date).slice(0, 10)}</span>
+                    </div>
+                  )}
                 </div>
-                <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                  {slips[0]?.night_hours ? `${slips[0].night_hours} ${t('payroll.kpi_night_sub_hours', 'giờ trực ca đêm / hồi sức')}` : t('payroll.kpi_night_sub_default', 'Phụ cấp trực cấp cứu ca đêm')}
+              </Col>
+              <Col xs={12} sm={6} lg={3}>
+                <div className="wd-card mb-0 p-3">
+                  <div className="text-muted fw-semibold" style={{ fontSize: '11.5px' }}>
+                    {t('payroll.kpi_night_diff', 'Phụ Cấp Trực Đêm')}
+                  </div>
+                  <div className="fw-bold text-dark mt-1 font-mono" style={{ fontSize: '22px', color: 'var(--wd-blue)' }}>
+                    +{formatCurrency(currentNightDiff)}
+                  </div>
+                  <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
+                    {slips[0]?.night_hours ? `${slips[0].night_hours} ${t('payroll.kpi_night_sub_hours', 'giờ trực ca đêm / hồi sức')}` : t('payroll.kpi_night_sub_default', 'Phụ cấp trực cấp cứu ca đêm')}
+                  </div>
                 </div>
-              </div>
-            </Col>
-            <Col xs={12} sm={6} lg={3}>
-              <div className="wd-card mb-0 p-3">
-                <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-                  {t('payroll.kpi_ot_title', 'Thù Lao Tăng Ca Lâm Sàng')}
+              </Col>
+              <Col xs={12} sm={6} lg={3}>
+                <div className="wd-card mb-0 p-3">
+                  <div className="text-muted fw-semibold" style={{ fontSize: '11.5px' }}>
+                    {t('payroll.kpi_ot_title', 'Thù Lao Tăng Ca Lâm Sàng')}
+                  </div>
+                  <div className="fw-bold text-dark mt-1 font-mono" style={{ fontSize: '22px', color: 'var(--wd-amber)' }}>
+                    +{formatCurrency(currentOT)}
+                  </div>
+                  <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
+                    {slips[0]?.overtime_hours ? `${slips[0].overtime_hours} ${t('payroll.kpi_ot_sub_hours', 'giờ hỗ trợ ngoài giờ')}` : t('payroll.kpi_ot_sub_default', 'Thù lao hỗ trợ ca mổ khẩn')}
+                  </div>
                 </div>
-                <div className="fw-bold text-dark mt-1 font-mono" style={{ fontSize: '22px', color: 'var(--wd-amber)' }}>
-                  +{formatCurrency(currentOT)}
-                </div>
-                <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                  {slips[0]?.overtime_hours ? `${slips[0].overtime_hours} ${t('payroll.kpi_ot_sub_hours', 'giờ hỗ trợ ngoài giờ')}` : t('payroll.kpi_ot_sub_default', 'Thù lao hỗ trợ ca mổ khẩn')}
-                </div>
-              </div>
-            </Col>
-          </Row>
+              </Col>
+            </Row>
+          )}
 
           {/* Pay Slips History Table */}
           <div className="wd-card">
@@ -586,7 +599,7 @@ export const PayrollManagement: React.FC = () => {
                         </td>
                         <td>
                           <span className="font-mono" style={{ color: 'var(--wd-red)' }}>
-                            -{formatCurrency(slip.tax_deductions + slip.social_insurance)}
+                            -{formatCurrency(slip.tax_deductions + slip.social_insurance + slip.other_deductions)}
                           </span>
                         </td>
                         <td>
@@ -671,7 +684,7 @@ export const PayrollManagement: React.FC = () => {
                       </td>
                       <td className="fw-medium text-dark">{elec.bank_name}</td>
                       <td className="font-mono text-dark">{elec.account_number}</td>
-                      <td className="font-mono text-muted">{elec.routing_number || '—'}</td>
+                      <td className="font-mono text-muted">{elec.routing_number || '-'}</td>
                       <td className="text-dark fw-semibold">{elec.account_holder}</td>
                       <td>
                         <span className="wd-badge-neutral">
@@ -710,48 +723,6 @@ export const PayrollManagement: React.FC = () => {
       {/* Tab 3: Payroll Run Cycles */}
       {activeTab === 'runs' && (
         <div>
-          <Row className="g-3 mb-4">
-            <Col xs={12} sm={6} lg={4}>
-              <div className="wd-card mb-0 p-3">
-                <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-                  {t('payroll.kpi_total_disbursed', 'Tổng Chi Trả Chu Kỳ')}
-                </div>
-                <div className="fw-bold text-dark mt-1 font-mono" style={{ fontSize: '22px' }}>
-                  {formatCurrency(runs.reduce((acc, r) => acc + (Number(r.total_disbursed) || 0), 0))}
-                </div>
-                <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                  {t('payroll.kpi_disbursed_sub', 'Tổng kinh phí quyết toán qua các đợt chi trả')}
-                </div>
-              </div>
-            </Col>
-            <Col xs={12} sm={6} lg={4}>
-              <div className="wd-card mb-0 p-3">
-                <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-                  {t('payroll.kpi_latest_run', 'Đợt Quyết Toán Gần Nhất')}
-                </div>
-                <div className="fw-bold mt-1 font-mono" style={{ fontSize: '22px', color: 'var(--wd-amber)' }}>
-                  {runs[0] ? runs[0].period_label : t('payroll.kpi_no_run', 'Chưa có đợt nào')}
-                </div>
-                <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                  {runs[0] ? `${runs[0].employee_count} ${t('payroll.kpi_staff_suffix', 'nhân sự •')} ${runs[0].status}` : t('payroll.kpi_no_data', 'Chưa có dữ liệu')}
-                </div>
-              </div>
-            </Col>
-            <Col xs={12} sm={6} lg={4}>
-              <div className="wd-card mb-0 p-3">
-                <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-                  {t('payroll.kpi_auto_transfer', 'Tự Động Hóa Chuyển Khoản')}
-                </div>
-                <div className="fw-bold mt-1 font-mono" style={{ fontSize: '22px', color: 'var(--wd-green)' }}>
-                  {runs.length > 0 ? t('payroll.kpi_complete', '100% Hoàn Tất') : t('payroll.kpi_ready', 'Sẵn sàng')}
-                </div>
-                <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                  {t('payroll.kpi_interbank', 'Kết nối hệ thống ngân hàng liên mạng')}
-                </div>
-              </div>
-            </Col>
-          </Row>
-
           <div className="wd-card">
             <div className="wd-card-header">
               <span className="wd-card-title">{t('payroll.runs_title', 'Các Đợt Quyết Toán Lương Bán Nguyệt')}</span>
@@ -843,6 +814,7 @@ export const PayrollManagement: React.FC = () => {
       {selectedSlip && (
         <Modal
           show={true}
+          className="wd-payslip-print-modal"
           onHide={() => {
             setSelectedSlip(null);
             setShowIssueForm(false);
@@ -857,10 +829,10 @@ export const PayrollManagement: React.FC = () => {
               <Building2 size={20} style={{ color: 'var(--wd-blue)' }} />
               <div>
                 <Modal.Title className="fw-bold fs-6 text-dark mb-0">
-                  {t('payroll.modal_slip_title', 'Bệnh Viện Đa Khoa • Bảng Kê Thu Nhập & Chi Tiết Lương Điện Tử')}
+                  {t('payroll.modal_slip_title', 'Bệnh Viện Đa Khoa | Bảng Kê Thu Nhập & Chi Tiết Lương Điện Tử')}
                 </Modal.Title>
                 <div className="text-muted" style={{ fontSize: '11px' }}>
-                  {t('payroll.modal_slip_subtitle', 'Phiếu Lương Điện Tử Chuẩn Y Tế • Kỳ:')} {selectedSlip.period_label}
+                  {t('payroll.modal_slip_subtitle', 'Phiếu Lương Điện Tử Chuẩn Y Tế | Kỳ:')} {selectedSlip.period_label}
                 </div>
               </div>
             </div>
@@ -922,20 +894,20 @@ export const PayrollManagement: React.FC = () => {
                 </tr>
                 <tr>
                   <td>{t('payroll.item_on_call', 'Phụ Cấp Thường Trực 24/24 (QĐ 73)')}</td>
-                  <td className="text-center font-mono">&mdash;</td>
-                  <td className="text-end font-mono">&mdash;</td>
+                  <td className="text-center font-mono">-</td>
+                  <td className="text-end font-mono">-</td>
                   <td className="text-end fw-semibold font-mono" style={{ color: 'var(--wd-blue)' }}>+{formatCurrency(selectedSlip.on_call_allowance)}</td>
                 </tr>
                 <tr>
                   <td>{t('payroll.item_surgery', 'Phụ Cấp Phẫu Thuật / Thủ Thuật (QĐ 73)')}</td>
-                  <td className="text-center font-mono">&mdash;</td>
-                  <td className="text-end font-mono">&mdash;</td>
+                  <td className="text-center font-mono">-</td>
+                  <td className="text-end font-mono">-</td>
                   <td className="text-end fw-semibold font-mono" style={{ color: 'var(--wd-blue)' }}>+{formatCurrency(selectedSlip.surgery_allowance)}</td>
                 </tr>
                 <tr>
                   <td>{t('payroll.item_kpi_bonus', 'Thu Nhập Tăng Thêm & Thưởng KPI')}</td>
-                  <td className="text-center font-mono">&mdash;</td>
-                  <td className="text-end font-mono">&mdash;</td>
+                  <td className="text-center font-mono">-</td>
+                  <td className="text-end font-mono">-</td>
                   <td className="text-end fw-semibold font-mono" style={{ color: 'var(--wd-green)' }}>+{formatCurrency(selectedSlip.kpi_bonus)}</td>
                 </tr>
                 <tr style={{ backgroundColor: '#f8fafc', fontWeight: 'bold' }}>
@@ -985,9 +957,9 @@ export const PayrollManagement: React.FC = () => {
             )}
 
             {/* Net Pay Final Box */}
-            <div className="p-3 rounded-2 border d-flex align-items-center justify-content-between" style={{ backgroundColor: 'var(--wd-green-bg)', borderColor: 'var(--wd-green-border)' }}>
+            <div className="p-3 rounded-2 border d-flex align-items-center justify-content-between wd-payslip-net-box" style={{ backgroundColor: 'var(--wd-green-bg)', borderColor: 'var(--wd-green-border)' }}>
               <div>
-                <div className="fw-bold text-uppercase" style={{ color: 'var(--wd-green)', fontSize: '11px', letterSpacing: '0.04em' }}>
+                <div className="fw-bold" style={{ color: 'var(--wd-green)', fontSize: '12px' }}>
                   {t('payroll.box_net_deposit', 'Thực Lĩnh Chuyển Khoản Trực Tiếp')}
                 </div>
                 <div className="text-muted" style={{ fontSize: '11px' }}>
@@ -1000,13 +972,13 @@ export const PayrollManagement: React.FC = () => {
             </div>
 
             {issueFeedback && (
-              <Alert variant={issueFeedback.type} className="small py-2 mt-3 mb-0">
+              <Alert variant={issueFeedback.type} className="small py-2 mt-3 mb-0 no-print">
                 {issueFeedback.text}
               </Alert>
             )}
 
             {showIssueForm && (
-              <div className="mt-3 p-3 rounded-2 border" style={{ backgroundColor: '#fffbeb', borderColor: '#fde68a' }}>
+              <div className="mt-3 p-3 rounded-2 border no-print" style={{ backgroundColor: '#fffbeb', borderColor: '#fde68a' }}>
                 <label className="wd-label mb-1">Mô tả chi tiết sai sót cần Kế toán / HR đối soát</label>
                 <textarea
                   rows={3}
@@ -1044,12 +1016,12 @@ export const PayrollManagement: React.FC = () => {
               </div>
             )}
           </Modal.Body>
-          <Modal.Footer className="border-top py-2.5 d-flex flex-wrap justify-content-between gap-2" style={{ borderColor: 'var(--wd-border)' }}>
+          <Modal.Footer className="border-top py-2.5 d-flex flex-wrap justify-content-between gap-2 no-print" style={{ borderColor: 'var(--wd-border)' }}>
             <div className="d-flex flex-wrap gap-2">
               <button
                 type="button"
                 className="wd-pill-btn-outline"
-                onClick={() => window.print()}
+                onClick={handlePrintPaySlip}
               >
                 <FileText size={14} />
                 <span>{t('payroll.btn_print_slip', 'In Bảng Kê Lương')}</span>

@@ -105,11 +105,11 @@ export const Login: React.FC = () => {
           boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)'
         }}
       >
-        {/* Top Gradient Accent Line */}
+        {/* Top Flat Brand Accent Line */}
         <div
           style={{
             height: '3px',
-            background: 'linear-gradient(90deg, #f97316 0%, #f59e0b 25%, #0284c7 100%)'
+            backgroundColor: 'var(--wd-blue)'
           }}
         />
 
@@ -182,7 +182,7 @@ export const Login: React.FC = () => {
                 <Form.Control
                   type={showPassword ? 'text' : 'password'}
                   id="loginPassword"
-                  placeholder="••••••••"
+                  placeholder="********"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="wd-input w-100 pe-5"
@@ -276,7 +276,7 @@ export const Login: React.FC = () => {
         </button>
 
         <div className="text-muted" style={{ fontSize: '11px' }}>
-          {t('common.copyright', 'Bản quyền thuộc Hệ Thống Bệnh Viện Đa Khoa')} &copy; 2026 &bull;{' '}
+          {t('common.copyright', 'Bản quyền thuộc Hệ Thống Bệnh Viện Đa Khoa')} &copy; 2026 |{' '}
           {t('common.footer_moh_standard', 'Tuân thủ Quy chế Bệnh viện QĐ 1895/1997/BYT-QĐ')}
         </div>
       </footer>

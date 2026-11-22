@@ -78,37 +78,37 @@ function resolveAttendanceShiftLabel(r: any, serverEmployees?: any[]): string {
 
   let shiftName = '';
   if (isLeadership) {
-    shiftName = 'Trực Lãnh Đạo Viện (16:30 – 07:30)';
+    shiftName = 'Trực Lãnh Đạo Viện (16:30 - 07:30)';
   } else if (isNight) {
-    if (isDoc) shiftName = 'Ca 3: Trực Đêm Lâm Sàng (21:00 – 07:00)';
-    else if (isNur) shiftName = 'Ca 3: Trực Đêm Điều Dưỡng (21:00 – 07:00)';
-    else if (isTech) shiftName = 'Ca 3: Trực Đêm CĐHA 24/7 (21:00 – 07:00)';
-    else shiftName = 'Ca 3: Trực Đêm (21:00 – 07:00)';
+    if (isDoc) shiftName = 'Ca 3: Trực Đêm Lâm Sàng (21:00 - 07:00)';
+    else if (isNur) shiftName = 'Ca 3: Trực Đêm Điều Dưỡng (21:00 - 07:00)';
+    else if (isTech) shiftName = 'Ca 3: Trực Đêm CĐHA 24/7 (21:00 - 07:00)';
+    else shiftName = 'Ca 3: Trực Đêm (21:00 - 07:00)';
   } else if (isAfternoon) {
-    if (isDoc) shiftName = 'Ca 2: Chiều Khám Bệnh (14:00 – 21:00)';
-    else if (isNur) shiftName = 'Ca 2: Chiều Điều Dưỡng (14:00 – 21:00)';
-    else if (isTech) shiftName = 'Ca 2: Chiều Kỹ Thuật (14:00 – 21:00)';
-    else shiftName = 'Ca 2: Chiều (14:00 – 21:00)';
+    if (isDoc) shiftName = 'Ca 2: Chiều Khám Bệnh (14:00 - 21:00)';
+    else if (isNur) shiftName = 'Ca 2: Chiều Điều Dưỡng (14:00 - 21:00)';
+    else if (isTech) shiftName = 'Ca 2: Chiều Kỹ Thuật (14:00 - 21:00)';
+    else shiftName = 'Ca 2: Chiều (14:00 - 21:00)';
   } else {
     // Daytime
     const isMorningCa1 = (r.scheduled_start && r.scheduled_start.includes('07:00') && r.scheduled_end && r.scheduled_end.includes('14:00'));
     if (isMorningCa1) {
-      if (isDoc) shiftName = 'Ca 1: Sáng Khám Lâm Sàng (07:00 – 14:00)';
-      else if (isNur) shiftName = 'Ca 1: Sáng Chăm Sóc Buồng Bệnh (07:00 – 14:00)';
-      else if (isTech) shiftName = 'Ca 1: Sáng Chụp X-Quang / CT (07:00 – 14:00)';
-      else shiftName = 'Ca 1: Sáng (07:00 – 14:00)';
+      if (isDoc) shiftName = 'Ca 1: Sáng Khám Lâm Sàng (07:00 - 14:00)';
+      else if (isNur) shiftName = 'Ca 1: Sáng Chăm Sóc Buồng Bệnh (07:00 - 14:00)';
+      else if (isTech) shiftName = 'Ca 1: Sáng Chụp X-Quang / CT (07:00 - 14:00)';
+      else shiftName = 'Ca 1: Sáng (07:00 - 14:00)';
     } else {
       // Standard daytime
-      if (isDoc) shiftName = 'Khám Bệnh Hành Chính (07:30 – 16:30)';
-      else if (isNur) shiftName = 'Hành Chính Điều Dưỡng (07:30 – 16:30)';
-      else if (isTech) shiftName = 'Kỹ Thuật Cận Lâm Sàng (07:30 – 16:30)';
-      else if (isPharm) shiftName = 'Cấp Phát Dược Phẩm BHYT (07:30 – 16:30)';
-      else if (isHRorAdmin) shiftName = 'Làm Việc Hành Chính (07:30 – 16:30)';
-      else shiftName = 'Làm Việc Hành Chính (07:30 – 16:30)';
+      if (isDoc) shiftName = 'Khám Bệnh Hành Chính (07:30 - 16:30)';
+      else if (isNur) shiftName = 'Hành Chính Điều Dưỡng (07:30 - 16:30)';
+      else if (isTech) shiftName = 'Kỹ Thuật Cận Lâm Sàng (07:30 - 16:30)';
+      else if (isPharm) shiftName = 'Cấp Phát Dược Phẩm BHYT (07:30 - 16:30)';
+      else if (isHRorAdmin) shiftName = 'Làm Việc Hành Chính (07:30 - 16:30)';
+      else shiftName = 'Làm Việc Hành Chính (07:30 - 16:30)';
     }
   }
 
-  return `${shiftName} • ${deptName}`;
+  return `${shiftName} | ${deptName}`;
 }
 
 export const AttendanceClock: React.FC = () => {
@@ -444,7 +444,7 @@ export const AttendanceClock: React.FC = () => {
                   </div>
                   <div className="fw-bold text-dark mb-1" style={{ fontSize: '14px' }}>{activeSession.staff_name}</div>
                   <div className="text-muted small mb-3" style={{ fontSize: '11px' }}>
-                    {t('attendance.clock_in_at', 'Vào ca lúc')}: {activeSession.clock_in_time.split(' ')[1] || activeSession.clock_in_time} &bull; {activeSession.shift_label}
+                    {t('attendance.clock_in_at', 'Vào ca lúc')}: {activeSession.clock_in_time.split(' ')[1] || activeSession.clock_in_time} | {activeSession.shift_label}
                   </div>
                   <button
                     type="button"
@@ -496,16 +496,16 @@ export const AttendanceClock: React.FC = () => {
                         {serverEmployees && serverEmployees.length > 0 ? (
                           serverEmployees.map((emp: any) => (
                             <option key={emp.employee_code} value={emp.employee_code}>
-                              {emp.last_name} {emp.first_name} — {emp.employee_code}
+                              {emp.last_name} {emp.first_name} - {emp.employee_code}
                             </option>
                           ))
                         ) : (
                           <>
-                            <option value="EMP-DOC-001">{t('staff.emp_doc_001', 'BS.CKII Nguyễn Văn An')} — EMP-DOC-001</option>
-                            <option value="EMP-DOC-002">{t('staff.emp_doc_002', 'ThS.BS Trần Văn Bình')} — EMP-DOC-002</option>
-                            <option value="EMP-NUR-001">{t('staff.emp_nur_001', 'ĐD. Lê Thị Mai')} — EMP-NUR-001</option>
-                            <option value="EMP-DOC-003">{t('staff.emp_doc_003', 'BS.CKI Phạm Quốc Cường')} — EMP-DOC-003</option>
-                            <option value="EMP-NUR-002">{t('staff.emp_nur_002', 'ĐD. Hoàng Minh Tuấn')} — EMP-NUR-002</option>
+                            <option value="EMP-DOC-001">{t('staff.emp_doc_001', 'BS.CKII Nguyễn Văn An')} - EMP-DOC-001</option>
+                            <option value="EMP-DOC-002">{t('staff.emp_doc_002', 'ThS.BS Trần Văn Bình')} - EMP-DOC-002</option>
+                            <option value="EMP-NUR-001">{t('staff.emp_nur_001', 'ĐD. Lê Thị Mai')} - EMP-NUR-001</option>
+                            <option value="EMP-DOC-003">{t('staff.emp_doc_003', 'BS.CKI Phạm Quốc Cường')} - EMP-DOC-003</option>
+                            <option value="EMP-NUR-002">{t('staff.emp_nur_002', 'ĐD. Hoàng Minh Tuấn')} - EMP-NUR-002</option>
                           </>
                         )}
                       </select>
@@ -546,7 +546,7 @@ export const AttendanceClock: React.FC = () => {
                             {user?.name || user?.full_name || (serverEmployees?.find((e: any) => e.employee_code === currentStaffId) ? `${serverEmployees.find((e: any) => e.employee_code === currentStaffId).last_name} ${serverEmployees.find((e: any) => e.employee_code === currentStaffId).first_name}` : currentStaffId)}
                           </div>
                           <div className="text-muted small font-mono" style={{ fontSize: '11px' }}>
-                            {currentStaffId} &bull; {user?.department || (serverEmployees?.find((e: any) => e.employee_code === currentStaffId)?.department_name || serverEmployees?.find((e: any) => e.employee_code === currentStaffId)?.department_code || user?.role || t('attendance.general_dept', 'Khoa Khám Bệnh'))}
+                            {currentStaffId} | {user?.department || (serverEmployees?.find((e: any) => e.employee_code === currentStaffId)?.department_name || serverEmployees?.find((e: any) => e.employee_code === currentStaffId)?.department_code || user?.role || t('attendance.general_dept', 'Khoa Khám Bệnh'))}
                           </div>
                         </div>
                         <span className="wd-badge-success flex-shrink-0" style={{ fontSize: '10px' }}>
@@ -640,7 +640,7 @@ export const AttendanceClock: React.FC = () => {
           {/* Quick Info Box */}
           <div className="wd-card mb-0 mt-3 p-3 d-flex align-items-center justify-content-between" style={{ backgroundColor: '#f8fafc' }}>
             <div>
-              <div className="fw-semibold text-dark small">{t('attendance.device_status', 'Thiết bị Đầu đọc Sinh trắc K04 • Hoạt Động')}</div>
+              <div className="fw-semibold text-dark small">{t('attendance.device_status', 'Thiết bị Đầu đọc Sinh trắc K04 | Hoạt Động')}</div>
               <div className="text-muted" style={{ fontSize: '11px' }}>{t('attendance.device_sub', 'Cổng Bắc Khoa Cấp Cứu & Hồi Sức Tích Cực')}</div>
             </div>
             <span className="wd-badge-success">{t('attendance.conn_stable', 'Kết Nối Ổn Định')}</span>
@@ -759,17 +759,17 @@ export const AttendanceClock: React.FC = () => {
                         <div className="font-mono text-muted" style={{ fontSize: '11px' }}>
                           {r.staff_id}
                           {(r.specialty || r.staff_role) && (
-                            <span> &bull; {r.specialty || r.staff_role}</span>
+                            <span> | {r.specialty || r.staff_role}</span>
                           )}
                         </div>
                       </td>
                       <td>
                         <div className="text-dark fw-medium" style={{ fontSize: '12px' }}>
-                          {r.shift_label.split(' • ')[0] || r.shift_label}
+                          {r.shift_label.split(' | ')[0] || r.shift_label}
                         </div>
-                        {r.shift_label.includes(' • ') && (
+                        {r.shift_label.includes(' | ') && (
                           <div className="text-muted" style={{ fontSize: '11px' }}>
-                            {r.shift_label.split(' • ')[1]}
+                            {r.shift_label.split(' | ')[1]}
                           </div>
                         )}
                       </td>
@@ -812,7 +812,7 @@ export const AttendanceClock: React.FC = () => {
                             )}
                           </div>
                         ) : (
-                          <span className="text-muted">—</span>
+                          <span className="text-muted">-</span>
                         )}
                       </td>
                       <td>

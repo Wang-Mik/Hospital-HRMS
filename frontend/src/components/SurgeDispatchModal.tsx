@@ -386,7 +386,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
       }
       case 4: {
         const roleStr = cand.job_title || cand.role || 'Cán bộ y tế';
-        return `${roleStr} — Đủ thẩm quyền ra quyết định lâm sàng độc lập theo TTLT 10/2015/TTLT-BYT-BNV; tỷ lệ chấm công đúng giờ đạt chuẩn y tế.`;
+        return `${roleStr} - Đủ thẩm quyền ra quyết định lâm sàng độc lập theo TTLT 10/2015/TTLT-BYT-BNV; tỷ lệ chấm công đúng giờ đạt chuẩn y tế.`;
       }
       default:
         return '';
@@ -440,7 +440,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   {getAlertLevelBadge(activeSession.alert_level)}
                 </div>
                 <h6 className="fw-bold mb-0 text-dark">
-                  Khoa nhận chi viện: {activeSession.department_name || activeSession.department_code} — {activeSession.reason}
+                  Khoa nhận chi viện: {activeSession.department_name || activeSession.department_code} - {activeSession.reason}
                 </h6>
               </div>
               <div className="text-end">
@@ -496,7 +496,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   </div>
                   <div className="col-md-5 text-md-end">
                     <span className="text-muted fs-8 d-block mb-1 text-uppercase fw-semibold">
-                      Kênh 1 — Gọi điện thoại điều động trực tiếp:
+                      Kênh 1 - Gọi điện thoại điều động trực tiếp:
                     </span>
                     <a
                       href={`tel:${activeSession.phone_contact || '0908123456'}`}
@@ -1104,7 +1104,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   </strong>
                   {excludedList.slice(0, 3).map((ex, i) => (
                     <div key={ex.staff_id} className="text-muted">
-                      • <strong>{ex.staff_name}</strong> ({ex.staff_id}): {ex.exclusion_reason}
+                      - <strong>{ex.staff_name}</strong> ({ex.staff_id}): {ex.exclusion_reason}
                     </div>
                   ))}
                   {excludedList.length > 3 && (

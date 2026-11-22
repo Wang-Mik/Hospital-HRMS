@@ -168,10 +168,10 @@ export const Dashboard: React.FC = () => {
             <div>
               <span className="badge rounded-pill bg-white text-primary fw-semibold px-2.5 py-1 mb-2 text-uppercase" style={{ fontSize: '11px' }}>
                 {isAdmin
-                  ? t('dashboard.admin_banner_badge', 'BAN GIÁM ĐỐC • QUẢN TRỊ HỆ THỐNG TỐI CAO')
-                  : t('dashboard.banner_hr_dept', 'KHỐI TỔ CHỨC CÁN BỘ • PHÒNG NHÂN SỰ')}
+                  ? t('dashboard.admin_banner_badge', 'BAN GIÁM ĐỐC | QUẢN TRỊ HỆ THỐNG TỐI CAO')
+                  : t('dashboard.banner_hr_dept', 'KHỐI TỔ CHỨC CÁN BỘ | PHÒNG NHÂN SỰ')}
               </span>
-              <h1 className="fw-bold mb-1 text-white" style={{ letterSpacing: '-0.02em', fontSize: '1.4rem' }}>
+              <h1 className="fw-bold mb-1 text-white" style={{ fontSize: '1.4rem' }}>
                 {isAdmin
                   ? t('dashboard.admin_banner_title', 'Trung Tâm Chỉ Huy Quản Trị Hệ Thống & Bảo Mật')
                   : t('dashboard.banner_hr_title', 'Trung Tâm Chỉ Huy Quản Trị Nhân Sự Bệnh Viện')}
@@ -185,11 +185,11 @@ export const Dashboard: React.FC = () => {
             <div className="d-flex gap-2 flex-shrink-0">
               {isAdmin ? (
                 <Link to="/admin" className="btn btn-sm btn-light fw-semibold text-primary px-3.5 py-2 rounded-pill shadow-sm">
-                  {t('dashboard.banner_admin_btn', 'Quản Trị Hệ Thống')} &rarr;
+                  {t('dashboard.banner_admin_btn', 'Quản Trị Hệ Thống')} -&gt;
                 </Link>
               ) : (
                 <Link to="/hr" className="btn btn-sm btn-light fw-semibold text-primary px-3.5 py-2 rounded-pill shadow-sm">
-                  {t('dashboard.banner_hr_portal_btn', 'Vào Cổng Quản Trị Nhân Sự')} &rarr;
+                  {t('dashboard.banner_hr_portal_btn', 'Vào Cổng Quản Trị Nhân Sự')} -&gt;
                 </Link>
               )}
             </div>
@@ -291,7 +291,7 @@ export const Dashboard: React.FC = () => {
                               {t('dashboard.leave_request_prefix', 'Đơn xin nghỉ phép:')} {l.staff_name || l.staff_id}
                             </div>
                             <div className="text-muted small mt-0.5" style={{ fontSize: '12.5px' }}>
-                              {t('dashboard.dept_prefix', 'Khoa:')} <span className="text-dark fw-medium">{l.department_name || l.department_code}</span> &bull; {l.leave_type} ({l.days_requested || '1'} {t('dashboard.days_unit', 'ngày')}) &bull; {t('dashboard.reason_prefix', 'Lý do:')} {l.reason || t('dashboard.none', 'Không có')}
+                              {t('dashboard.dept_prefix', 'Khoa:')} <span className="text-dark fw-medium">{l.department_name || l.department_code}</span> | {l.leave_type} ({l.days_requested || '1'} {t('dashboard.days_unit', 'ngày')}) | {t('dashboard.reason_prefix', 'Lý do:')} {l.reason || t('dashboard.none', 'Không có')}
                             </div>
                             <div className="mt-2">
                               <span className="badge bg-warning bg-opacity-20 text-dark fw-normal">{t('leave.status_pending', 'Chờ phê duyệt').toUpperCase()}</span>
@@ -404,7 +404,7 @@ export const Dashboard: React.FC = () => {
               <Card.Header className="wd-card-header d-flex align-items-center justify-content-between">
                 <span className="wd-card-title">{t('dashboard.hospital_announcements', 'Thông Báo Bệnh Viện')}</span>
                 <Link to="/notifications" className="text-primary text-decoration-none small fw-semibold" style={{ fontSize: '12px' }}>
-                  {t('dashboard.view_all', 'Xem tất cả')} • {notifications.length}
+                  {t('dashboard.view_all', 'Xem tất cả')} ({notifications.length})
                 </Link>
               </Card.Header>
               <Card.Body className="p-3">
@@ -418,7 +418,7 @@ export const Dashboard: React.FC = () => {
                     }}
                   >
                     <div className="small text-white text-opacity-75 text-uppercase fw-semibold mb-1" style={{ fontSize: '11px' }}>
-                      {notifications[0].type || t('dashboard.system_notice', 'Hệ thống')} &bull; {notifications[0].created_at ? new Date(notifications[0].created_at).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-US') : t('dashboard.today', 'Hôm nay')}
+                      {notifications[0].type || t('dashboard.system_notice', 'Hệ thống')} | {notifications[0].created_at ? new Date(notifications[0].created_at).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-US') : t('dashboard.today', 'Hôm nay')}
                     </div>
                     <div className="fw-bold mb-1" style={{ fontSize: '14px' }}>
                       {notifications[0].title}
@@ -570,8 +570,8 @@ export const Dashboard: React.FC = () => {
             <span className="badge rounded-pill bg-white text-primary fw-semibold px-2.5 py-1 mb-2 text-uppercase" style={{ fontSize: '11px' }}>
               {t('dashboard.clinical_banner_category', 'KHỐI KHÁM CHỮA BỆNH LÂM SÀNG')}
             </span>
-            <h4 className="fw-bold mb-1 text-white" style={{ letterSpacing: '-0.02em' }}>
-              {t('dashboard.clinical_banner_title', 'Bàn Làm Việc Lâm Sàng • Bệnh viện Đa khoa Quốc tế')}
+            <h4 className="fw-bold mb-1 text-white">
+              {t('dashboard.clinical_banner_title', 'Bàn Làm Việc Lâm Sàng | Bệnh viện Đa khoa Quốc tế')}
             </h4>
             <p className="text-white text-opacity-85 mb-0 small" style={{ maxWidth: '640px', fontSize: '13px' }}>
               {t('dashboard.clinical_banner_desc', 'Theo dõi lịch trực 24/7, điểm danh vào ca trực, thực hiện y lệnh buồng bệnh và ký số biên bản bàn giao ca y tế.')}
@@ -587,11 +587,11 @@ export const Dashboard: React.FC = () => {
 
       {/* 2. Doctor Center Header */}
       <div className="text-center my-4 py-1">
-        <h3 className="fw-bold text-dark mb-1" style={{ letterSpacing: '-0.02em', fontSize: '24px' }}>
+        <h3 className="fw-bold text-dark mb-1" style={{ fontSize: '24px' }}>
           {t('top_nav.welcome', 'Chào mừng')}, {currentStaffName}
         </h3>
         <p className="text-muted small mb-3">
-          {t('dashboard.staff_code_label', 'Mã số cán bộ:')} <strong>{currentStaffCode}</strong> &bull; {t('dashboard.staff_role_label', 'Chức vụ:')} {user?.role || 'DOCTOR'}
+          {t('dashboard.staff_code_label', 'Mã số cán bộ:')} <strong>{currentStaffCode}</strong> | {t('dashboard.staff_role_label', 'Chức vụ:')} {user?.role || 'DOCTOR'}
         </p>
 
         {/* Quick Action Pill Row for Doctors/Nurses */}
@@ -672,7 +672,7 @@ export const Dashboard: React.FC = () => {
                               {t('dashboard.dept_leave_awaiting', 'Đơn nghỉ phép chờ Trưởng khoa duyệt')}: {dl.staff_name || dl.staff_id}
                             </div>
                             <div className="text-muted small mt-0.5" style={{ fontSize: '12.5px' }}>
-                              {dl.leave_type} &bull; {dl.days_requested || 1} ngày ({dl.start_date?.slice(0, 10)}) &bull; {dl.reason || '-'}
+                              {dl.leave_type} | {dl.days_requested || 1} ngày ({dl.start_date?.slice(0, 10)}) | {dl.reason || '-'}
                             </div>
                             <div className="mt-2">
                               <span className="badge bg-warning bg-opacity-10 text-dark fw-normal">CHỜ TRƯỞNG KHOA DUYỆT</span>
@@ -702,7 +702,7 @@ export const Dashboard: React.FC = () => {
                               {t('dashboard.sign_handover_prefix', 'Ký số bàn giao ca trực #')}{h.id?.slice(0, 8)}
                             </div>
                             <div className="text-muted small mt-0.5" style={{ fontSize: '12.5px' }}>
-                              {t('dashboard.handed_over_by', 'Bàn giao bởi:')} <span className="text-dark fw-medium">{h.logged_by_name || t('dashboard.previous_doctor', 'Bác sĩ trực trước')}</span> &bull; {t('dashboard.notes_prefix', 'Ghi chú:')} {h.general_notes || '-'}
+                              {t('dashboard.handed_over_by', 'Bàn giao bởi:')} <span className="text-dark fw-medium">{h.logged_by_name || t('dashboard.previous_doctor', 'Bác sĩ trực trước')}</span> | {t('dashboard.notes_prefix', 'Ghi chú:')} {h.general_notes || '-'}
                             </div>
                             <div className="mt-2">
                               <span className="badge bg-danger bg-opacity-10 text-danger fw-normal">{t('dashboard.need_signature_badge', 'CẦN KÝ XÁC NHẬN')}</span>
@@ -835,7 +835,7 @@ export const Dashboard: React.FC = () => {
                             <Badge bg="info" className="fw-normal">{s.shift_type}</Badge>
                           </td>
                           <td className="small font-mono text-dark">
-                            {s.start_time?.slice(11, 16)} &ndash; {s.end_time?.slice(11, 16)}
+                            {s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)}
                           </td>
                           <td>
                             <Badge bg={s.status === 'IN_PROGRESS' ? 'success' : 'secondary'} className="fw-normal">
@@ -873,7 +873,7 @@ export const Dashboard: React.FC = () => {
                   }}
                 >
                   <div className="small text-white text-opacity-75 text-uppercase fw-semibold mb-1" style={{ fontSize: '11px' }}>
-                    {notifications[0].type || t('dashboard.system_notice', 'Hệ thống')} &bull; {notifications[0].created_at ? new Date(notifications[0].created_at).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-US') : t('dashboard.today', 'Hôm nay')}
+                    {notifications[0].type || t('dashboard.system_notice', 'Hệ thống')} | {notifications[0].created_at ? new Date(notifications[0].created_at).toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-US') : t('dashboard.today', 'Hôm nay')}
                   </div>
                   <div className="fw-bold mb-1" style={{ fontSize: '14px' }}>
                     {notifications[0].title}
@@ -962,7 +962,7 @@ export const Dashboard: React.FC = () => {
                       {t('dashboard.shift_transition_event', 'Kỳ chuyển giao ca trực Tháng 10')}
                     </div>
                     <div className="text-muted small" style={{ fontSize: '11.5px' }}>
-                      {t('dashboard.shift_transition_desc', 'Toàn viện • Điều chỉnh định mức làm thêm giờ và trực đêm')}
+                      {t('dashboard.shift_transition_desc', 'Toàn viện | Điều chỉnh định mức làm thêm giờ và trực đêm')}
                     </div>
                   </div>
                 </div>

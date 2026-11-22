@@ -251,7 +251,7 @@ export const TimeOffLeaves: React.FC = () => {
           name: getLeaveTypeName(b.leave_type),
           availableDays: formatDays(remaining),
           totalDays: formatDays(b.total_days),
-          note: `${t('timeoff.accrual_cycle', 'Chu kỳ tích lũy')} ${b.accrual_year || 2026} • ${t('timeoff.used_label', 'Đã sử dụng')}: ${formatDays(b.used_days)} ${t('timeoff.days_short', 'ngày')}`
+          note: `${t('timeoff.accrual_cycle', 'Chu kỳ tích lũy')} ${b.accrual_year || 2026} | ${t('timeoff.used_label', 'Đã sử dụng')}: ${formatDays(b.used_days)} ${t('timeoff.days_short', 'ngày')}`
         };
       })
     : [];
@@ -270,7 +270,7 @@ export const TimeOffLeaves: React.FC = () => {
 
         const dateRangeStr = (r.day_part && r.day_part !== 'FULL') || r.start_date === r.end_date
           ? `${r.start_date}`
-          : `${r.start_date} – ${r.end_date}`;
+          : `${r.start_date} - ${r.end_date}`;
 
         return {
           id: String(r.id),
@@ -334,7 +334,7 @@ export const TimeOffLeaves: React.FC = () => {
             className="btn btn-sm btn-success rounded-pill px-3 py-1 text-nowrap fw-semibold shadow-sm align-self-start align-self-sm-center"
             style={{ fontSize: '12px' }}
           >
-            {t('timeoff.go_to_hr_approval', 'Vào Cổng Phê Duyệt Viện')} &rarr;
+            {t('timeoff.go_to_hr_approval', 'Vào Cổng Phê Duyệt Viện')} -&gt;
           </Link>
         </div>
       )}
@@ -356,7 +356,7 @@ export const TimeOffLeaves: React.FC = () => {
             className="btn btn-sm btn-warning px-3 py-1 fw-semibold text-dark shadow-xs"
             onClick={() => handleTabChange('dept_approvals')}
           >
-            {t('admin.review_now', 'Chuyển sang duyệt ngay')} &rarr;
+            {t('admin.review_now', 'Chuyển sang duyệt ngay')} -&gt;
           </button>
         </Alert>
       )}
@@ -429,7 +429,7 @@ export const TimeOffLeaves: React.FC = () => {
             {/* COLUMN 1 (LEFT): AVAILABLE BALANCE */}
             <Col lg={6}>
               <div className="d-flex justify-content-between align-items-center mb-2">
-                <span className="text-muted text-uppercase fw-bold" style={{ fontSize: '11px', letterSpacing: '0.06em' }}>
+                <span className="text-muted fw-semibold" style={{ fontSize: '12px' }}>
                   {t('timeoff.available_balance_title', 'Hạn Mức Phép Còn Lại')}
                 </span>
                 <span className="text-muted" style={{ fontSize: '11px' }}>
@@ -461,11 +461,11 @@ export const TimeOffLeaves: React.FC = () => {
                         <div className="text-end ps-3">
                           <div
                             className="fw-bold font-mono text-dark"
-                            style={{ fontSize: '1.65rem', lineHeight: 1.1, letterSpacing: '-0.02em' }}
+                            style={{ fontSize: '1.65rem', lineHeight: 1.1 }}
                           >
                             {item.availableDays}
                           </div>
-                          <div className="text-muted text-uppercase fw-semibold" style={{ fontSize: '10px', letterSpacing: '0.05em' }}>
+                          <div className="text-muted fw-semibold" style={{ fontSize: '11px' }}>
                             {t('timeoff.available_days_badge', 'Ngày Khả Dụng')}
                           </div>
                         </div>
@@ -479,7 +479,7 @@ export const TimeOffLeaves: React.FC = () => {
             {/* COLUMN 2 (RIGHT): UPCOMING TIME OFF */}
             <Col lg={6}>
               <div className="d-flex justify-content-between align-items-center mb-2">
-                <span className="text-muted text-uppercase fw-bold" style={{ fontSize: '11px', letterSpacing: '0.06em' }}>
+                <span className="text-muted fw-semibold" style={{ fontSize: '12px' }}>
                   {t('timeoff.upcoming_title', 'Lịch Nghỉ Sắp Tới')}
                 </span>
                 <span className="wd-badge-neutral" style={{ fontSize: '11px' }}>
@@ -592,7 +592,7 @@ export const TimeOffLeaves: React.FC = () => {
                     <tr key={lr.id}>
                       <td>
                         <div className="fw-semibold text-dark">{lr.staff_name || lr.staff_id}</div>
-                        <div className="text-muted small font-monospace">{lr.staff_id} • {lr.role}</div>
+                        <div className="text-muted small font-monospace">{lr.staff_id} | {lr.role}</div>
                       </td>
                       <td>
                         <span className="badge bg-light text-dark border">{lr.leave_type}</span>

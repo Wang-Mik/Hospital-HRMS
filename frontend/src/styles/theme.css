@@ -1,6 +1,9 @@
 :root {
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --bs-body-font-family: var(--font-sans);
+  --bs-font-sans-serif: var(--font-sans);
+  --bs-font-monospace: var(--font-mono);
 
   /* Core Brand Palette */
   --wd-blue: #0875e1;
@@ -129,22 +132,21 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #ff7a00 0%, #e02475 25%, #7928ca 50%, #0070f3 75%, #00c6ff 100%);
+  height: 2px;
+  background-color: var(--wd-blue);
 }
 
 .wd-logo-emblem {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+  background-color: var(--wd-blue);
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 800;
+  font-weight: 700;
   font-size: 16px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
   text-decoration: none;
 }
 
@@ -158,7 +160,7 @@ body {
   font-size: 13px;
   color: var(--wd-text-dark);
   outline: none;
-  transition: all 0.2s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .wd-search-pill:focus {
@@ -211,7 +213,7 @@ body {
   color: #4b5563;
   text-decoration: none;
   border-left: 3px solid transparent;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   cursor: pointer;
 }
 
@@ -232,7 +234,7 @@ body {
   margin-top: 4px;
   text-align: center;
   line-height: 1.15;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 
 /* Main Content Canvas */
@@ -299,7 +301,7 @@ body {
   border: 1px solid #e5e7eb;
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   white-space: nowrap;
 }
 
@@ -321,7 +323,7 @@ body {
   border: 1px solid transparent;
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
   white-space: nowrap;
 }
 
@@ -343,7 +345,7 @@ body {
   border: 1px solid #d1d5db;
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   white-space: nowrap;
 }
 
@@ -386,9 +388,9 @@ body {
 .wd-table thead th {
   background-color: #f8fafc;
   color: #4b5563;
-  font-size: 11px;
+  font-size: 11.5px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   font-weight: 600;
   padding: 14px 18px;
   border-bottom: 1px solid var(--wd-border);
@@ -401,6 +403,7 @@ body {
   color: var(--wd-text-dark);
   border-bottom: 1px solid var(--wd-border-light);
   vertical-align: middle;
+  font-variant-numeric: tabular-nums;
 }
 
 .wd-table tbody tr:hover td {
@@ -480,12 +483,12 @@ body {
   background-color: var(--wd-white);
   margin-bottom: 14px;
   overflow: hidden;
-  transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .wd-hover-action-card:hover {
   border-color: #93c5fd;
-  box-shadow: 0 4px 12px rgba(8, 117, 225, 0.08);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
 }
 
 .wd-hover-action-header {
@@ -528,7 +531,7 @@ body {
   text-decoration: none;
   cursor: pointer;
   border-bottom: 1px solid var(--wd-border-light);
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, padding-left 0.15s ease;
 }
 
 .wd-sub-action-item:last-child {
@@ -569,8 +572,10 @@ body {
 }
 
 /* Monospace */
-.font-mono {
+.font-mono,
+.font-monospace {
   font-family: var(--font-mono) !important;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Enterprise Healthcare Footer */
@@ -614,8 +619,8 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #0369a1 0%, #0875e1 50%, #0d9488 100%);
+  height: 2px;
+  background-color: var(--wd-blue);
 }
 
 .wd-footer-emblem {
@@ -625,14 +630,13 @@ body {
   font-weight: 700;
   font-size: 14px;
   color: var(--wd-text-dark);
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 
 .wd-footer-section-title {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
   color: var(--wd-text-dark);
   margin-bottom: 10px;
 }
@@ -672,7 +676,6 @@ body {
   height: 7px;
   border-radius: 50%;
   background-color: #059669;
-  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.2);
 }
 
 .wd-footer-bottom {
@@ -781,7 +784,7 @@ body {
   justify-content: center;
   cursor: pointer;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   flex-shrink: 0;
 }
 
@@ -846,11 +849,11 @@ body {
 
 .wd-label {
   display: block;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #4b5563;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--wd-text-secondary);
   margin-bottom: 6px;
 }
 
@@ -919,7 +922,7 @@ body {
   border-radius: 6px;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   white-space: nowrap;
   line-height: 1;
 }
@@ -1012,6 +1015,75 @@ body {
     flex: 0 0 auto !important;
     width: 33.333333% !important;
     max-width: 33.333333% !important;
+  }
+}
+
+/* Isolated A4 Pay Slip Printing */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body.wd-printing-payslip {
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  body.wd-printing-payslip > *:not(.wd-payslip-print-modal) {
+    display: none !important;
+  }
+
+  body.wd-printing-payslip .modal-backdrop,
+  body.wd-printing-payslip .no-print,
+  body.wd-printing-payslip .wd-payslip-print-modal .btn-close {
+    display: none !important;
+  }
+
+  body.wd-printing-payslip .wd-payslip-print-modal {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    width: 100% !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.wd-printing-payslip .wd-payslip-print-modal .modal-dialog {
+    position: static !important;
+    transform: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.wd-printing-payslip .wd-payslip-print-modal .modal-content {
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+  }
+
+  body.wd-printing-payslip .wd-payslip-print-modal .modal-body {
+    padding: 16px 0 0 0 !important;
+  }
+
+  body.wd-printing-payslip .wd-table {
+    font-size: 12px !important;
+  }
+
+  body.wd-printing-payslip .wd-table tr,
+  body.wd-printing-payslip .wd-payslip-net-box {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  body.wd-printing-payslip * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }
 

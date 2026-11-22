@@ -245,12 +245,15 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
 
         <textarea
           rows={5}
-          className="wd-input w-100 font-mono mb-3"
+          className="wd-input w-100 font-mono mb-1.5"
           style={{ fontSize: '12px' }}
           placeholder="staff_id,base_pay,night_differential,overtime_pay,on_call_allowance,surgery_allowance,kpi_bonus,social_insurance,tax_deductions,other_deductions,net_pay,notes&#10;EMP-DOC-001,18000000,2400000,1600000,1200000,3500000,2000000,1890000,610000,0,26200000,Bang luong TCKT"
           value={rawText}
           onChange={(e) => setRawText(e.target.value)}
         />
+        <div className="text-muted mb-3" style={{ fontSize: '11.5px' }}>
+          Dòng 1 là tên cột kỹ thuật, dòng 2 là dòng dịch nghĩa tiếng Việt cho HR (có thể giữ nguyên dòng 2 khi tải file lên, hệ thống sẽ tự động bỏ qua).
+        </div>
 
         {(parsed.errors.length > 0 ||
           previewAnalysis.duplicateIds.length > 0 ||
@@ -274,7 +277,7 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
               <div className="fw-semibold text-dark small d-flex align-items-center gap-1.5">
                 <CheckCircle2 size={15} style={{ color: 'var(--wd-green)' }} />
                 <span>
-                  Xem trước: {parsed.rows.length} nhân sự &bull; Tổng thực lĩnh: {formatVnd(previewAnalysis.totalNet)}
+                  Xem trước: {parsed.rows.length} nhân sự | Tổng thực lĩnh: {formatVnd(previewAnalysis.totalNet)}
                 </span>
               </div>
             </div>

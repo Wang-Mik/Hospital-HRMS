@@ -356,7 +356,7 @@ export const SystemManagement: React.FC = () => {
       iconType: isLocking ? 'lock' : 'unlock',
       details: [
         { label: t('admin.label_staff_name', 'Cán bộ'), value: acc.staff_name || acc.first_name || 'N/A' },
-        { label: t('admin.label_account', 'Tài khoản'), value: `@${acc.username} • ${acc.employee_code}` },
+        { label: t('admin.label_account', 'Tài khoản'), value: `@${acc.username} | ${acc.employee_code}` },
         { label: t('admin.label_department', 'Khoa phòng'), value: acc.department_name || acc.department_code || 'N/A' }
       ],
       onConfirm: () => {
@@ -517,7 +517,22 @@ export const SystemManagement: React.FC = () => {
             </div>
             <div className="h3 fw-bold text-dark my-1 font-mono">{accounts.length}</div>
             <div className="d-flex align-items-center gap-1.5 small text-muted mt-2">
-              <span className="badge bg-success bg-opacity-10 text-success fw-normal">{t('admin.kpi_active_100', '100% Đang hoạt động')}</span>
+              {(() => {
+                const lockedCount = accounts.filter((a: any) => Boolean(a.is_locked)).length;
+                const activeCount = Math.max(0, accounts.length - lockedCount);
+                return (
+                  <>
+                    <span className="badge bg-success bg-opacity-10 text-success fw-normal">
+                      {activeCount} {t('admin.kpi_active_count_label', 'đang hoạt động')}
+                    </span>
+                    {lockedCount > 0 && (
+                      <span className="badge bg-warning bg-opacity-15 text-dark fw-normal">
+                        {lockedCount} {t('admin.kpi_locked_count_label', 'bị khóa')}
+                      </span>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         </Col>
@@ -670,7 +685,7 @@ export const SystemManagement: React.FC = () => {
                         </div>
                         <div>
                           <div className="fw-semibold text-dark mb-0.5">{acc.staff_name}</div>
-                          <div className="text-muted small font-mono">{acc.employee_code} • {acc.email}</div>
+                          <div className="text-muted small font-mono">{acc.employee_code} | {acc.email}</div>
                         </div>
                       </div>
                     </td>
@@ -867,7 +882,7 @@ export const SystemManagement: React.FC = () => {
                         setShowDeptModal(true);
                       }}
                     >
-                      {t('admin.btn_edit_dept', 'Chỉnh sửa')} &rarr;
+                      {t('admin.btn_edit_dept', 'Chỉnh sửa')} -&gt;
                     </button>
                   </div>
                 </div>
@@ -1397,7 +1412,7 @@ export const SystemManagement: React.FC = () => {
           <Modal.Body>
             <p className="small text-muted mb-3">
               {t('admin.modal_reset_pwd_desc', 'Đặt lại mật khẩu truy cập hệ thống cho cán bộ')}{' '}
-              <strong>{selectedAccountForPassword?.staff_name}</strong> — {t('admin.account_label', 'Tài khoản')}:{' '}
+              <strong>{selectedAccountForPassword?.staff_name}</strong> - {t('admin.account_label', 'Tài khoản')}:{' '}
               <code>{selectedAccountForPassword?.username}</code>.
             </p>
 
@@ -1549,18 +1564,18 @@ export const SystemManagement: React.FC = () => {
               <div className="p-3 mb-4 rounded-3 border bg-light">
                 <Row className="g-3 align-items-center">
                   <Col xs={12} sm={6}>
-                    <div className="text-muted small text-uppercase fw-semibold" style={{ fontSize: '11px', letterSpacing: '0.5px' }}>
+                    <div className="text-muted small fw-semibold" style={{ fontSize: '12px' }}>
                       {t('admin.account_and_staff', 'Tài khoản & Cán bộ')}
                     </div>
                     <div className="fw-bold text-dark fs-6 mt-1">
                       {selectedAccountForRole.staff_name}
                     </div>
                     <div className="text-muted small font-monospace">
-                      @{selectedAccountForRole.username} • {selectedAccountForRole.employee_code}
+                      @{selectedAccountForRole.username} | {selectedAccountForRole.employee_code}
                     </div>
                   </Col>
                   <Col xs={12} sm={6}>
-                    <div className="text-muted small text-uppercase fw-semibold" style={{ fontSize: '11px', letterSpacing: '0.5px' }}>
+                    <div className="text-muted small fw-semibold" style={{ fontSize: '12px' }}>
                       {t('admin.dept_and_current_role', 'Khoa phòng & Vai trò hiện tại')}
                     </div>
                     <div className="fw-medium text-dark mt-1">
@@ -1641,7 +1656,7 @@ export const SystemManagement: React.FC = () => {
                     {activeRoleObj.description}
                   </p>
 
-                  <div className="text-muted small fw-semibold text-uppercase mb-2" style={{ fontSize: '11px', letterSpacing: '0.5px' }}>
+                  <div className="text-muted small fw-semibold mb-2" style={{ fontSize: '12px' }}>
                     {t('admin.perms_by_module', 'Danh sách đặc quyền theo Module:')}
                   </div>
 
@@ -1659,7 +1674,7 @@ export const SystemManagement: React.FC = () => {
                             style={{ fontSize: '11px' }}
                           >
                             <span className="fw-semibold text-primary me-1">[{p.module}]</span>
-                            {p.code} — <span className="text-secondary">{p.description}</span>
+                            {p.code} - <span className="text-secondary">{p.description}</span>
                           </span>
                         ))}
                       </div>

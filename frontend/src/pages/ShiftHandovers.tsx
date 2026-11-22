@@ -426,7 +426,7 @@ export const ShiftHandovers: React.FC = () => {
                           </div>
                           <div className="text-muted" style={{ fontSize: '11px' }}>
                             {item.physical_book_page ? `${t('handovers.book_page', 'Trang')}: ${item.physical_book_page}` : ''}
-                            {item.physical_storage_location && ` • ${t('handovers.location_prefix', 'Vị trí')}: ${item.physical_storage_location}`}
+                            {item.physical_storage_location && ` | ${t('handovers.location_prefix', 'Vị trí')}: ${item.physical_storage_location}`}
                           </div>
                         </div>
                       )}
@@ -782,7 +782,7 @@ export const ShiftHandovers: React.FC = () => {
                   <option value="">{t('handovers.select_shift_placeholder', '-- Chọn ca trực bàn giao --')}</option>
                   {serverShifts?.map((s: any) => (
                     <option key={s.id} value={s.id}>
-                      {s.department_name || s.department_code} — {t('handovers.shift_prefix', 'Ca')} {s.shift_type} : {s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)}
+                      {s.department_name || s.department_code} - {t('handovers.shift_prefix', 'Ca')} {s.shift_type} : {s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)}
                     </option>
                   ))}
                 </select>

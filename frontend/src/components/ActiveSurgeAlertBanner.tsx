@@ -99,7 +99,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
             <span className="fw-bold text-danger fs-7">
               {session.department_name || session.department_code}
             </span>
-            <span className="text-muted fs-8">•</span>
+            <span className="text-muted fs-8">|</span>
             <span className="text-muted fs-8">Mã phiên: {sessionId.slice(0, 8)}</span>
           </div>
           <div className="fs-7 text-dark fw-semibold">
@@ -115,14 +115,14 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
               </strong>{' '}
               ({session.selected_staff_id})
             </span>
-            <span>•</span>
+            <span>|</span>
             <span>
               Trạng thái:{' '}
               {getResponseStatusText(session.response_status, session.estimated_arrival_minutes)}
             </span>
             {session.phone_contact && (
               <>
-                <span>•</span>
+                <span>|</span>
                 <a
                   href={`tel:${session.phone_contact}`}
                   className="text-danger fw-semibold text-decoration-none d-inline-flex align-items-center gap-1"

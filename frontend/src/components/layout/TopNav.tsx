@@ -250,7 +250,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onSearch }) => {
               className="dropdown-item text-center py-2 fw-semibold text-primary small border-top bg-white rounded-bottom-3"
               style={{ fontSize: '12px' }}
             >
-              {t('nav.view_all_notifications', 'Xem tất cả thông báo')} &rarr;
+              {t('nav.view_all_notifications', 'Xem tất cả thông báo')} -&gt;
             </Link>
           </Dropdown.Menu>
         </Dropdown>

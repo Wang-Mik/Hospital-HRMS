@@ -113,7 +113,7 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               Kiểm Tra & Đối Soát Đợt Quyết Toán Lương
             </Modal.Title>
             <div className="text-muted font-mono" style={{ fontSize: '11px' }}>
-              {run ? `${run.id} (${run.start_date} – ${run.end_date}) • Trạng thái: ${run.status}` : runId}
+              {run ? `${run.id} (${run.start_date} - ${run.end_date}) | Trạng thái: ${run.status}` : runId}
             </div>
           </div>
         </div>
@@ -205,7 +205,7 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
                         <td>
                           <div className="fw-semibold text-dark">{s.staff_name || s.staff_id}</div>
                           <div className="text-muted font-mono" style={{ fontSize: '11px' }}>
-                            {s.staff_id} {s.department_code ? `• ${s.department_code}` : ''}
+                            {s.staff_id} {s.department_code ? `| ${s.department_code}` : ''}
                           </div>
                         </td>
                         <td className="text-end font-mono">{formatVnd(Number(s.base_pay))}</td>

@@ -637,7 +637,7 @@ export const DailyTasks: React.FC = () => {
                 {assignableShifts && assignableShifts.length > 0 ? (
                   assignableShifts.map((s: any) => (
                     <option key={s.id} value={s.id}>
-                      {s.department_name || s.department_code} — {t('shifts.morning', 'Ca')} {s.shift_type} ({s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)})
+                      {s.department_name || s.department_code} - {t('shifts.morning', 'Ca')} {s.shift_type} ({s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)})
                     </option>
                   ))
                 ) : null}

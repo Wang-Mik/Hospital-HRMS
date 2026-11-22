@@ -788,7 +788,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       <td>
                         <div className="fw-semibold text-dark">{lic.staff_name}</div>
                         <div className="text-muted" style={{ fontSize: '11px' }}>
-                          <span className="font-mono">{lic.staff_code}</span> &bull; {lic.department_name}
+                          <span className="font-mono">{lic.staff_code}</span> | {lic.department_name}
                         </div>
                       </td>
                       <td>
@@ -966,7 +966,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       <tr key={kpi.id}>
                         <td>
                           <div className="fw-semibold text-dark">{displayName}</div>
-                          <div className="text-muted small">{kpi.staff_id} &bull; {kpi.department_name}</div>
+                          <div className="text-muted small">{kpi.staff_id} | {kpi.department_name}</div>
                         </td>
                         <td>
                           <div className="fw-bold font-mono text-dark">{shiftsCount} ca trực</div>
@@ -984,13 +984,13 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         </td>
                         <td>
                           <div className="small font-mono">
-                            Kỷ luật: <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100)}</strong> &bull; Nhiệm vụ: <strong>{Number(kpi.score_task_completion ?? 90)}</strong>
+                            Kỷ luật: <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100)}</strong> | Nhiệm vụ: <strong>{Number(kpi.score_task_completion ?? 90)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            Chuyên môn: <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90)}</strong> &bull; Giao tiếp: <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95)}</strong>
+                            Chuyên môn: <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90)}</strong> | Giao tiếp: <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            Năng lực: <strong>{Number(kpi.score_competence ?? 90)}</strong> &bull; Cải tiến: <strong>{Number(kpi.score_innovation ?? 80)}</strong>
+                            Năng lực: <strong>{Number(kpi.score_competence ?? 90)}</strong> | Cải tiến: <strong>{Number(kpi.score_innovation ?? 80)}</strong>
                           </div>
                           {kpi.incident_cause && kpi.incident_cause !== 'NONE' && (
                             <div className={`badge mt-1 ${kpi.incident_cause === 'INDIVIDUAL_ERROR' ? 'bg-danger-subtle text-danger border border-danger' : 'bg-info-subtle text-info border border-info'}`} style={{ fontSize: '10px' }}>
@@ -1060,7 +1060,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                   {lang === 'vi' ? `${selectedProfile.last_name || ''} ${selectedProfile.first_name || ''}`.trim() : `${selectedProfile.first_name || ''} ${selectedProfile.last_name || ''}`.trim()}
                 </h5>
                 <div className="text-muted" style={{ fontSize: '12px' }}>
-                  <span className="font-mono">{selectedProfile.employee_code}</span> &bull; {selectedProfile.role} &bull; {selectedProfile.department_name}
+                  <span className="font-mono">{selectedProfile.employee_code}</span> | {selectedProfile.role} | {selectedProfile.department_name}
                 </div>
               </div>
             </div>
@@ -1364,10 +1364,10 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       <Badge bg="secondary" className="px-2 py-1 font-mono">{activeStaff.code}</Badge>
                     </div>
                     <div className="text-muted small mt-0.5">
-                      Tháng {selectedKpiRecord?.kpi_month || selectedKpiRecord?.month || kpiMonthFilter} &bull; Chức vụ: <strong>{activeRoleWeights.title}</strong>
+                      Tháng {selectedKpiRecord?.kpi_month || selectedKpiRecord?.month || kpiMonthFilter} | Chức vụ: <strong>{activeRoleWeights.title}</strong>
                     </div>
                     <div className="text-muted small mt-1 font-mono">
-                      Ca trực thực tế: {selectedKpiRecord?.actual_shifts ?? 20} ca &bull; Giờ trực: {selectedKpiRecord?.actual_hours ?? 160}h &bull; Đúng giờ: {selectedKpiRecord?.on_time_attendance_rate ?? 100}% &bull; Giao ca: {selectedKpiRecord?.handover_compliance_rate ?? 100}%
+                      Ca trực thực tế: {selectedKpiRecord?.actual_shifts ?? 20} ca | Giờ trực: {selectedKpiRecord?.actual_hours ?? 160}h | Đúng giờ: {selectedKpiRecord?.on_time_attendance_rate ?? 100}% | Giao ca: {selectedKpiRecord?.handover_compliance_rate ?? 100}%
                     </div>
                   </div>
                 ) : (

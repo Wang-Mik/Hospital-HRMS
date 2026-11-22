@@ -676,7 +676,16 @@ export const HRManagement: React.FC = () => {
             </div>
             <div className="h3 fw-bold text-dark my-1 font-mono">{kpis.total_employees}</div>
             <div className="d-flex align-items-center gap-1.5 small text-muted mt-2">
-              <span className="badge bg-success bg-opacity-10 text-success fw-normal">{t('admin.kpi_active_100', '100% Đang hoạt động')}</span>
+              {(() => {
+                const activeCount = allEmployees.length > 0
+                  ? allEmployees.filter((e: any) => !e.status || e.status === 'ACTIVE').length
+                  : Number(kpis.total_employees || 0);
+                return (
+                  <span className="badge bg-success bg-opacity-10 text-success fw-normal">
+                    {activeCount} {t('admin.kpi_active_count_label', 'đang hoạt động')}
+                  </span>
+                );
+              })()}
             </div>
           </div>
         </Col>
@@ -715,7 +724,7 @@ export const HRManagement: React.FC = () => {
               {kpis.expiring_licenses_30d > 0 ? (
                 <span className="badge bg-danger bg-opacity-10 text-danger fw-normal">{t('admin.kpi_urgent_renewal', 'Yêu cầu gia hạn khẩn')}</span>
               ) : (
-                <span className="text-success fw-medium">{t('admin.kpi_compliant_100', 'Đạt chuẩn 100%')}</span>
+                <span className="text-success fw-medium">{t('admin.kpi_no_expiring_license', 'Không có CCHN sắp hết hạn')}</span>
               )}
             </div>
           </div>
@@ -1216,7 +1225,7 @@ export const HRManagement: React.FC = () => {
                 className="wd-pill-btn-primary d-flex align-items-center gap-1.5 text-decoration-none"
               >
                 <Calendar size={15} />
-                <span>{t('admin.btn_assign_shift', 'Mở Lịch Phân Ca & Trực')} &rarr;</span>
+                <span>{t('admin.btn_assign_shift', 'Mở Lịch Phân Ca & Trực')} -&gt;</span>
               </Link>
             </div>
 
@@ -1537,7 +1546,7 @@ export const HRManagement: React.FC = () => {
                       <tr key={c.id}>
                         <td>
                           <div className="fw-semibold text-dark">{c.staff_name || c.staff_id}</div>
-                          <div className="text-muted small">{c.staff_id} • {c.department_name || c.role}</div>
+                          <div className="text-muted small">{c.staff_id} | {c.department_name || c.role}</div>
                         </td>
                         <td>
                           <div className="fw-bold font-mono text-dark">{c.contract_number}</div>
@@ -1656,7 +1665,7 @@ export const HRManagement: React.FC = () => {
                     <tr key={ins.id}>
                       <td>
                         <div className="fw-semibold text-dark">{ins.staff_name || ins.staff_id}</div>
-                        <div className="text-muted small">{ins.staff_id} • {ins.department_name}</div>
+                        <div className="text-muted small">{ins.staff_id} | {ins.department_name}</div>
                       </td>
                       <td>
                         <div className="font-mono fw-bold text-dark">{ins.bhxh_book_number || 'Chưa cấp'}</div>
@@ -1795,7 +1804,7 @@ export const HRManagement: React.FC = () => {
                     <tr key={item.id}>
                       <td>
                         <div className="fw-semibold text-dark">{item.staff_name || item.staff_id}</div>
-                        <div className="text-muted small">{item.staff_id} • {item.department_name}</div>
+                        <div className="text-muted small">{item.staff_id} | {item.department_name}</div>
                       </td>
                       <td>
                         {item.record_type === 'COMMENDATION' ? (
@@ -1952,7 +1961,7 @@ export const HRManagement: React.FC = () => {
                       <tr key={kpi.id}>
                         <td>
                           <div className="fw-semibold text-dark">{displayName}</div>
-                          <div className="text-muted small">{kpi.staff_id} • {kpi.department_name}</div>
+                          <div className="text-muted small">{kpi.staff_id} | {kpi.department_name}</div>
                         </td>
                         <td>
                           <div className="fw-bold font-mono text-dark">{shiftsCount} ca trực</div>
@@ -1970,13 +1979,13 @@ export const HRManagement: React.FC = () => {
                         </td>
                         <td>
                           <div className="small font-mono">
-                            Kỷ luật: <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100)}</strong> &bull; Nhiệm vụ: <strong>{Number(kpi.score_task_completion ?? 90)}</strong>
+                            Kỷ luật: <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100)}</strong> | Nhiệm vụ: <strong>{Number(kpi.score_task_completion ?? 90)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            Chuyên môn: <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90)}</strong> &bull; Giao tiếp: <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95)}</strong>
+                            Chuyên môn: <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90)}</strong> | Giao tiếp: <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            Năng lực: <strong>{Number(kpi.score_competence ?? 90)}</strong> &bull; Cải tiến: <strong>{Number(kpi.score_innovation ?? 80)}</strong>
+                            Năng lực: <strong>{Number(kpi.score_competence ?? 90)}</strong> | Cải tiến: <strong>{Number(kpi.score_innovation ?? 80)}</strong>
                           </div>
                           {kpi.incident_cause && kpi.incident_cause !== 'NONE' && (
                             <div className={`badge mt-1 ${kpi.incident_cause === 'INDIVIDUAL_ERROR' ? 'bg-danger-subtle text-danger border border-danger' : 'bg-info-subtle text-info border border-info'}`} style={{ fontSize: '10px' }}>
@@ -2054,7 +2063,7 @@ export const HRManagement: React.FC = () => {
             <div className="mb-3">
               <span className="text-muted small d-block mb-1">{t('admin.col_medical_staff', 'Cán bộ')}:</span>
               <strong>{selectedPayRate?.staff_name}</strong>{' '}
-              <span className="badge bg-light text-dark border ms-1 font-mono">{selectedPayRate?.employee_code} • {selectedPayRate?.role}</span>
+              <span className="badge bg-light text-dark border ms-1 font-mono">{selectedPayRate?.employee_code} | {selectedPayRate?.role}</span>
             </div>
 
             <Form.Group className="mb-3">
@@ -2770,10 +2779,10 @@ export const HRManagement: React.FC = () => {
                       <Badge bg="secondary" className="px-2 py-1 font-mono">{activeStaff.code}</Badge>
                     </div>
                     <div className="text-muted small mt-0.5">
-                      Tháng {selectedKpiRecord?.kpi_month || selectedKpiRecord?.month || kpiMonthFilter} &bull; Chức vụ: <strong>{activeRoleWeights.title}</strong>
+                      Tháng {selectedKpiRecord?.kpi_month || selectedKpiRecord?.month || kpiMonthFilter} | Chức vụ: <strong>{activeRoleWeights.title}</strong>
                     </div>
                     <div className="text-muted small mt-1 font-mono">
-                      Ca trực thực tế: {selectedKpiRecord?.actual_shifts ?? 20} ca &bull; Giờ trực: {selectedKpiRecord?.actual_hours ?? 160}h &bull; Đúng giờ: {selectedKpiRecord?.on_time_attendance_rate ?? 100}% &bull; Giao ca: {selectedKpiRecord?.handover_compliance_rate ?? 100}%
+                      Ca trực thực tế: {selectedKpiRecord?.actual_shifts ?? 20} ca | Giờ trực: {selectedKpiRecord?.actual_hours ?? 160}h | Đúng giờ: {selectedKpiRecord?.on_time_attendance_rate ?? 100}% | Giao ca: {selectedKpiRecord?.handover_compliance_rate ?? 100}%
                     </div>
                   </div>
                 ) : (

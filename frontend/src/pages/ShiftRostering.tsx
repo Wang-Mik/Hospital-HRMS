@@ -90,7 +90,7 @@ const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   OFFICE: {
     key: 'OFFICE',
     label: 'Hành Chính',
-    timeRange: '07:30 – 16:30',
+    timeRange: '07:30 - 16:30',
     color: '#1a73e8', // Google Blue
     defaultStart: '07:30',
     defaultEnd: '16:30',
@@ -99,7 +99,7 @@ const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   CA1: {
     key: 'CA1',
     label: 'Ca 1: Sáng',
-    timeRange: '07:00 – 14:00',
+    timeRange: '07:00 - 14:00',
     color: '#f9ab00', // Google Amber / Yellow
     defaultStart: '07:00',
     defaultEnd: '14:00',
@@ -108,7 +108,7 @@ const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   CA2: {
     key: 'CA2',
     label: 'Ca 2: Chiều',
-    timeRange: '14:00 – 21:00',
+    timeRange: '14:00 - 21:00',
     color: '#137333', // Google Green
     defaultStart: '14:00',
     defaultEnd: '21:00',
@@ -117,7 +117,7 @@ const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   CA3: {
     key: 'CA3',
     label: 'Ca 3: Trực Đêm',
-    timeRange: '21:00 – 07:00',
+    timeRange: '21:00 - 07:00',
     color: '#7c3aed', // Google Purple
     defaultStart: '21:00',
     defaultEnd: '07:00',
@@ -126,7 +126,7 @@ const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   OVERTIME: {
     key: 'OVERTIME',
     label: 'Ngoài Giờ',
-    timeRange: '16:30 – 20:00',
+    timeRange: '16:30 - 20:00',
     color: '#e37400', // Google Tangerine / Orange
     defaultStart: '16:30',
     defaultEnd: '20:00',
@@ -135,7 +135,7 @@ const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   LEADERSHIP: {
     key: 'LEADERSHIP',
     label: 'Trực Lãnh Đạo Viện',
-    timeRange: '16:30 – 07:30',
+    timeRange: '16:30 - 07:30',
     color: '#d93025', // Google Red
     defaultStart: '16:30',
     defaultEnd: '07:30',
@@ -324,7 +324,7 @@ function getShiftSegmentsForDay(
         isContinuationFromYesterday: false,
         isContinuingToTomorrow: false,
         displayTitle: roleAwareLabel,
-        displayTime: `${s.start_time.slice(11, 16)} – ${s.end_time.slice(11, 16)}`
+        displayTime: `${s.start_time.slice(11, 16)} - ${s.end_time.slice(11, 16)}`
       });
       continue;
     }
@@ -347,7 +347,7 @@ function getShiftSegmentsForDay(
           isContinuationFromYesterday: false,
           isContinuingToTomorrow: true,
           displayTitle: `${roleAwareLabel} (Đến sáng mai)`,
-          displayTime: `${s.start_time.slice(11, 16)} – ${s.end_time.slice(11, 16)}`,
+          displayTime: `${s.start_time.slice(11, 16)} - ${s.end_time.slice(11, 16)}`,
           badgeNote: 'Tiếp tục sáng hôm sau'
         });
       }
@@ -368,7 +368,7 @@ function getShiftSegmentsForDay(
           isContinuationFromYesterday: true,
           isContinuingToTomorrow: false,
           displayTitle: `${roleAwareLabel} (tiếp)`,
-          displayTime: `00:00 – ${s.end_time.slice(11, 16)}`,
+          displayTime: `00:00 - ${s.end_time.slice(11, 16)}`,
           badgeNote: 'Từ ca đêm hôm qua'
         });
       }
@@ -596,8 +596,8 @@ export const ShiftRostering: React.FC = () => {
         return lang === 'en' ? `October ${y}` : `Tháng ${m} năm ${y}`;
       }
       return lang === 'en'
-        ? `${first.monthNum}/${first.year} – ${last.monthNum}/${last.year}`
-        : `Tháng ${first.monthNum} – Tháng ${last.monthNum} năm ${y}`;
+        ? `${first.monthNum}/${first.year} - ${last.monthNum}/${last.year}`
+        : `Tháng ${first.monthNum} - Tháng ${last.monthNum} năm ${y}`;
     }
     return lang === 'en' ? `October ${y}` : `Tháng ${m} năm ${y}`;
   }, [activeDate, viewMode, currentWeekDays, lang]);
@@ -1499,7 +1499,7 @@ export const ShiftRostering: React.FC = () => {
                 <span>Thư ký khoa {userDeptCode}:</span>
               </div>
               <div className="fw-semibold text-dark">{activeDelegate.last_name} {activeDelegate.first_name}</div>
-              <div className="font-mono">{activeDelegate.delegated_staff_id} &bull; {activeDelegate.role}</div>
+              <div className="font-mono">{activeDelegate.delegated_staff_id} | {activeDelegate.role}</div>
             </div>
           )}
 
@@ -1581,7 +1581,7 @@ export const ShiftRostering: React.FC = () => {
                   {staffPrefix}{selectedStaff.last_name} {selectedStaff.first_name}
                 </div>
                 <div className="text-muted text-truncate" style={{ fontSize: '11px' }}>
-                  {staffTitle} &bull; {selectedStaff.employee_code}
+                  {staffTitle} | {selectedStaff.employee_code}
                 </div>
                 <div className="text-secondary text-truncate mt-0.5" style={{ fontSize: '11px' }}>
                   {deptName}
@@ -1886,7 +1886,7 @@ export const ShiftRostering: React.FC = () => {
                                 }}
                                 className="gcal-month-chip"
                                 style={{ backgroundColor: meta.color }}
-                                title={`${segment.displayTitle} (${shift.start_time.slice(11, 16)} – ${shift.end_time.slice(11, 16)})`}
+                                title={`${segment.displayTitle} (${shift.start_time.slice(11, 16)} - ${shift.end_time.slice(11, 16)})`}
                               >
                                 {segment.isContinuationFromYesterday ? (
                                   <span className="d-inline-flex align-items-center gap-0.5">
@@ -1970,7 +1970,7 @@ export const ShiftRostering: React.FC = () => {
                                 <div className="fw-bold text-dark fs-6 d-flex align-items-center gap-2">
                                   <span>{getRoleAwareShiftLabel(cat, shift.role || selectedStaff.role, shift.department_code || selectedStaff.department_code)}</span>
                                   <span className="badge bg-light text-dark border font-mono d-inline-flex align-items-center gap-1" style={{ fontSize: '11px' }}>
-                                    <span>{shift.start_time.slice(11, 16)} – {shift.end_time.slice(11, 16)}</span>
+                                    <span>{shift.start_time.slice(11, 16)} - {shift.end_time.slice(11, 16)}</span>
                                     {isOvernight && (
                                       <span className="d-inline-flex align-items-center gap-0.5 text-muted">
                                         (<ArrowRight size={10} /> Hôm sau)
@@ -1979,7 +1979,7 @@ export const ShiftRostering: React.FC = () => {
                                   </span>
                                 </div>
                                 <div className="text-muted small mt-0.5">
-                                  {deptName} &bull; Phân bổ: {staffPrefix}{selectedStaff.last_name} {selectedStaff.first_name}
+                                  {deptName} | Phân bổ: {staffPrefix}{selectedStaff.last_name} {selectedStaff.first_name}
                                 </div>
                               </div>
                             </div>
@@ -2069,7 +2069,7 @@ export const ShiftRostering: React.FC = () => {
                         )}
                       </div>
                       <div className="text-muted font-mono" style={{ fontSize: '13px' }}>
-                        {selectedShiftDetail.start_time.slice(11, 16)} – {selectedShiftDetail.end_time.slice(11, 16)}
+                        {selectedShiftDetail.start_time.slice(11, 16)} - {selectedShiftDetail.end_time.slice(11, 16)}
                       </div>
                     </div>
                   </div>
@@ -2092,7 +2092,7 @@ export const ShiftRostering: React.FC = () => {
                         </button>
                       </div>
                       <div className="text-muted" style={{ fontSize: '12px' }}>
-                        {staffTitle} &bull; Mã: <span className="font-mono">{selectedShiftDetail.staff_id}</span>
+                        {staffTitle} | Mã: <span className="font-mono">{selectedShiftDetail.staff_id}</span>
                       </div>
                     </div>
                   </div>
@@ -2193,7 +2193,7 @@ export const ShiftRostering: React.FC = () => {
                                     {name}
                                   </div>
                                   <div className="text-muted text-truncate" style={{ fontSize: '11px' }}>
-                                    <span className="font-mono">{colleague.staff_id}</span> &bull; {roleLabel}
+                                    <span className="font-mono">{colleague.staff_id}</span> | {roleLabel}
                                   </div>
                                 </div>
                               </div>
@@ -2511,7 +2511,7 @@ export const ShiftRostering: React.FC = () => {
                 <div className="d-flex flex-column gap-2">
                   {/* 1. Chức danh */}
                   <div className="p-2.5 rounded-2 border bg-white">
-                    <div className="d-flex align-items-center gap-1.5 text-muted text-uppercase fw-semibold mb-1" style={{ fontSize: '10px', letterSpacing: '0.5px' }}>
+                    <div className="d-flex align-items-center gap-1.5 text-muted fw-semibold mb-1" style={{ fontSize: '11.5px' }}>
                       <Briefcase size={13} className="text-secondary" />
                       <span>{t('shifts.profile_role', 'Chức Danh')}</span>
                     </div>
@@ -2522,7 +2522,7 @@ export const ShiftRostering: React.FC = () => {
 
                   {/* 2. Tên */}
                   <div className="p-2.5 rounded-2 border bg-white">
-                    <div className="d-flex align-items-center gap-1.5 text-muted text-uppercase fw-semibold mb-1" style={{ fontSize: '10px', letterSpacing: '0.5px' }}>
+                    <div className="d-flex align-items-center gap-1.5 text-muted fw-semibold mb-1" style={{ fontSize: '11.5px' }}>
                       <User size={13} className="text-secondary" />
                       <span>{t('shifts.profile_name', 'Họ và Tên')}</span>
                     </div>
@@ -2533,7 +2533,7 @@ export const ShiftRostering: React.FC = () => {
 
                   {/* 3. Thư */}
                   <div className="p-2.5 rounded-2 border bg-white">
-                    <div className="d-flex align-items-center gap-1.5 text-muted text-uppercase fw-semibold mb-1" style={{ fontSize: '10px', letterSpacing: '0.5px' }}>
+                    <div className="d-flex align-items-center gap-1.5 text-muted fw-semibold mb-1" style={{ fontSize: '11.5px' }}>
                       <Mail size={13} className="text-secondary" />
                       <span>{t('shifts.profile_email', 'Hòm Thư')}</span>
                     </div>
@@ -2554,7 +2554,7 @@ export const ShiftRostering: React.FC = () => {
 
                   {/* 4. Điện thoại */}
                   <div className="p-2.5 rounded-2 border bg-white">
-                    <div className="d-flex align-items-center gap-1.5 text-muted text-uppercase fw-semibold mb-1" style={{ fontSize: '10px', letterSpacing: '0.5px' }}>
+                    <div className="d-flex align-items-center gap-1.5 text-muted fw-semibold mb-1" style={{ fontSize: '11.5px' }}>
                       <Phone size={13} className="text-secondary" />
                       <span>{t('shifts.profile_phone', 'Điện Thoại')}</span>
                     </div>
@@ -2964,12 +2964,12 @@ export const ShiftRostering: React.FC = () => {
                         const targetEmp = modalEmployees.find((e) => e.employee_code === batchForm.staff_id);
                         return (
                           <>
-                            <option value="OFFICE">{getRoleAwareShiftLabel('OFFICE', targetEmp?.role, targetEmp?.department_code)} (07:30 – 16:30)</option>
-                            <option value="CA1">{getRoleAwareShiftLabel('CA1', targetEmp?.role, targetEmp?.department_code)} (07:00 – 14:00)</option>
-                            <option value="CA2">{getRoleAwareShiftLabel('CA2', targetEmp?.role, targetEmp?.department_code)} (14:00 – 21:00)</option>
-                            <option value="CA3">{getRoleAwareShiftLabel('CA3', targetEmp?.role, targetEmp?.department_code)} (21:00 – 07:00 Sáng mai)</option>
-                            <option value="LEADERSHIP">Trực Lãnh Đạo Viện 24h (07:30 – 07:30)</option>
-                            <option value="OVERTIME">{getRoleAwareShiftLabel('OVERTIME', targetEmp?.role, targetEmp?.department_code)} (16:30 – 20:00)</option>
+                            <option value="OFFICE">{getRoleAwareShiftLabel('OFFICE', targetEmp?.role, targetEmp?.department_code)} (07:30 - 16:30)</option>
+                            <option value="CA1">{getRoleAwareShiftLabel('CA1', targetEmp?.role, targetEmp?.department_code)} (07:00 - 14:00)</option>
+                            <option value="CA2">{getRoleAwareShiftLabel('CA2', targetEmp?.role, targetEmp?.department_code)} (14:00 - 21:00)</option>
+                            <option value="CA3">{getRoleAwareShiftLabel('CA3', targetEmp?.role, targetEmp?.department_code)} (21:00 - 07:00 Sáng mai)</option>
+                            <option value="LEADERSHIP">Trực Lãnh Đạo Viện 24h (07:30 - 07:30)</option>
+                            <option value="OVERTIME">{getRoleAwareShiftLabel('OVERTIME', targetEmp?.role, targetEmp?.department_code)} (16:30 - 20:00)</option>
                             <option value="CUSTOM">Khung Giờ Tùy Chỉnh</option>
                           </>
                         );
@@ -3157,7 +3157,7 @@ export const ShiftRostering: React.FC = () => {
                           {rotatePreviewData.rotation_model === '2CA_3KIP' ? '2 Ca 3 Kíp (10h/14h)' : '3 Ca 4 Kíp (Sáng/Chiều/Đêm)'}
                         </span>
                         <span className="badge bg-light text-secondary border font-mono" style={{ fontSize: '11px' }}>
-                          {rotateForm.start_date} &rarr; {rotateForm.end_date}
+                          {rotateForm.start_date} -&gt; {rotateForm.end_date}
                         </span>
                       </div>
                     </div>
@@ -3244,7 +3244,7 @@ export const ShiftRostering: React.FC = () => {
                                   </span>
                                 </td>
                                 <td>
-                                  <span className="font-mono text-dark">{startTimeOnly} &ndash; {endTimeOnly}</span>
+                                  <span className="font-mono text-dark">{startTimeOnly} - {endTimeOnly}</span>
                                 </td>
                                 <td>
                                   <span
@@ -3262,7 +3262,7 @@ export const ShiftRostering: React.FC = () => {
                                 <td>
                                   <div className="fw-semibold text-dark">{s.staff_name}</div>
                                   <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
-                                    {s.staff_id} {s.specialty ? `• ${s.specialty}` : ''}
+                                    {s.staff_id} {s.specialty ? `| ${s.specialty}` : ''}
                                   </div>
                                 </td>
                               </tr>
@@ -3411,7 +3411,7 @@ export const ShiftRostering: React.FC = () => {
                           >
                             Chọn Tất Cả
                           </button>
-                          <span className="text-muted" style={{ fontSize: '11px' }}>&bull;</span>
+                          <span className="text-muted" style={{ fontSize: '11px' }}>|</span>
                           <button
                             type="button"
                             className="btn btn-link btn-sm p-0 text-decoration-none small text-danger"
@@ -3595,10 +3595,10 @@ export const ShiftRostering: React.FC = () => {
                 onChange={(e) => setFillGapShiftType(e.target.value)}
                 style={{ fontSize: '12px' }}
               >
-                <option value="CA1">Ca 1: Sáng (07:00 – 14:00)</option>
-                <option value="CA2">Ca 2: Chiều (14:00 – 21:00)</option>
-                <option value="CA3">Ca 3: Trực Đêm (21:00 – 07:00)</option>
-                <option value="OFFICE">Hành Chính (07:30 – 16:30)</option>
+                <option value="CA1">Ca 1: Sáng (07:00 - 14:00)</option>
+                <option value="CA2">Ca 2: Chiều (14:00 - 21:00)</option>
+                <option value="CA3">Ca 3: Trực Đêm (21:00 - 07:00)</option>
+                <option value="OFFICE">Hành Chính (07:30 - 16:30)</option>
               </select>
             </div>
 
@@ -3729,7 +3729,7 @@ export const ShiftRostering: React.FC = () => {
                               ? 'Điều Dưỡng'
                               : candidate.role}
                           </span>
-                          &bull;
+                          |
                           {/* CCHN Badge */}
                           {candidate.license_status === 'VERIFIED' ? (
                             <span className="text-success d-inline-flex align-items-center gap-0.5">
@@ -3742,11 +3742,11 @@ export const ShiftRostering: React.FC = () => {
                               CCHN Chưa Xác Thực
                             </span>
                           )}
-                          &bull;
+                          |
                           <span className="text-muted">
                             Nghỉ từ ca trước: <strong className="text-dark font-mono">{candidate.rest_hours_before ? `${candidate.rest_hours_before}h` : 'Nghỉ đủ'}</strong>
                           </span>
-                          &bull;
+                          |
                           <span className="text-muted">
                             Đã trực tháng này: <strong className="text-dark font-mono">{candidate.monthly_duty_hours}h</strong>
                           </span>
@@ -3807,10 +3807,10 @@ export const ShiftRostering: React.FC = () => {
           <Modal.Body className="p-3.5">
             <div className="mb-3 p-2.5 rounded-2 bg-light border text-muted" style={{ fontSize: '12px', lineHeight: 1.5 }}>
               <div className="fw-bold text-dark mb-1">Quy định phân quyền & kiểm duyệt:</div>
-              &bull; Trưởng khoa chỉ định 1 cán bộ y tế (điều dưỡng, y tá hoặc nhân viên hành chính) làm <strong>Thư ký khoa</strong>.<br />
-              &bull; Thư ký khoa đăng nhập bằng tài khoản của mình để nhập lịch trực (trạng thái: <em>Chờ duyệt</em>).<br />
-              &bull; Sau khi thư ký nhập xong, Trưởng khoa sẽ đối chiếu và bấm <strong>Phê Duyệt</strong> bằng tài khoản của Trưởng khoa.<br />
-              &bull; <em>Ghi chú:</em> Đối với bệnh viện ít nhân sự, Trưởng khoa tự lập lịch thì ca trực sẽ được duyệt ngay.
+              - Trưởng khoa chỉ định 1 cán bộ y tế (điều dưỡng, y tá hoặc nhân viên hành chính) làm <strong>Thư ký khoa</strong>.<br />
+              - Thư ký khoa đăng nhập bằng tài khoản của mình để nhập lịch trực (trạng thái: <em>Chờ duyệt</em>).<br />
+              - Sau khi thư ký nhập xong, Trưởng khoa sẽ đối chiếu và bấm <strong>Phê Duyệt</strong> bằng tài khoản của Trưởng khoa.<br />
+              - <em>Ghi chú:</em> Đối với bệnh viện ít nhân sự, Trưởng khoa tự lập lịch thì ca trực sẽ được duyệt ngay.
             </div>
 
             <Form.Group className="mb-3">
@@ -3909,7 +3909,7 @@ export const ShiftRostering: React.FC = () => {
                       <td>
                         <div className="text-muted">{item.start_time?.slice(0, 10)}</div>
                         <div className="font-mono text-dark">
-                          {item.start_time?.slice(11, 16)} – {item.end_time?.slice(11, 16)}
+                          {item.start_time?.slice(11, 16)} - {item.end_time?.slice(11, 16)}
                         </div>
                       </td>
                       <td>

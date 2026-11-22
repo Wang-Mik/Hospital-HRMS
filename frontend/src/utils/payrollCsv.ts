@@ -39,11 +39,29 @@ export function downloadAccountingTemplateCsv(): void {
     'net_pay',
     'notes'
   ];
+  const descriptions = [
+    'Mã nhân viên (Bắt buộc - giữ nguyên dòng 1)',
+    'Lương cơ bản (VND)',
+    'Phụ cấp trực đêm (VND)',
+    'Tiền tăng ca / vượt trực (VND)',
+    'Phụ cấp thường trực 24/24 (VND)',
+    'Phụ cấp phẫu thuật thủ thuật (VND)',
+    'Thưởng KPI / thu nhập tăng thêm (VND)',
+    'Khấu trừ BHXH/BHYT/BHTN (VND)',
+    'Thuế TNCN (VND)',
+    'Khấu trừ khác (VND)',
+    'Thực lĩnh (VND - bỏ trống để tự tính)',
+    'Ghi chú đối soát (bỏ qua dòng mô tả này khi tải lên)'
+  ];
   const sampleRows = [
     ['EMP-DOC-001', '18000000', '2400000', '1600000', '1200000', '3500000', '2000000', '1890000', '610000', '0', '26200000', 'Bang luong TCKT'],
     ['EMP-NUR-001', '13500000', '1600000', '1200000', '800000', '0', '1000000', '1417500', '182500', '0', '16500000', 'Bang luong TCKT']
   ];
-  const lines = [headers.join(','), ...sampleRows.map((r) => r.map(escapeCsvCell).join(','))];
+  const lines = [
+    headers.join(','),
+    descriptions.map(escapeCsvCell).join(','),
+    ...sampleRows.map((r) => r.map(escapeCsvCell).join(','))
+  ];
   triggerCsvDownload('mau_bang_luong_ke_toan_benh_vien.csv', lines.join('\r\n'));
 }
 
@@ -69,9 +87,28 @@ export function exportTimesheetsToCsv(exportData: {
     'kpi_score',
     'kpi_grade'
   ];
+  const descriptions = [
+    'Mã nhân viên',
+    'Họ và tên',
+    'Mã khoa phòng',
+    'Tên khoa phòng',
+    'Chức danh / Vai trò',
+    'Đơn giá giờ cơ bản (VND)',
+    'Bậc thuế TNCN',
+    'Tổng giờ làm thực tế',
+    'Giờ vượt trực đã duyệt',
+    'Số ca trực đêm',
+    'Số ca thường trực',
+    'Số ca điều động khẩn',
+    'Số ngày nghỉ phép đã duyệt',
+    'Số lần đi trễ',
+    'Điểm KPI tháng',
+    'Xếp loại KPI'
+  ];
 
   const lines = [
     headers.join(','),
+    descriptions.map(escapeCsvCell).join(','),
     ...(exportData.rows || []).map((row) =>
       headers.map((col) => escapeCsvCell(row[col])).join(',')
     )
@@ -97,9 +134,22 @@ export function exportBankDisbursementToCsv(disbursementData: {
     'transfer_reference',
     'missing_bank_account'
   ];
+  const descriptions = [
+    'Mã nhân viên',
+    'Họ và tên thụ hưởng',
+    'Mã khoa phòng',
+    'Tên khoa phòng',
+    'Tên ngân hàng',
+    'Số tài khoản ngân hàng',
+    'Mã chi nhánh / SWIFT',
+    'Số tiền thực lĩnh chuyển khoản (VND)',
+    'Nội dung chuyển khoản',
+    'Thiếu số tài khoản (true/false)'
+  ];
 
   const lines = [
     headers.join(','),
+    descriptions.map(escapeCsvCell).join(','),
     ...(disbursementData.rows || []).map((row) =>
       headers.map((col) => escapeCsvCell(row[col])).join(',')
     )
@@ -225,6 +275,17 @@ export function parseAccountingSpreadsheetText(
     const staffId = (record.staff_id || record.employee_code || record.ma_nhan_vien || '').trim();
     if (!staffId) {
       errors.push(`Dòng ${lineNum}: Thiếu mã nhân viên (staff_id).`);
+      return;
+    }
+
+    // Automatically skip Row 2 Vietnamese description header when HR re-uploads exported/template CSV
+    const rawBasePay = String(record.base_pay || '').replace(/[đĐ₫\s.,\-0-9]/g, '');
+    const isDescriptionRow =
+      idx === 0 &&
+      hasHeader &&
+      (/^(mã\s*nhân\s*viên|ma\s*nhan\s*vien|mô\s*tả|chú\s*thích|ghi\s*chú)/i.test(staffId) ||
+        (/[a-zA-ZÀ-ỹ]{2,}/.test(rawBasePay) && /[a-zA-ZÀ-ỹ\s]{4,}/.test(staffId) && /\s/.test(staffId)));
+    if (isDescriptionRow) {
       return;
     }
 

@@ -218,7 +218,7 @@ export const MainLayout: React.FC = () => {
                 </div>
                 <div className="d-flex align-items-center flex-wrap gap-2">
                   <span>{t('common.footer_moh_standard', 'Tuân thủ Quy chế Bệnh viện QĐ 1895/1997/BYT-QĐ')}</span>
-                  <span aria-hidden="true">&bull;</span>
+                  <span aria-hidden="true">|</span>
                   <span>{t('common.footer_security_standard', 'Bảo mật định danh IAM & Phân quyền RBAC')}</span>
                 </div>
               </div>

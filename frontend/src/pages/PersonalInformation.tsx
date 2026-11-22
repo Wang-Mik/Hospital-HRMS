@@ -414,13 +414,13 @@ export const PersonalInformation: React.FC = () => {
 
   const roleTitle = t(`role.${employeeData?.role || user?.role || 'STAFF'}`, employeeData?.role || 'Cán Bộ Y Tế');
   const departmentTitle = employeeData?.department_name || (employeeData?.department_code ? `${t('nav.department', 'Khoa')} ${employeeData.department_code}` : t('departments.clinical_dept', 'Khoa Lâm Sàng'));
-  const workEmail = employeeData?.email || '—';
-  const workPhone = employeeData?.phone || '—';
-  const nationalId = employeeData?.national_id || '—';
-  const dob = employeeData?.dob ? employeeData.dob.split('T')[0] : '—';
-  const gender = employeeData?.gender === 'MALE' ? t('personal.gender_male', 'Nam') : employeeData?.gender === 'FEMALE' ? t('personal.gender_female', 'Nữ') : (employeeData?.gender || '—');
+  const workEmail = employeeData?.email || '-';
+  const workPhone = employeeData?.phone || '-';
+  const nationalId = employeeData?.national_id || '-';
+  const dob = employeeData?.dob ? employeeData.dob.split('T')[0] : '-';
+  const gender = employeeData?.gender === 'MALE' ? t('personal.gender_male', 'Nam') : employeeData?.gender === 'FEMALE' ? t('personal.gender_female', 'Nữ') : (employeeData?.gender || '-');
   const nationality = employeeData?.nationality || t('personal.val_country', 'Việt Nam');
-  const workLocation = employeeData?.work_location || '—';
+  const workLocation = employeeData?.work_location || '-';
   const avatarUrl = employeeData?.avatar_url;
 
   const maritalDisplay = maritalStatus === 'MARRIED'
@@ -623,7 +623,7 @@ export const PersonalInformation: React.FC = () => {
                           width: '68px',
                           height: '68px',
                           fontSize: '24px',
-                          background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)'
+                          backgroundColor: 'var(--wd-blue)'
                         }}
                       >
                         {legalName.slice(0, 2).toUpperCase()}
@@ -650,7 +650,7 @@ export const PersonalInformation: React.FC = () => {
                       </span>
                     </div>
                     <div className="text-muted" style={{ fontSize: '13px' }}>
-                      {roleTitle} &bull; <span className="font-mono text-dark fw-semibold">{currentStaffId}</span>
+                      {roleTitle} | <span className="font-mono text-dark fw-semibold">{currentStaffId}</span>
                     </div>
                     <div className="text-muted" style={{ fontSize: '12px' }}>
                       {departmentTitle}
@@ -721,32 +721,32 @@ export const PersonalInformation: React.FC = () => {
                     <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '11px' }}>
                       {t('personal.phone', 'Điện Thoại Di Động')}
                     </div>
-                    <div className="fw-semibold font-mono text-dark mt-0.5">{personalPhone || '—'}</div>
+                    <div className="fw-semibold font-mono text-dark mt-0.5">{personalPhone || '-'}</div>
                   </Col>
                   <Col sm={6}>
                     <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '11px' }}>
                       {t('personal.lbl_home_phone', 'Điện Thoại Nhà Riêng')}
                     </div>
-                    <div className="fw-semibold font-mono text-dark mt-0.5">{homePhone || '—'}</div>
+                    <div className="fw-semibold font-mono text-dark mt-0.5">{homePhone || '-'}</div>
                   </Col>
                   <Col sm={6}>
                     <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '11px' }}>
                       {t('personal.personal_email', 'Email Cá Nhân')}
                     </div>
-                    <div className="fw-semibold text-dark mt-0.5">{personalEmail || '—'}</div>
+                    <div className="fw-semibold text-dark mt-0.5">{personalEmail || '-'}</div>
                   </Col>
                   <Col sm={6}>
                     <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '11px' }}>
                       {t('personal.lbl_postal_code', 'Mã Bưu Chính')}
                     </div>
-                    <div className="fw-bold font-mono text-dark mt-0.5">{postalCode || '—'}</div>
+                    <div className="fw-bold font-mono text-dark mt-0.5">{postalCode || '-'}</div>
                   </Col>
                   <Col sm={12}>
                     <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '11px' }}>
                       {t('personal.address', 'Địa Chỉ Thường Trú')}
                     </div>
                     <div className="fw-semibold text-dark mt-0.5">
-                      {homeAddress ? `${homeAddress}${district ? `, ${district}` : ''}${cityProvince ? `, ${cityProvince}` : ''}` : '—'}
+                      {homeAddress ? `${homeAddress}${district ? `, ${district}` : ''}${cityProvince ? `, ${cityProvince}` : ''}` : '-'}
                     </div>
                   </Col>
                 </Row>
@@ -923,7 +923,7 @@ export const PersonalInformation: React.FC = () => {
                       <td>{deg.institution_name}</td>
                       <td className="font-mono fw-bold">{deg.graduation_year}</td>
                       <td><span className="badge bg-light text-dark border">{deg.classification}</span></td>
-                      <td className="font-mono text-muted">{deg.degree_number || '—'}</td>
+                      <td className="font-mono text-muted">{deg.degree_number || '-'}</td>
                       <td className="text-end">
                         <button
                           type="button"
@@ -983,7 +983,7 @@ export const PersonalInformation: React.FC = () => {
                         <td className="font-mono fw-bold text-primary">{lic.license_number}</td>
                         <td className="fw-semibold text-dark">{lic.license_type}</td>
                         <td>{lic.issuing_authority || 'Bộ Y Tế / Sở Y Tế'}</td>
-                        <td className="font-mono">{lic.issue_date ? lic.issue_date.split('T')[0] : '—'}</td>
+                        <td className="font-mono">{lic.issue_date ? lic.issue_date.split('T')[0] : '-'}</td>
                         <td className="font-mono">
                           {lic.expiration_date ? lic.expiration_date.split('T')[0] : 'Không thời hạn'}
                           {isExpiringSoon && (
@@ -1059,13 +1059,13 @@ export const PersonalInformation: React.FC = () => {
                     <tr key={c.id}>
                       <td className="fw-semibold text-dark">{c.certificate_name}</td>
                       <td>{c.issuing_organization}</td>
-                      <td className="font-mono text-muted">{c.certificate_code || '—'}</td>
+                      <td className="font-mono text-muted">{c.certificate_code || '-'}</td>
                       <td>
                         <span className="badge bg-primary-subtle text-primary border border-primary font-mono fw-bold">
                           {c.cme_hours || 0} giờ CME
                         </span>
                       </td>
-                      <td className="font-mono">{c.issue_date ? c.issue_date.split('T')[0] : '—'}</td>
+                      <td className="font-mono">{c.issue_date ? c.issue_date.split('T')[0] : '-'}</td>
                       <td className="font-mono">{c.expiration_date ? c.expiration_date.split('T')[0] : 'Vô thời hạn'}</td>
                       <td className="text-end">
                         <button
@@ -1184,7 +1184,7 @@ export const PersonalInformation: React.FC = () => {
                             </Badge>
                           </td>
                           <td className="fw-semibold text-dark">{con.job_title}</td>
-                          <td className="font-mono">{con.start_date ? con.start_date.split('T')[0] : '—'}</td>
+                          <td className="font-mono">{con.start_date ? con.start_date.split('T')[0] : '-'}</td>
                           <td className="font-mono">
                             {con.end_date ? con.end_date.split('T')[0] : 'Không xác định'}
                             {isExpiringSoon && (
@@ -1198,7 +1198,7 @@ export const PersonalInformation: React.FC = () => {
                               <span className="badge bg-secondary">Hết hiệu lực</span>
                             )}
                           </td>
-                          <td className="text-muted small">{con.notes || '—'}</td>
+                          <td className="text-muted small">{con.notes || '-'}</td>
                         </tr>
                       );
                     })
@@ -1317,7 +1317,7 @@ export const PersonalInformation: React.FC = () => {
                             <div className="fw-semibold text-dark">{rec.title}</div>
                             <div className="text-muted small">{rec.reason}</div>
                           </td>
-                          <td className="font-mono small">{rec.decision_date ? rec.decision_date.split('T')[0] : '—'}</td>
+                          <td className="font-mono small">{rec.decision_date ? rec.decision_date.split('T')[0] : '-'}</td>
                         </tr>
                       ))
                     )}
@@ -1366,13 +1366,13 @@ export const PersonalInformation: React.FC = () => {
                           </td>
                           <td>
                             <div className="small font-mono">
-                              Kỷ luật: <strong>{Number(k.score_discipline ?? k.on_time_attendance_rate ?? 100)}</strong> &bull; Nhiệm vụ: <strong>{Number(k.score_task_completion ?? 90)}</strong>
+                              Kỷ luật: <strong>{Number(k.score_discipline ?? k.on_time_attendance_rate ?? 100)}</strong> | Nhiệm vụ: <strong>{Number(k.score_task_completion ?? 90)}</strong>
                             </div>
                             <div className="small font-mono text-muted">
-                              Chuyên môn: <strong>{Number(k.score_work_quality ?? k.clinical_performance_score ?? 90)}</strong> &bull; Giao tiếp: <strong>{Number(k.score_communication ?? k.patient_satisfaction_score ?? 95)}</strong>
+                              Chuyên môn: <strong>{Number(k.score_work_quality ?? k.clinical_performance_score ?? 90)}</strong> | Giao tiếp: <strong>{Number(k.score_communication ?? k.patient_satisfaction_score ?? 95)}</strong>
                             </div>
                             <div className="small font-mono text-muted">
-                              Năng lực: <strong>{Number(k.score_competence ?? 90)}</strong> &bull; Cải tiến: <strong>{Number(k.score_innovation ?? 80)}</strong>
+                              Năng lực: <strong>{Number(k.score_competence ?? 90)}</strong> | Cải tiến: <strong>{Number(k.score_innovation ?? 80)}</strong>
                             </div>
                           </td>
                           <td>
@@ -1778,7 +1778,7 @@ export const PersonalInformation: React.FC = () => {
                   width: '90px',
                   height: '90px',
                   fontSize: '32px',
-                  background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)'
+                  backgroundColor: 'var(--wd-blue)'
                 }}
               >
                 {legalName.slice(0, 2).toUpperCase()}

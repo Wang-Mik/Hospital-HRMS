@@ -466,7 +466,7 @@ export const DailyBriefings: React.FC = () => {
                             </div>
                             <div className="text-muted" style={{ fontSize: '11px' }}>
                               {item.physical_book_page ? `${t('handovers.book_page', 'Trang')}: ${item.physical_book_page}` : ''}
-                              {item.physical_storage_location && ` • ${t('handovers.location_prefix', 'Vị trí')}: ${item.physical_storage_location}`}
+                              {item.physical_storage_location && ` | ${t('handovers.location_prefix', 'Vị trí')}: ${item.physical_storage_location}`}
                             </div>
                           </div>
                         )}
