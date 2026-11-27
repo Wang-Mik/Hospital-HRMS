@@ -177,8 +177,10 @@ describe('Backend Payroll Routes & Controller Tests', () => {
   });
 
   describe('Payment Elections Endpoints', () => {
-    it('POST /api/payroll/elections should add payment election', async () => {
-      pool.execute.mockResolvedValueOnce([{ affectedRows: 1 }]);
+    it('POST /api/payroll/elections should reset old primary and add new payment election', async () => {
+      pool.execute
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([{ affectedRows: 1 }]);
 
       const res = await request(app)
         .post('/api/payroll/elections')
@@ -193,6 +195,8 @@ describe('Backend Payroll Routes & Controller Tests', () => {
       expect(res.status).toBe(201);
       expect(res.body.success).toBe(true);
       expect(res.body.data.bank_name).toBe('JPMorgan Chase');
+      expect(pool.execute).toHaveBeenCalledTimes(2);
+      expect(pool.execute.mock.calls[0][0]).toContain('SET is_primary = FALSE');
     });
 
     it('POST /api/payroll/elections should return 400 when fields missing', async () => {

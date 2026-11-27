@@ -1,4 +1,5 @@
 import handoverService from '../services/handoverService.js';
+import { ROLE_GROUPS, hasAnyRole } from '../constants/roles.js';
 
 export const handoverController = {
   /**
@@ -29,6 +30,24 @@ export const handoverController = {
       return res.status(400).json({
         success: false,
         message: 'Missing required field: logged_by is mandatory.'
+      });
+    }
+
+    if (
+      req.user &&
+      !hasAnyRole(req.user, ROLE_GROUPS.HR_OPERATIONS) &&
+      req.user.employee_code !== logged_by
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Quyền truy cập bị từ chối: Bạn chỉ có thể lập sổ bàn giao với tư cách của chính mình.'
+      });
+    }
+
+    if (status === 'COMPLETED' && acknowledged_by && acknowledged_by === logged_by) {
+      return res.status(400).json({
+        success: false,
+        message: 'Người lập sổ bàn giao không được phép tự ký nhận ca của chính mình.'
       });
     }
 
@@ -181,9 +200,9 @@ export const handoverController = {
       });
     } catch (error) {
       console.error('[handoverController.updateHandover Error]:', error);
-      return res.status(500).json({
+      return res.status(error.statusCode || 500).json({
         success: false,
-        message: 'Failed to update shift handover',
+        message: error.statusCode ? error.message : 'Failed to update shift handover',
         error: error.message
       });
     }
@@ -204,6 +223,17 @@ export const handoverController = {
       });
     }
 
+    if (
+      req.user &&
+      !hasAnyRole(req.user, ROLE_GROUPS.HR_OPERATIONS) &&
+      req.user.employee_code !== acknowledged_by
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Quyền truy cập bị từ chối: Bạn chỉ có thể ký nhận sổ bàn giao bằng mã nhân viên của chính mình.'
+      });
+    }
+
     try {
       const signed = await handoverService.signHandover(id, { acknowledged_by, status: 'COMPLETED' });
       if (!signed) {
@@ -220,9 +250,9 @@ export const handoverController = {
       });
     } catch (error) {
       console.error('[handoverController.signHandover Error]:', error);
-      return res.status(500).json({
+      return res.status(error.statusCode || 500).json({
         success: false,
-        message: 'Failed to sign shift handover',
+        message: error.statusCode ? error.message : 'Failed to sign shift handover',
         error: error.message
       });
     }
@@ -347,9 +377,9 @@ export const handoverController = {
       });
     } catch (error) {
       console.error('[handoverController.deleteHandover Error]:', error);
-      return res.status(500).json({
+      return res.status(error.statusCode || 500).json({
         success: false,
-        message: 'Failed to delete shift handover',
+        message: error.statusCode ? error.message : 'Failed to delete shift handover',
         error: error.message
       });
     }

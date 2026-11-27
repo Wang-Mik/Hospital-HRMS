@@ -251,6 +251,12 @@ export const handoverService = {
     const existing = await this.getHandoverById(id);
     if (!existing) return null;
 
+    if (existing.status === 'COMPLETED') {
+      const err = new Error('Biên bản bàn giao đã hoàn tất ký nhận (COMPLETED) không thể chỉnh sửa.');
+      err.statusCode = 409;
+      throw err;
+    }
+
     const fields = [];
     const params = [];
 
@@ -335,6 +341,18 @@ export const handoverService = {
     const existing = await this.getHandoverById(id);
     if (!existing) return null;
 
+    if (existing.status === 'COMPLETED') {
+      const err = new Error('Biên bản bàn giao đã hoàn tất ký nhận trước đó.');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    if (existing.logged_by && existing.logged_by === acknowledged_by) {
+      const err = new Error('Người lập sổ bàn giao không được phép tự ký nhận ca của chính mình.');
+      err.statusCode = 400;
+      throw err;
+    }
+
     const sql = `
       UPDATE Shift_Handovers 
       SET acknowledged_by = ?, status = ?
@@ -411,6 +429,14 @@ export const handoverService = {
    * Delete a shift handover by ID
    */
   async deleteHandover(id) {
+    const checkRes = await pool.query('SELECT id, status FROM Shift_Handovers WHERE id = ? LIMIT 1', [id]);
+    const existingRows = Array.isArray(checkRes) && Array.isArray(checkRes[0]) ? checkRes[0] : [];
+    if (existingRows.length > 0 && existingRows[0].status === 'COMPLETED') {
+      const err = new Error('Biên bản bàn giao đã hoàn tất ký nhận (COMPLETED) không thể xóa.');
+      err.statusCode = 409;
+      throw err;
+    }
+
     const [result] = await pool.execute('DELETE FROM Shift_Handovers WHERE id = ?', [id]);
     return result.affectedRows > 0;
   }

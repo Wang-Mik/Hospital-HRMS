@@ -1,5 +1,11 @@
 import { randomUUID } from 'crypto';
 import pool from '../db.js';
+import { ROLE_GROUPS, hasAnyRole } from '../constants/roles.js';
+
+const ATTENDANCE_PROXY_ROLES = [
+  ...ROLE_GROUPS.HR_OPERATIONS,
+  ...ROLE_GROUPS.DEPARTMENT_LEADERS
+];
 
 function normalizeDateTime(d) {
   if (!d) {
@@ -234,7 +240,8 @@ export const attendanceService = {
       handover_notes = null,
       overtime_minutes = null,
       overrun_reason = null,
-      clinical_case_ref = null
+      clinical_case_ref = null,
+      actor = null
     } = data;
     const formattedClockOut = normalizeDateTime(clock_out_time);
     const clockOutTimestamp = parseTimestamp(clock_out_time || formattedClockOut);
@@ -267,6 +274,17 @@ export const attendanceService = {
       }
 
       const attendance = rows[0];
+
+      if (
+        actor &&
+        !hasAnyRole(actor, ATTENDANCE_PROXY_ROLES) &&
+        actor.employee_code !== attendance.staff_id
+      ) {
+        await connection.rollback();
+        const err = new Error('Quyền truy cập bị từ chối: Bạn chỉ có thể chấm công ra ca cho chính mình.');
+        err.statusCode = 403;
+        throw err;
+      }
 
       if (attendance.clock_out_time) {
         await connection.rollback();

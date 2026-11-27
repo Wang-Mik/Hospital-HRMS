@@ -713,7 +713,8 @@ export const ShiftHandovers: React.FC = () => {
 
             <Modal.Footer className="border-top py-2.5 d-flex justify-content-between" style={{ borderColor: 'var(--wd-border)' }}>
               <div>
-                {selectedHandover.status === 'PENDING_SIGNATURE' && (
+                {selectedHandover.status === 'PENDING_SIGNATURE' &&
+                  selectedHandover.logged_by !== currentStaffId && (
                   <button
                     type="button"
                     className="wd-pill-btn-primary d-inline-flex align-items-center gap-1.5"
@@ -727,6 +728,12 @@ export const ShiftHandovers: React.FC = () => {
                         : t('handovers.sign_action_btn', 'Ký Nhận Bàn Giao Ca')}
                     </span>
                   </button>
+                )}
+                {selectedHandover.status === 'PENDING_SIGNATURE' &&
+                  selectedHandover.logged_by === currentStaffId && (
+                  <span className="text-muted small">
+                    {t('handovers.self_sign_blocked_note', 'Chờ cán bộ nhận ca ký xác nhận (người lập không thể tự ký).')}
+                  </span>
                 )}
               </div>
               <button

@@ -182,6 +182,17 @@ export const employeeController = {
       });
     }
 
+    if (
+      req.user &&
+      !hasAnyRole(req.user, ROLE_GROUPS.HR_OPERATIONS) &&
+      req.user.employee_code !== staff_id
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Quyền truy cập bị từ chối: Bạn chỉ có thể tải tài liệu lên hồ sơ của chính mình.'
+      });
+    }
+
     const validDocTypes = ['RESUME', 'CONTRACT', 'CERTIFICATE', 'IDENTIFICATION', 'TAX_FORM', 'OTHER'];
     if (!validDocTypes.includes(document_type)) {
       return res.status(400).json({

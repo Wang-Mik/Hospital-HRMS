@@ -238,26 +238,85 @@ export const leaveService = {
       throw err;
     }
 
-    await pool.query('UPDATE Leave_Requests SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [status, id]);
+    if (prevStatus === 'APPROVED' || prevStatus === 'REJECTED') {
+      const err = new Error(
+        `Đơn nghỉ phép đã ở trạng thái kết thúc (${prevStatus}) và không thể thay đổi.`
+      );
+      err.statusCode = 409;
+      throw err;
+    }
 
-    // If approving officially (APPROVED), increase used_days in Leave_Balances
+    if (status === 'APPROVED' && prevStatus !== 'DEPT_APPROVED') {
+      const err = new Error(
+        'Đơn nghỉ phép bắt buộc phải qua bước Trưởng khoa duyệt (DEPT_APPROVED) trước khi xác nhận chính thức (APPROVED).'
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (status === 'DEPT_APPROVED' && prevStatus !== 'PENDING') {
+      const err = new Error(
+        `Chỉ đơn đang chờ duyệt (PENDING) mới có thể chuyển sang DEPT_APPROVED (trạng thái hiện tại: ${prevStatus}).`
+      );
+      err.statusCode = 409;
+      throw err;
+    }
+
+    if (status === 'PENDING') {
+      const err = new Error('Không thể đưa đơn nghỉ phép quay lại trạng thái PENDING.');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    // If approving officially (APPROVED), increase used_days in Leave_Balances atomically
     const daysDeduction = Number(leaveReq.days_requested || (leaveReq.day_part !== 'FULL' ? 0.5 : 1.0));
     const year = new Date(leaveReq.start_date).getFullYear();
 
-    if (status === 'APPROVED' && prevStatus !== 'APPROVED') {
-      await pool.query(
-        `UPDATE Leave_Balances 
-         SET used_days = used_days + ? 
-         WHERE staff_id = ? AND accrual_year = ? AND leave_type = ?`,
-        [daysDeduction, leaveReq.staff_id, year, leaveReq.leave_type]
+    let connection = pool;
+    let isDedicated = false;
+    if (typeof pool.getConnection === 'function') {
+      try {
+        const conn = await pool.getConnection();
+        if (conn) {
+          connection = conn;
+          isDedicated = true;
+        }
+      } catch {
+        connection = pool;
+      }
+    }
+
+    try {
+      if (isDedicated && typeof connection.beginTransaction === 'function') {
+        await connection.beginTransaction();
+      }
+
+      await connection.query(
+        'UPDATE Leave_Requests SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [status, id]
       );
-    } else if (prevStatus === 'APPROVED' && status !== 'APPROVED') {
-      await pool.query(
-        `UPDATE Leave_Balances 
-         SET used_days = GREATEST(0, used_days - ?) 
-         WHERE staff_id = ? AND accrual_year = ? AND leave_type = ?`,
-        [daysDeduction, leaveReq.staff_id, year, leaveReq.leave_type]
-      );
+
+      if (status === 'APPROVED' && prevStatus !== 'APPROVED') {
+        await connection.query(
+          `UPDATE Leave_Balances 
+           SET used_days = used_days + ? 
+           WHERE staff_id = ? AND accrual_year = ? AND leave_type = ?`,
+          [daysDeduction, leaveReq.staff_id, year, leaveReq.leave_type]
+        );
+      }
+
+      if (isDedicated && typeof connection.commit === 'function') {
+        await connection.commit();
+      }
+    } catch (error) {
+      if (isDedicated && typeof connection.rollback === 'function') {
+        await connection.rollback();
+      }
+      throw error;
+    } finally {
+      if (isDedicated && typeof connection.release === 'function') {
+        connection.release();
+      }
     }
 
     // Determine audit action name

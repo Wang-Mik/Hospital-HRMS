@@ -1,4 +1,10 @@
 import attendanceService from '../services/attendanceService.js';
+import { ROLE_GROUPS, hasAnyRole } from '../constants/roles.js';
+
+const ATTENDANCE_PROXY_ROLES = [
+  ...ROLE_GROUPS.HR_OPERATIONS,
+  ...ROLE_GROUPS.DEPARTMENT_LEADERS
+];
 
 export const attendanceController = {
   /**
@@ -16,6 +22,17 @@ export const attendanceController = {
       return res.status(400).json({
         success: false,
         message: 'staff_id is mandatory for clock-in.'
+      });
+    }
+
+    if (
+      req.user &&
+      !hasAnyRole(req.user, ATTENDANCE_PROXY_ROLES) &&
+      req.user.employee_code !== staff_id
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Quyền truy cập bị từ chối: Bạn chỉ có thể chấm công vào ca cho chính mình.'
       });
     }
 
@@ -68,7 +85,11 @@ export const attendanceController = {
     const { clock_out_time = null, handover_notes = null } = req.body;
 
     try {
-      const data = await attendanceService.clockOut(id, { clock_out_time, handover_notes });
+      const data = await attendanceService.clockOut(id, {
+        clock_out_time,
+        handover_notes,
+        actor: req.user || null
+      });
       return res.status(200).json({
         success: true,
         message: 'Clock-out recorded successfully',

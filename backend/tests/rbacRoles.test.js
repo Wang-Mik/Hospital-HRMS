@@ -75,6 +75,8 @@ describe('Phase 1: Centralized RBAC & Role Matrix Verification', () => {
     it('should allow HOSPITAL_DIRECTOR and HEAD_OF_HR to approve payroll run status', async () => {
       for (const role of ['HOSPITAL_DIRECTOR', 'HEAD_OF_HR']) {
         pool.query
+          .mockResolvedValueOnce([[{ id: 'run-1', status: 'PROCESSING' }]])
+          .mockResolvedValueOnce([[{ slip_count: 5 }]])
           .mockResolvedValueOnce([{ affectedRows: 1 }])
           .mockResolvedValueOnce([[{ id: 'run-1', status: 'APPROVED' }]]);
         const token = makeToken(role);

@@ -624,7 +624,7 @@ export const payrollService = {
   },
 
   /**
-   * Update payroll run status
+   * Update payroll run status with state machine lock, empty-run guard, and atomic transaction
    */
   async updatePayrollRunStatus(id, status, actor = {}) {
     const validStatuses = ['DRAFT', 'PROCESSING', 'APPROVED', 'COMPLETED', 'CANCELLED'];
@@ -634,21 +634,102 @@ export const payrollService = {
       throw err;
     }
 
-    const [result] = await pool.query(
-      'UPDATE Payroll_Runs SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-      [status, id]
-    );
-    if (result && result.affectedRows === 0) {
-      const err = new Error(`Payroll run not found with ID: ${id}`);
-      err.statusCode = 404;
-      throw err;
+    const ALLOWED_TRANSITIONS = {
+      DRAFT: ['PROCESSING', 'APPROVED', 'CANCELLED'],
+      PROCESSING: ['APPROVED', 'COMPLETED', 'CANCELLED'],
+      APPROVED: ['COMPLETED', 'CANCELLED']
+    };
+
+    let connection = pool;
+    let isDedicated = false;
+    if (typeof pool.getConnection === 'function') {
+      try {
+        const conn = await pool.getConnection();
+        if (conn) {
+          connection = conn;
+          isDedicated = true;
+        }
+      } catch {
+        connection = pool;
+      }
     }
 
-    if (status === 'COMPLETED') {
-      await pool.query(
-        "UPDATE Pay_Slips SET status = 'PAID', updated_at = CURRENT_TIMESTAMP WHERE run_id = ? AND status != 'CANCELLED'",
+    let prevStatus = null;
+
+    try {
+      if (isDedicated && typeof connection.beginTransaction === 'function') {
+        await connection.beginTransaction();
+      }
+
+      const [runRows] = await connection.query(
+        'SELECT * FROM Payroll_Runs WHERE id = ? FOR UPDATE',
         [id]
       );
+      if (!runRows || runRows.length === 0) {
+        const err = new Error(`Payroll run not found with ID: ${id}`);
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const run = runRows[0];
+      prevStatus = run.status;
+
+      if (['COMPLETED', 'CANCELLED'].includes(prevStatus)) {
+        const err = new Error(
+          `Đợt lương "${id}" đã ở trạng thái kết thúc (${prevStatus}) và không thể thay đổi trạng thái.`
+        );
+        err.statusCode = 409;
+        throw err;
+      }
+
+      const allowedNext = ALLOWED_TRANSITIONS[prevStatus] || [];
+      if (!allowedNext.includes(status)) {
+        const err = new Error(
+          `Không thể chuyển đợt lương từ trạng thái ${prevStatus} sang ${status}.`
+        );
+        err.statusCode = 409;
+        throw err;
+      }
+
+      if (status === 'APPROVED' || status === 'COMPLETED') {
+        const [countRows] = await connection.query(
+          "SELECT COUNT(*) AS slip_count FROM Pay_Slips WHERE run_id = ? AND status != 'CANCELLED'",
+          [id]
+        );
+        const slipCount = Number(countRows?.[0]?.slip_count ?? 0);
+        if (slipCount === 0) {
+          const err = new Error(
+            'Không thể duyệt hoặc hoàn tất đợt lương chưa có phiếu lương nào.'
+          );
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+
+      await connection.query(
+        'UPDATE Payroll_Runs SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [status, id]
+      );
+
+      if (status === 'COMPLETED') {
+        await connection.query(
+          "UPDATE Pay_Slips SET status = 'PAID', updated_at = CURRENT_TIMESTAMP WHERE run_id = ? AND status != 'CANCELLED'",
+          [id]
+        );
+      }
+
+      if (isDedicated && typeof connection.commit === 'function') {
+        await connection.commit();
+      }
+    } catch (error) {
+      if (isDedicated && typeof connection.rollback === 'function') {
+        await connection.rollback();
+      }
+      throw error;
+    } finally {
+      if (isDedicated && typeof connection.release === 'function') {
+        connection.release();
+      }
     }
 
     await auditService.logAudit({
@@ -657,6 +738,7 @@ export const payrollService = {
       action: 'UPDATE_PAYROLL_RUN_STATUS',
       resource_type: 'Payroll_Runs',
       resource_id: id,
+      old_values: { status: prevStatus },
       new_values: { status },
       ip_address: actor.ip || null
     });
@@ -783,26 +865,67 @@ export const payrollService = {
   },
 
   /**
-   * Add payment election
+   * Add payment election (atomically resets previous primary bank accounts when is_primary=true)
    */
   async addPaymentElection(data) {
     const { staff_id, bank_name, account_number, routing_number, is_primary = true } = data;
     const electionId = randomUUID();
+    const primaryFlag = Boolean(is_primary);
 
-    const insertSql = `
-      INSERT INTO Payment_Elections (
-        id, staff_id, bank_name, account_number, routing_number, is_primary
-      ) VALUES (?, ?, ?, ?, ?, ?)
-    `;
+    let connection = pool;
+    let isDedicated = false;
+    if (typeof pool.getConnection === 'function') {
+      try {
+        const conn = await pool.getConnection();
+        if (conn) {
+          connection = conn;
+          isDedicated = true;
+        }
+      } catch {
+        connection = pool;
+      }
+    }
 
-    await pool.execute(insertSql, [
-      electionId,
-      staff_id,
-      bank_name,
-      account_number,
-      routing_number,
-      Boolean(is_primary)
-    ]);
+    try {
+      if (isDedicated && typeof connection.beginTransaction === 'function') {
+        await connection.beginTransaction();
+      }
+
+      if (primaryFlag) {
+        await connection.execute(
+          'UPDATE Payment_Elections SET is_primary = FALSE, updated_at = CURRENT_TIMESTAMP WHERE staff_id = ?',
+          [staff_id]
+        );
+      }
+
+      const insertSql = `
+        INSERT INTO Payment_Elections (
+          id, staff_id, bank_name, account_number, routing_number, is_primary
+        ) VALUES (?, ?, ?, ?, ?, ?)
+      `;
+
+      await connection.execute(insertSql, [
+        electionId,
+        staff_id,
+        bank_name,
+        account_number,
+        routing_number,
+        primaryFlag
+      ]);
+
+      if (isDedicated && typeof connection.commit === 'function') {
+        await connection.commit();
+      }
+    } catch (error) {
+      if (isDedicated && typeof connection.rollback === 'function') {
+        await connection.rollback();
+      }
+      throw error;
+    } finally {
+      if (isDedicated && typeof connection.release === 'function') {
+        connection.release();
+      }
+    }
 
     return {
       id: electionId,
@@ -810,7 +933,7 @@ export const payrollService = {
       bank_name,
       account_number,
       routing_number,
-      is_primary: Boolean(is_primary)
+      is_primary: primaryFlag
     };
   },
 

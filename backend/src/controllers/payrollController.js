@@ -342,6 +342,17 @@ export const payrollController = {
       });
     }
 
+    if (
+      req.user &&
+      !hasAnyRole(req.user, ROLE_GROUPS.HR_OPERATIONS) &&
+      req.user.employee_code !== staff_id
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Quyền truy cập bị từ chối: Bạn chỉ có thể cập nhật tài khoản nhận lương của chính mình.'
+      });
+    }
+
     try {
       const data = await payrollService.addPaymentElection({
         staff_id,

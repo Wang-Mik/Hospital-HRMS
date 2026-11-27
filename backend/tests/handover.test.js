@@ -189,12 +189,50 @@ describe('Backend Shift Handover Routes & Controller Tests', () => {
 
   describe('DELETE /api/handovers/:id', () => {
     it('should delete handover and return 200', async () => {
+      pool.query.mockResolvedValueOnce([[{ id: 'handover-1', status: 'DRAFT' }]]);
       pool.execute.mockResolvedValueOnce([{ affectedRows: 1 }]);
 
       const res = await request(app).delete('/api/handovers/handover-1');
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
+    });
+
+    it('should reject deleting a COMPLETED handover with 409', async () => {
+      pool.query.mockResolvedValueOnce([[{ id: 'handover-1', status: 'COMPLETED' }]]);
+
+      const res = await request(app).delete('/api/handovers/handover-1');
+
+      expect(res.status).toBe(409);
+      expect(res.body.success).toBe(false);
+    });
+  });
+
+  describe('Wave 1 Clinical Handover Integrity Guards', () => {
+    it('should block self-signing a handover (logged_by === acknowledged_by) with 400', async () => {
+      pool.query
+        .mockResolvedValueOnce([[{ id: 'handover-1', status: 'PENDING_SIGNATURE', logged_by: 'EMP-DOC-001' }]])
+        .mockResolvedValueOnce([[]]);
+
+      const res = await request(app)
+        .post('/api/handovers/handover-1/sign')
+        .send({ acknowledged_by: 'EMP-DOC-001' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+    });
+
+    it('should reject updating a COMPLETED handover with 409', async () => {
+      pool.query
+        .mockResolvedValueOnce([[{ id: 'handover-1', status: 'COMPLETED', logged_by: 'EMP-DOC-001' }]])
+        .mockResolvedValueOnce([[]]);
+
+      const res = await request(app)
+        .patch('/api/handovers/handover-1')
+        .send({ critical_notes: 'Tampered after signing' });
+
+      expect(res.status).toBe(409);
+      expect(res.body.success).toBe(false);
     });
   });
 });

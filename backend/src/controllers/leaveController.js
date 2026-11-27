@@ -1,5 +1,6 @@
 import leaveService from '../services/leaveService.js';
 import pool from '../db.js';
+import { ROLE_GROUPS, hasAnyRole } from '../constants/roles.js';
 
 export const leaveController = {
   /**
@@ -20,6 +21,17 @@ export const leaveController = {
       return res.status(400).json({
         success: false,
         message: 'Missing required fields: staff_id, start_date, and end_date are mandatory.'
+      });
+    }
+
+    if (
+      req.user &&
+      !hasAnyRole(req.user, ROLE_GROUPS.HR_OPERATIONS) &&
+      req.user.employee_code !== staff_id
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Quyền truy cập bị từ chối: Bạn chỉ có thể gửi đơn nghỉ phép cho chính mình.'
       });
     }
 
@@ -80,9 +92,9 @@ export const leaveController = {
       });
     } catch (error) {
       console.error('[leaveController.submitLeaveRequest Error]:', error);
-      return res.status(500).json({
+      return res.status(error.statusCode || 500).json({
         success: false,
-        message: 'Failed to submit leave request',
+        message: error.statusCode ? error.message : 'Failed to submit leave request',
         error: error.message
       });
     }

@@ -3166,6 +3166,30 @@ export const ShiftRostering: React.FC = () => {
                     </div>
                   </div>
 
+                  {((rotatePreviewData.excluded_unlicensed && rotatePreviewData.excluded_unlicensed.length > 0) ||
+                    (rotatePreviewData.skipped_conflicts && rotatePreviewData.skipped_conflicts.length > 0)) && (
+                    <div
+                      className="rounded-2 p-2.5 border d-flex flex-column gap-1"
+                      style={{ backgroundColor: '#fef7e0', borderColor: '#f9ab00', fontSize: '12px', color: '#5f370e' }}
+                    >
+                      <div className="d-flex align-items-center gap-1.5 fw-semibold">
+                        <AlertTriangle size={14} />
+                        <span>Cảnh báo sàng lọc an toàn lâm sàng (Gate C1 / C3)</span>
+                      </div>
+                      {rotatePreviewData.excluded_unlicensed && rotatePreviewData.excluded_unlicensed.length > 0 && (
+                        <div>
+                          - Đã loại <strong>{rotatePreviewData.excluded_unlicensed.length}</strong> cán bộ chưa có CCHN hợp lệ (VERIFIED):{' '}
+                          {rotatePreviewData.excluded_unlicensed.map((u: any) => u.staff_id).join(', ')}
+                        </div>
+                      )}
+                      {rotatePreviewData.skipped_conflicts && rotatePreviewData.skipped_conflicts.length > 0 && (
+                        <div>
+                          - Đã bỏ qua <strong>{rotatePreviewData.skipped_conflicts.length}</strong> vị trí ca trực do trùng lịch nghỉ phép hoặc ca trực đã có.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Filter search in preview table */}
                   <div className="d-flex align-items-center gap-2">
                     <div className="position-relative flex-grow-1">

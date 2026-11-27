@@ -396,7 +396,11 @@ describe('Backend Shift Routes & Controller Tests', () => {
         { employee_code: 'EMP-DOC-002' },
         { employee_code: 'EMP-NUR-001' }
       ]]);
-      // 2. Multi-insert query
+      // 2. Leave conflict check (Gate C3)
+      pool.query.mockResolvedValueOnce([[]]);
+      // 3. Existing shift overlap check
+      pool.query.mockResolvedValueOnce([[]]);
+      // 4. Multi-insert query
       pool.query.mockResolvedValueOnce([{ affectedRows: 6 }]);
 
       const res = await request(app)
@@ -421,7 +425,11 @@ describe('Backend Shift Routes & Controller Tests', () => {
         { employee_code: 'EMP-DOC-002' },
         { employee_code: 'EMP-NUR-001' }
       ]]);
-      // 2. Staff info map query for preview
+      // 2. Leave conflict check (Gate C3)
+      pool.query.mockResolvedValueOnce([[]]);
+      // 3. Existing shift overlap check
+      pool.query.mockResolvedValueOnce([[]]);
+      // 4. Staff info map query for preview
       pool.query.mockResolvedValueOnce([[
         { employee_code: 'EMP-DOC-001', first_name: 'B', last_name: 'Nguyễn', role: 'DOCTOR', specialty: 'Hồi Sức' },
         { employee_code: 'EMP-DOC-002', first_name: 'C', last_name: 'Nguyễn', role: 'DOCTOR', specialty: 'Nội' },
@@ -453,7 +461,11 @@ describe('Backend Shift Routes & Controller Tests', () => {
         { employee_code: 'EMP-DOC-006' },
         { employee_code: 'EMP-NUR-004' }
       ]]);
-      // 2. Multi-insert query
+      // 2. Leave conflict check
+      pool.query.mockResolvedValueOnce([[]]);
+      // 3. Existing shift overlap check
+      pool.query.mockResolvedValueOnce([[]]);
+      // 4. Multi-insert query
       pool.query.mockResolvedValueOnce([{ affectedRows: 6 }]);
 
       const res = await request(app)
@@ -469,6 +481,39 @@ describe('Backend Shift Routes & Controller Tests', () => {
       expect(res.status).toBe(201);
       expect(res.body.success).toBe(true);
       expect(res.body.data.count).toBeGreaterThan(0);
+    });
+
+    it('should exclude unlicensed clinical staff (Gate C1) and skip leave/overlap slots (Gate C3)', async () => {
+      // 1. Dept staff with 1 unlicensed doctor and 2 licensed staff
+      pool.query.mockResolvedValueOnce([[
+        { id: 1, employee_code: 'EMP-DOC-001', first_name: 'A', last_name: 'BS', role: 'DOCTOR', verified_license_count: 1 },
+        { id: 2, employee_code: 'EMP-DOC-UNLIC', first_name: 'B', last_name: 'BS', role: 'DOCTOR', verified_license_count: 0 },
+        { id: 3, employee_code: 'EMP-NUR-001', first_name: 'C', last_name: 'DD', role: 'NURSE', verified_license_count: 1 }
+      ]]);
+      // 2. Leave conflict for EMP-DOC-001 on 2026-08-25
+      pool.query.mockResolvedValueOnce([[
+        { staff_id: 'EMP-DOC-001', leave_type: 'ANNUAL', start_date: '2026-08-25', end_date: '2026-08-25' }
+      ]]);
+      // 3. Existing shift overlap for EMP-NUR-001 on 2026-08-26 07:00-17:00
+      pool.query.mockResolvedValueOnce([[
+        { id: 'sh-existing', staff_id: 'EMP-NUR-001', start_time: '2026-08-26 07:00:00', end_time: '2026-08-26 17:00:00' }
+      ]]);
+
+      const res = await request(app)
+        .post('/api/shifts/auto-rotate')
+        .send({
+          department_code: 'DEP-EMERG',
+          start_date: '2026-08-25',
+          end_date: '2026-08-26',
+          rotation_model: '2CA_3KIP',
+          preview_only: true
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.excluded_unlicensed).toHaveLength(1);
+      expect(res.body.data.excluded_unlicensed[0].staff_id).toBe('EMP-DOC-UNLIC');
+      expect(res.body.data.skipped_conflicts.some((c) => c.reason === 'STAFF_ON_LEAVE')).toBe(true);
+      expect(res.body.data.skipped_conflicts.some((c) => c.reason === 'SHIFT_OVERLAP')).toBe(true);
     });
   });
 });
