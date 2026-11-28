@@ -5,6 +5,7 @@ export default {
   },
   moduleFileExtensions: ['js', 'json'],
   testMatch: ['**/tests/**/*.test.js'],
+  testPathIgnorePatterns: ['/node_modules/', '/tests/integration/'],
   verbose: true,
   clearMocks: true,
   collectCoverageFrom: [

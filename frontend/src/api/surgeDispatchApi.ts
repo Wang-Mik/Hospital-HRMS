@@ -17,13 +17,100 @@ export type CallOutcome =
   | 'UNREACHABLE'
   | 'REJECTED';
 
-export interface PriorityScoreBreakdown {
-  standby_score: number;
-  competence_score: number;
-  fatigue_score: number;
-  seniority_score: number;
-  total_score: number;
+export interface DonorImpactInfo {
+  is_cross_dept: boolean;
+  risk_level: 'SAFE' | 'CAUTION' | 'CRITICAL_SHORTAGE';
+  affected_shift_time: string | null;
+  remaining_same_role_count: number | null;
+  summary: string;
+}
+
+export interface SurgePlaybook {
+  id: string;
+  name: string;
+  alert_level: AlertLevel;
+  scope: string;
+  sla_minutes: number;
+  team_spec: { DOCTOR: number; NURSE: number; TECHNICIAN: number };
+  default_reason: string;
+}
+
+export interface RapidResponseTeam {
+  requested_crew: { DOCTOR: number; NURSE: number; TECHNICIAN: number };
+  assembled_count: number;
+  requested_total: number;
+  is_complete: boolean;
+  missing_roles: Array<{ role: string; required: number; assembled: number; deficit: number }>;
+  team_readiness_eta_minutes: number;
+  donor_departments_used: string[];
+  total_estimated_qd73_vnd: number;
+  members: Array<SurgeCandidate & { assigned_role_bucket: string; estimated_allowance_vnd: number }>;
+}
+
+export interface SurgeBenchmark {
+  sample_size: number;
+  naive_phone_tree: {
+    cchn_violations: number;
+    leave_violations: number;
+    on_shift_collisions: number;
+    rest_24h_violations: number;
+    busy_surge_collisions: number;
+    overtime_cap_hits?: number;
+    avg_month_hours: number;
+    total_unsafe_calls: number;
+  };
+  clinical_priority_engine: {
+    cchn_violations: number;
+    leave_violations: number;
+    on_shift_collisions: number;
+    rest_24h_violations: number;
+    busy_surge_collisions: number;
+    donor_critical_hits: number;
+    overtime_cap_hits?: number;
+    avg_month_hours: number;
+  };
+  improvements: {
+    unsafe_calls_prevented: number;
+    excluded_total: number;
+  };
+}
+
+export interface SurgeAnalytics {
+  total_sessions: number;
+  active_count: number;
+  resolved_count: number;
+  accepted_count: number;
+  sla_met_count: number;
+  sla_compliance_pct: number;
+  avg_response_minutes: number;
+  cross_dept_escalations: number;
+  total_estimated_qd73_vnd: number;
+  recent_sessions: Array<{
+    id: string;
+    department_code: string;
+    alert_level: string;
+    selected_staff_id: string;
+    response_status: string;
+    status: string;
+    estimated_arrival_minutes: number;
+    actual_response_minutes: number | null;
+    sla_met: boolean | null;
+    created_at: string;
+  }>;
+}
+
+export interface CandidateRankingCriteria {
+  priority_tier: 1 | 2 | 3 | 4;
+  tier_code: string;
+  tier_label: string;
+  is_overtime_cap: boolean;
+  is_donor_critical: boolean;
+  demotion_reasons?: string[];
+  dept_affinity_rank?: number;
+  dept_affinity_label?: string;
+  recent_surge_count_30d: number;
   month_hours: number;
+  experience_years: number;
   has_on_call: boolean;
   is_cross_dept: boolean;
   justification?: string;
@@ -37,6 +124,8 @@ export interface SurgeCandidate {
   last_name?: string;
   full_name: string;
   staff_name?: string;
+  clinical_title_prefix?: string;
+  highest_degree_level?: string | null;
   role: string;
   job_title: string;
   specialty: string;
@@ -47,14 +136,23 @@ export interface SurgeCandidate {
   department_name?: string;
   is_cross_department?: boolean;
   has_on_call_today?: boolean;
+  priority_tier?: 1 | 2 | 3 | 4;
+  tier_code?: string;
+  tier_label?: string;
+  is_overtime_cap?: boolean;
+  dept_affinity_rank?: number;
+  dept_affinity_label?: string;
+  recent_surge_count_30d?: number;
   month_hours?: number;
+  experience_years?: number;
   eta_minutes: number;
   estimated_arrival_minutes?: number;
-  suitability_score: number;
-  priority_score?: number;
-  score_breakdown?: PriorityScoreBreakdown;
+  ranking_criteria?: CandidateRankingCriteria;
+  donor_impact?: DonorImpactInfo;
   attempted?: boolean;
   call_status?: string;
+  call_timestamp?: string;
+  call_note?: string;
 }
 
 export interface ExcludedSurgeCandidate {
@@ -64,6 +162,7 @@ export interface ExcludedSurgeCandidate {
   role: string;
   specialty?: string;
   phone?: string;
+  gate_code?: string;
   exclusion_reason: string;
 }
 
@@ -75,6 +174,9 @@ export interface SurgeCandidateResponse {
   candidates: SurgeCandidate[];
   top_candidates?: SurgeCandidate[];
   excluded_candidates?: ExcludedSurgeCandidate[];
+  playbooks?: SurgePlaybook[];
+  rapid_response_team?: RapidResponseTeam;
+  benchmark?: SurgeBenchmark;
 }
 
 export interface CreateSurgeDispatchPayload {
@@ -102,10 +204,13 @@ export interface SurgeDispatchSession {
   responder_name?: string;
   responder_role?: string;
   responder_specialty?: string;
+  clinical_title_prefix?: string;
+  highest_degree_level?: string | null;
   phone_contact?: string;
-  suitability_score?: number;
-  priority_score?: number;
-  score_breakdown?: PriorityScoreBreakdown;
+  priority_tier?: 1 | 2 | 3 | 4;
+  tier_code?: string;
+  tier_label?: string;
+  ranking_criteria?: CandidateRankingCriteria;
   response_status: SurgeResponseStatus;
   estimated_arrival_minutes?: number;
   acknowledged_at?: string;
@@ -113,6 +218,20 @@ export interface SurgeDispatchSession {
   coordinator_notes?: string;
   rejection_reason?: string;
   candidates_snapshot?: SurgeCandidate[];
+  call_timeline?: Array<{
+    staff_id: string;
+    staff_name: string;
+    role?: string;
+    call_status: string;
+    timestamp?: string;
+    note?: string;
+  }>;
+  qd73_allowance?: {
+    legal_basis: string;
+    alert_level: string;
+    role_bucket: string;
+    estimated_allowance_vnd: number;
+  };
   initiated_by?: string;
   initiator_name?: string;
   created_at: string;
@@ -138,7 +257,8 @@ export const surgeDispatchApi = {
   getCandidates: async (
     departmentCode: string,
     staffType?: string,
-    alertLevel?: AlertLevel
+    alertLevel?: AlertLevel,
+    teamSpec?: { DOCTOR?: number; NURSE?: number; TECHNICIAN?: number }
   ): Promise<SurgeCandidateResponse> => {
     const params: Record<string, string> = {};
     if (staffType) {
@@ -148,6 +268,9 @@ export const surgeDispatchApi = {
     if (alertLevel) {
       params.alert_level = alertLevel;
     }
+    if (teamSpec?.DOCTOR !== undefined) params.req_doctors = String(teamSpec.DOCTOR);
+    if (teamSpec?.NURSE !== undefined) params.req_nurses = String(teamSpec.NURSE);
+    if (teamSpec?.TECHNICIAN !== undefined) params.req_technicians = String(teamSpec.TECHNICIAN);
     const res = await axiosClient.get(
       `/surge-dispatches/candidates/${encodeURIComponent(departmentCode)}`,
       {
@@ -155,6 +278,35 @@ export const surgeDispatchApi = {
       }
     );
     return res.data?.data;
+  },
+
+  getAnalytics: async (departmentCode?: string): Promise<SurgeAnalytics> => {
+    const res = await axiosClient.get('/surge-dispatches/analytics', {
+      params: departmentCode && departmentCode !== 'ALL' ? { department_code: departmentCode } : undefined
+    });
+    return res.data?.data;
+  },
+
+  selfRespond: async (
+    dispatchId: string,
+    payload: { response: 'ACCEPTED_15M' | 'ACCEPTED_30M' | 'REJECTED'; note?: string }
+  ): Promise<SurgeDispatchSession> => {
+    const res = await axiosClient.post(
+      `/surge-dispatches/${encodeURIComponent(dispatchId)}/self-respond`,
+      payload
+    );
+    return res.data?.data;
+  },
+
+  escalateDispatch: async (
+    dispatchId: string,
+    payload?: { target_alert_level?: 'LEVEL_2_DISASTER' | 'CODE_RED'; reason?: string }
+  ): Promise<{ escalated: boolean; message: string; data: SurgeDispatchSession }> => {
+    const res = await axiosClient.post(
+      `/surge-dispatches/${encodeURIComponent(dispatchId)}/escalate`,
+      payload || { target_alert_level: 'LEVEL_2_DISASTER' }
+    );
+    return res.data;
   },
 
   /**

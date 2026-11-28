@@ -36,6 +36,7 @@ import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
+import { formatClinicalName, getClinicalTitlePrefix } from '../utils/clinicalTitle';
 
 export interface EmployeeItem {
   id: number;
@@ -44,6 +45,9 @@ export interface EmployeeItem {
   last_name: string;
   email: string;
   phone: string;
+  avatar_url?: string | null;
+  clinical_title_prefix?: string;
+  highest_degree_level?: string | null;
   department_code?: string;
   department_id?: number;
   department_name: string;
@@ -175,7 +179,53 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
   const [showAddEmpModal, setShowAddEmpModal] = useState(false);
   const [showAddLicenseModal, setShowAddLicenseModal] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState<EmployeeItem | null>(null);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const renderStaffAvatar = (emp: EmployeeItem, sizePx: number, fontSizePx: number) => {
+    const initials = `${emp.last_name?.[0] || ''}${emp.first_name?.[0] || ''}`.toUpperCase() || 'CB';
+    const showImg = Boolean(emp.avatar_url) && !failedAvatars[emp.employee_code];
+    if (showImg) {
+      return (
+        <img
+          src={emp.avatar_url!}
+          alt={`${emp.last_name} ${emp.first_name}`}
+          onError={() => setFailedAvatars((prev) => ({ ...prev, [emp.employee_code]: true }))}
+          className="rounded-circle flex-shrink-0 border"
+          style={{
+            width: `${sizePx}px`,
+            height: `${sizePx}px`,
+            objectFit: 'cover',
+            borderColor: 'var(--wd-border)'
+          }}
+        />
+      );
+    }
+    return (
+      <div
+        className={sizePx <= 36 ? 'wd-avatar-sm flex-shrink-0' : 'wd-avatar flex-shrink-0'}
+        style={{ width: `${sizePx}px`, height: `${sizePx}px`, fontSize: `${fontSizePx}px` }}
+      >
+        {initials}
+      </div>
+    );
+  };
+
+  const renderClinicalFullName = (emp: EmployeeItem) => {
+    const baseName =
+      lang === 'vi'
+        ? `${emp.last_name || ''} ${emp.first_name || ''}`.trim()
+        : `${emp.first_name || ''} ${emp.last_name || ''}`.trim();
+    const prefix = getClinicalTitlePrefix(emp.role, emp.highest_degree_level, emp.clinical_title_prefix);
+    if (!prefix || /^(TS\.|ThS\.|BS\.|ĐD\.|CN\.|KTV\.)/i.test(baseName)) {
+      return <span>{baseName}</span>;
+    }
+    return (
+      <span>
+        <span style={{ color: '#1e40af' }}>{prefix}</span> {baseName}
+      </span>
+    );
+  };
 
   // Form states
   const [newCode, setNewCode] = useState('EMP-DOC-005');
@@ -261,6 +311,9 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
         last_name: e.last_name,
         email: e.email,
         phone: e.phone || '',
+        avatar_url: e.avatar_url || null,
+        clinical_title_prefix: e.clinical_title_prefix || getClinicalTitlePrefix(e.role, e.highest_degree_level),
+        highest_degree_level: e.highest_degree_level || null,
         department_code: e.department_code,
         department_id: e.department_id,
         department_name: e.department_name || (e.department_code ? `${t('directory.department', 'Khoa')} ${e.department_code}` : `${t('directory.department', 'Khoa')} #${e.department_id}`),
@@ -559,9 +612,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                   <div className="wd-card h-100 p-4 d-flex flex-column justify-content-between">
                     <div>
                       <div className="d-flex align-items-start justify-content-between mb-3">
-                        <div className="wd-avatar" style={{ width: '42px', height: '42px', fontSize: '14px' }}>
-                          {emp.first_name?.[0] || 'V'}{emp.last_name?.[0] || 'A'}
-                        </div>
+                        {renderStaffAvatar(emp, 42, 14)}
                         <div className="d-flex align-items-center gap-2">
                           {getRoleBadge(emp.role)}
                           <span className={emp.status === 'ACTIVE' ? 'wd-badge-success' : 'wd-badge-warning'}>
@@ -571,7 +622,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       </div>
 
                       <div className="fw-bold text-dark mb-1" style={{ fontSize: '15.5px' }}>
-                        {lang === 'vi' ? `${emp.last_name || ''} ${emp.first_name || ''}`.trim() : `${emp.first_name || ''} ${emp.last_name || ''}`.trim()}
+                        {renderClinicalFullName(emp)}
                       </div>
                       <div className="font-mono text-muted mb-2.5" style={{ fontSize: '11px' }}>
                         {emp.employee_code}
@@ -646,12 +697,10 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       <tr key={e.id}>
                         <td>
                           <div className="d-flex align-items-center gap-2">
-                            <div className="wd-avatar-sm">
-                              {e.first_name?.[0] || 'V'}{e.last_name?.[0] || 'A'}
-                            </div>
+                            {renderStaffAvatar(e, 34, 12)}
                             <div>
                               <div className="fw-semibold text-dark">
-                                {lang === 'vi' ? `${e.last_name || ''} ${e.first_name || ''}`.trim() : `${e.first_name || ''} ${e.last_name || ''}`.trim()}
+                                {renderClinicalFullName(e)}
                               </div>
                               <span className="font-mono text-muted" style={{ fontSize: '11px' }}>{e.employee_code}</span>
                             </div>
@@ -1052,12 +1101,10 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
           </Modal.Header>
           <Modal.Body className="p-4">
             <div className="d-flex align-items-center gap-3 mb-4 pb-3 border-bottom" style={{ borderColor: 'var(--wd-border-light)' }}>
-              <div className="wd-avatar" style={{ width: '52px', height: '52px', fontSize: '18px' }}>
-                {selectedProfile.first_name?.[0] || 'V'}{selectedProfile.last_name?.[0] || 'A'}
-              </div>
+              {renderStaffAvatar(selectedProfile, 52, 18)}
               <div>
                 <h5 className="fw-bold text-dark mb-0.5">
-                  {lang === 'vi' ? `${selectedProfile.last_name || ''} ${selectedProfile.first_name || ''}`.trim() : `${selectedProfile.first_name || ''} ${selectedProfile.last_name || ''}`.trim()}
+                  {renderClinicalFullName(selectedProfile)}
                 </h5>
                 <div className="text-muted" style={{ fontSize: '12px' }}>
                   <span className="font-mono">{selectedProfile.employee_code}</span> | {selectedProfile.role} | {selectedProfile.department_name}
@@ -1240,7 +1287,10 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               >
                 {employees.map((e) => (
                   <option key={e.id} value={e.employee_code}>
-                    {lang === 'vi' ? `${e.last_name || ''} ${e.first_name || ''}`.trim() : `${e.first_name || ''} ${e.last_name || ''}`.trim()} ({e.employee_code}) - {e.department_name}
+                    {formatClinicalName(
+                      lang === 'vi' ? `${e.last_name || ''} ${e.first_name || ''}`.trim() : `${e.first_name || ''} ${e.last_name || ''}`.trim(),
+                      { prefix: e.clinical_title_prefix, role: e.role, degreeLevel: e.highest_degree_level }
+                    )} ({e.employee_code}) - {e.department_name}
                   </option>
                 ))}
               </select>

@@ -490,13 +490,13 @@ describe('Backend Shift Routes & Controller Tests', () => {
         { id: 2, employee_code: 'EMP-DOC-UNLIC', first_name: 'B', last_name: 'BS', role: 'DOCTOR', verified_license_count: 0 },
         { id: 3, employee_code: 'EMP-NUR-001', first_name: 'C', last_name: 'DD', role: 'NURSE', verified_license_count: 1 }
       ]]);
-      // 2. Leave conflict for EMP-DOC-001 on 2026-08-25
+      // 2. Leave conflict for EMP-DOC-001 across 2026-08-25..2026-08-26
       pool.query.mockResolvedValueOnce([[
-        { staff_id: 'EMP-DOC-001', leave_type: 'ANNUAL', start_date: '2026-08-25', end_date: '2026-08-25' }
+        { staff_id: 'EMP-DOC-001', leave_type: 'ANNUAL', start_date: '2026-08-25', end_date: '2026-08-26' }
       ]]);
-      // 3. Existing shift overlap for EMP-NUR-001 on 2026-08-26 07:00-17:00
+      // 3. Existing shift overlap for EMP-NUR-001 across 2026-08-25..2026-08-26
       pool.query.mockResolvedValueOnce([[
-        { id: 'sh-existing', staff_id: 'EMP-NUR-001', start_time: '2026-08-26 07:00:00', end_time: '2026-08-26 17:00:00' }
+        { id: 'sh-existing-1', staff_id: 'EMP-NUR-001', start_time: '2026-08-25 00:00:00', end_time: '2026-08-26 23:59:59' }
       ]]);
 
       const res = await request(app)

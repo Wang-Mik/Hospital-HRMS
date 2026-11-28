@@ -138,6 +138,19 @@ export const shiftApi = {
     staff_ids?: string[];
     rotation_model?: '3CA_4KIP' | '2CA_3KIP';
     preview_only?: boolean;
+    min_doctors?: number;
+    min_nurses?: number;
+    min_technicians?: number;
+    enable_auto_backfill?: boolean;
+    include_benchmark?: boolean;
+    custom_shifts?: Array<{
+      staff_id: string;
+      start_time: string;
+      end_time: string;
+      shift_type: string;
+      on_call_tier?: string;
+      team_code?: string;
+    }>;
   }) => {
     const res = await axiosClient.post('/shifts/auto-rotate', data);
     return res.data;

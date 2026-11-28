@@ -38,6 +38,7 @@ import { employeeApi } from '../api/employeeApi';
 import { departmentApi, Department } from '../api/departmentApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
+import { getClinicalTitlePrefix, formatClinicalName } from '../utils/clinicalTitle';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { SurgeDispatchModal } from '../components/SurgeDispatchModal';
 import { ActiveSurgeAlertBanner } from '../components/ActiveSurgeAlertBanner';
@@ -508,9 +509,14 @@ export const ShiftRostering: React.FC = () => {
 
   const isHead = selectedStaff.role === 'DEPARTMENT_HEAD';
   const isDoctor = selectedStaff.role === 'DOCTOR' || isHead;
-  const isNurse = selectedStaff.role === 'NURSE';
+  const isNurse = selectedStaff.role === 'NURSE' || selectedStaff.role === 'CHIEF_NURSE';
   const staffTitle = isHead ? 'Trưởng Khoa' : isDoctor ? 'Bác Sĩ' : isNurse ? 'Điều Dưỡng' : selectedStaff.role;
-  const staffPrefix = isDoctor ? 'BS. ' : isNurse ? 'ĐD. ' : '';
+  const resolvedStaffPrefix = getClinicalTitlePrefix(
+    selectedStaff.role,
+    (selectedStaff as any).highest_degree_level,
+    (selectedStaff as any).clinical_title_prefix
+  );
+  const staffPrefix = resolvedStaffPrefix ? `${resolvedStaffPrefix} ` : '';
   const initials = `${(selectedStaff.last_name || '').slice(0, 1)}${(selectedStaff.first_name || '').slice(0, 1)}`.toUpperCase() || 'BS';
 
   const deptObj = serverDepartments.find((d) => d.department_code === selectedStaff.department_code);
@@ -885,12 +891,16 @@ export const ShiftRostering: React.FC = () => {
     requires_handover: false
   });
 
-  // Auto-rotate form state (supports 3-ca 4-kip & 2-ca 3-kip)
+  // Auto-rotate form state (supports 3-ca 4-kip & 2-ca 3-kip + Multi-Role Crew Optimizer)
   const [rotateForm, setRotateForm] = useState({
     rotation_model: '3CA_4KIP' as '3CA_4KIP' | '2CA_3KIP',
     department_code: selectedStaff.department_code || 'DEP-HSTC',
     start_date: todayStr,
-    end_date: offsetDateString(todayStr, 28)
+    end_date: offsetDateString(todayStr, 28),
+    min_doctors: 1,
+    min_nurses: 1,
+    min_technicians: 0,
+    enable_auto_backfill: true
   });
 
   // Auto-rotate staff selection and confirmation preview state
@@ -898,6 +908,8 @@ export const ShiftRostering: React.FC = () => {
   const [rotatePreviewData, setRotatePreviewData] = useState<any | null>(null);
   const [isGeneratingPreview, setIsGeneratingPreview] = useState<boolean>(false);
   const [previewFilterSearch, setPreviewFilterSearch] = useState<string>('');
+  const [previewSubTab, setPreviewSubTab] = useState<'SHIFTS' | 'COVERAGE' | 'WORKLOAD' | 'BENCHMARK'>('SHIFTS');
+  const [isPreviewEdited, setIsPreviewEdited] = useState<boolean>(false);
 
   // Department employees available for rotation
   const deptEmployeesForRotate = useMemo(() => {
@@ -1272,11 +1284,18 @@ export const ShiftRostering: React.FC = () => {
         end_date: rotateForm.end_date,
         rotation_model: rotateForm.rotation_model,
         staff_ids: selectedStaffForRotate,
+        min_doctors: rotateForm.min_doctors,
+        min_nurses: rotateForm.min_nurses,
+        min_technicians: rotateForm.min_technicians,
+        enable_auto_backfill: rotateForm.enable_auto_backfill,
+        include_benchmark: true,
         preview_only: true
       });
 
       if (res.data?.shifts) {
         setRotatePreviewData(res.data);
+        setPreviewSubTab('SHIFTS');
+        setIsPreviewEdited(false);
       } else {
         setFormError('Không thể tạo sơ đồ xem trước');
       }
@@ -1287,19 +1306,59 @@ export const ShiftRostering: React.FC = () => {
     }
   };
 
-  // 4. Confirm and Commit Auto-Rotation (Step 2)
+  // Inline swap handler for Preview Studio (WYSIWYG before commit)
+  const handleInlinePreviewSwap = (shiftId: string, newStaffCode: string) => {
+    if (!rotatePreviewData?.shifts) return;
+    const staffObj = (rotatePreviewData.eligible_staff || []).find((e: any) => e.employee_code === newStaffCode);
+    setRotatePreviewData((prev: any) => {
+      if (!prev) return prev;
+      const updatedShifts = prev.shifts.map((s: any) =>
+        s.id === shiftId
+          ? {
+              ...s,
+              staff_id: newStaffCode,
+              staff_name: staffObj?.staff_name || newStaffCode,
+              staff_role: staffObj?.role || s.staff_role,
+              specialty: staffObj?.specialty || s.specialty,
+              assignment_source: 'MANUAL_OVERRIDE'
+            }
+          : s
+      );
+      return { ...prev, shifts: updatedShifts };
+    });
+    setIsPreviewEdited(true);
+  };
+
+  // 4. Confirm and Commit Auto-Rotation (Step 2 - WYSIWYG server re-validated)
   const handleConfirmAutoRotate = async () => {
     setFormError(null);
     setFormSuccess(null);
 
     try {
       setIsSubmitting(true);
+      const customShiftsPayload =
+        rotatePreviewData?.shifts && rotatePreviewData.shifts.length > 0
+          ? rotatePreviewData.shifts.map((s: any) => ({
+              staff_id: s.staff_id,
+              start_time: s.start_time,
+              end_time: s.end_time,
+              shift_type: s.shift_type,
+              on_call_tier: s.on_call_tier || 'CLINICAL',
+              team_code: s.team_code || 'TEAM_A'
+            }))
+          : undefined;
+
       const res = await shiftApi.autoRotate({
         department_code: rotateForm.department_code,
         start_date: rotateForm.start_date,
         end_date: rotateForm.end_date,
         rotation_model: rotateForm.rotation_model,
         staff_ids: selectedStaffForRotate,
+        min_doctors: rotateForm.min_doctors,
+        min_nurses: rotateForm.min_nurses,
+        min_technicians: rotateForm.min_technicians,
+        enable_auto_backfill: rotateForm.enable_auto_backfill,
+        custom_shifts: customShiftsPayload,
         preview_only: false
       });
 
@@ -1309,6 +1368,7 @@ export const ShiftRostering: React.FC = () => {
       setTimeout(() => {
         setIsCreateModalOpen(false);
         setRotatePreviewData(null);
+        setIsPreviewEdited(false);
         setFormSuccess(null);
       }, 1600);
     } catch (err: any) {
@@ -1389,25 +1449,40 @@ export const ShiftRostering: React.FC = () => {
                 .filter((e) => e.role === 'DOCTOR' || e.role === 'DEPARTMENT_HEAD')
                 .map((emp) => (
                   <option key={emp.employee_code} value={emp.employee_code}>
-                    BS. {emp.last_name} {emp.first_name} ({emp.employee_code})
+                    {formatClinicalName(`${emp.last_name} ${emp.first_name}`, {
+                      prefix: (emp as any).clinical_title_prefix,
+                      role: emp.role,
+                      degreeLevel: (emp as any).highest_degree_level
+                    })}{' '}
+                    ({emp.employee_code})
                   </option>
                 ))}
             </optgroup>
             <optgroup label="Điều Dưỡng Viên">
               {employees
-                .filter((e) => e.role === 'NURSE')
+                .filter((e) => e.role === 'NURSE' || e.role === 'CHIEF_NURSE')
                 .map((emp) => (
                   <option key={emp.employee_code} value={emp.employee_code}>
-                    ĐD. {emp.last_name} {emp.first_name} ({emp.employee_code})
+                    {formatClinicalName(`${emp.last_name} ${emp.first_name}`, {
+                      prefix: (emp as any).clinical_title_prefix,
+                      role: emp.role,
+                      degreeLevel: (emp as any).highest_degree_level
+                    })}{' '}
+                    ({emp.employee_code})
                   </option>
                 ))}
             </optgroup>
             <optgroup label="Cán Bộ Y Tế Khác">
               {employees
-                .filter((e) => e.role !== 'DOCTOR' && e.role !== 'DEPARTMENT_HEAD' && e.role !== 'NURSE')
+                .filter((e) => e.role !== 'DOCTOR' && e.role !== 'DEPARTMENT_HEAD' && e.role !== 'NURSE' && e.role !== 'CHIEF_NURSE')
                 .map((emp) => (
                   <option key={emp.employee_code} value={emp.employee_code}>
-                    {emp.last_name} {emp.first_name} ({emp.employee_code})
+                    {formatClinicalName(`${emp.last_name} ${emp.first_name}`, {
+                      prefix: (emp as any).clinical_title_prefix,
+                      role: emp.role,
+                      degreeLevel: (emp as any).highest_degree_level
+                    })}{' '}
+                    ({emp.employee_code})
                   </option>
                 ))}
             </optgroup>
@@ -2147,9 +2222,13 @@ export const ShiftRostering: React.FC = () => {
                           const emp = employees.find((e: any) => e.employee_code === colleague.staff_id);
                           const colRole = emp?.role || colleague.role;
                           const isDoc = colRole === 'DOCTOR' || colRole === 'DEPARTMENT_HEAD';
-                          const isNur = colRole === 'NURSE';
-                          const isTch = colRole === 'TECHNICIAN';
-                          const pfx = isDoc ? 'BS. ' : isNur ? 'ĐD. ' : isTch ? 'KTV. ' : '';
+                          const isNur = colRole === 'NURSE' || colRole === 'CHIEF_NURSE';
+                          const resolvedPfx = getClinicalTitlePrefix(
+                            colRole,
+                            (emp as any)?.highest_degree_level,
+                            (emp as any)?.clinical_title_prefix
+                          );
+                          const pfx = resolvedPfx ? `${resolvedPfx} ` : '';
                           const name = emp
                             ? (lang === 'vi'
                                 ? `${pfx}${emp.last_name || ''} ${emp.first_name || ''}`.trim()
@@ -2465,7 +2544,12 @@ export const ShiftRostering: React.FC = () => {
           const clinicalTitle = inspectedEmployee.specialty
             ? inspectedEmployee.specialty
             : titleLabel;
-          const prefix = isDoctor ? 'BS. ' : isNurse ? 'ĐD. ' : isTech ? 'KTV. ' : '';
+          const resolvedInspectedPfx = getClinicalTitlePrefix(
+            role,
+            (inspectedEmployee as any)?.highest_degree_level,
+            (inspectedEmployee as any)?.clinical_title_prefix
+          );
+          const prefix = resolvedInspectedPfx ? `${resolvedInspectedPfx} ` : '';
           const fullName = inspectedEmployee
             ? (lang === 'vi'
                 ? `${prefix}${inspectedEmployee.last_name || ''} ${inspectedEmployee.first_name || ''}`.trim()
@@ -3167,141 +3251,423 @@ export const ShiftRostering: React.FC = () => {
                   </div>
 
                   {((rotatePreviewData.excluded_unlicensed && rotatePreviewData.excluded_unlicensed.length > 0) ||
-                    (rotatePreviewData.skipped_conflicts && rotatePreviewData.skipped_conflicts.length > 0)) && (
+                    (rotatePreviewData.skipped_conflicts && rotatePreviewData.skipped_conflicts.length > 0) ||
+                    (rotatePreviewData.uncovered_gaps && rotatePreviewData.uncovered_gaps.length > 0)) && (
                     <div
                       className="rounded-2 p-2.5 border d-flex flex-column gap-1"
                       style={{ backgroundColor: '#fef7e0', borderColor: '#f9ab00', fontSize: '12px', color: '#5f370e' }}
                     >
                       <div className="d-flex align-items-center gap-1.5 fw-semibold">
                         <AlertTriangle size={14} />
-                        <span>Cảnh báo sàng lọc an toàn lâm sàng (Gate C1 / C3)</span>
+                        <span>Cảnh báo sàng lọc an toàn lâm sàng (Gate C1 / C3 / Định biên)</span>
                       </div>
                       {rotatePreviewData.excluded_unlicensed && rotatePreviewData.excluded_unlicensed.length > 0 && (
                         <div>
-                          - Đã loại <strong>{rotatePreviewData.excluded_unlicensed.length}</strong> cán bộ chưa có CCHN hợp lệ (VERIFIED):{' '}
+                          - Gate C1: Đã loại <strong>{rotatePreviewData.excluded_unlicensed.length}</strong> cán bộ chưa có CCHN hợp lệ (VERIFIED):{' '}
                           {rotatePreviewData.excluded_unlicensed.map((u: any) => u.staff_id).join(', ')}
                         </div>
                       )}
                       {rotatePreviewData.skipped_conflicts && rotatePreviewData.skipped_conflicts.length > 0 && (
                         <div>
-                          - Đã bỏ qua <strong>{rotatePreviewData.skipped_conflicts.length}</strong> vị trí ca trực do trùng lịch nghỉ phép hoặc ca trực đã có.
+                          - Gate C3 / Nghỉ 24h: Đã bỏ qua <strong>{rotatePreviewData.skipped_conflicts.length}</strong> vị trí xung đột
+                          {rotatePreviewData.auto_backfills && rotatePreviewData.auto_backfills.length > 0
+                            ? ` (đã tự động vá ${rotatePreviewData.auto_backfills.length} ca bằng cán bộ dự phòng đủ CCHN).`
+                            : '.'}
+                        </div>
+                      )}
+                      {rotatePreviewData.uncovered_gaps && rotatePreviewData.uncovered_gaps.length > 0 && (
+                        <div className="text-danger fw-semibold">
+                          - Lỗ hổng định biên: Còn <strong>{rotatePreviewData.uncovered_gaps.length}</strong> ca chưa đủ định biên tối thiểu (xem tab Ma trận phủ định biên).
                         </div>
                       )}
                     </div>
                   )}
 
-                  {/* Filter search in preview table */}
-                  <div className="d-flex align-items-center gap-2">
-                    <div className="position-relative flex-grow-1">
-                      <input
-                        type="text"
-                        className="form-control form-control-sm"
-                        placeholder="Tìm theo tên cán bộ, mã NV, ca trực, kíp..."
-                        value={previewFilterSearch}
-                        onChange={(e) => setPreviewFilterSearch(e.target.value)}
-                        style={{ fontSize: '12px' }}
-                      />
+                  {/* 4-KPI Clinical Optimizer Scorecard */}
+                  {rotatePreviewData.optimization_metrics && (
+                    <div className="row g-2">
+                      <div className="col-6 col-md-3">
+                        <div className="p-2 rounded-2 border bg-white h-100">
+                          <div className="text-muted" style={{ fontSize: '11px' }}>Độ phủ định biên</div>
+                          <div className="fw-bold font-mono text-success" style={{ fontSize: '16px' }}>
+                            {rotatePreviewData.optimization_metrics.coverage_rate_pct}%
+                          </div>
+                          <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
+                            {rotatePreviewData.optimization_metrics.total_slots - rotatePreviewData.optimization_metrics.understaffed_slots}/{rotatePreviewData.optimization_metrics.total_slots} ca đạt chuẩn
+                          </div>
+                        </div>
+                      </div>
+                      <div className="col-6 col-md-3">
+                        <div className="p-2 rounded-2 border bg-white h-100">
+                          <div className="text-muted" style={{ fontSize: '11px' }}>Điểm công bằng</div>
+                          <div className="fw-bold font-mono text-primary" style={{ fontSize: '16px' }}>
+                            {rotatePreviewData.optimization_metrics.fairness_score}/100
+                          </div>
+                          <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
+                            StdDev đêm: {rotatePreviewData.optimization_metrics.night_stddev}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="col-6 col-md-3">
+                        <div className="p-2 rounded-2 border bg-white h-100">
+                          <div className="text-muted" style={{ fontSize: '11px' }}>Tự động vá ca</div>
+                          <div className="fw-bold font-mono text-warning" style={{ fontSize: '16px' }}>
+                            {rotatePreviewData.optimization_metrics.auto_backfilled_count}
+                          </div>
+                          <div className="text-muted" style={{ fontSize: '10px' }}>
+                            Ca AUTO_REBALANCED
+                          </div>
+                        </div>
+                      </div>
+                      <div className="col-6 col-md-3">
+                        <div className="p-2 rounded-2 border bg-white h-100">
+                          <div className="text-muted" style={{ fontSize: '11px' }}>Loại C1 | Thiếu biên</div>
+                          <div className="fw-bold font-mono text-danger" style={{ fontSize: '16px' }}>
+                            {rotatePreviewData.optimization_metrics.excluded_unlicensed_count} | {rotatePreviewData.optimization_metrics.understaffed_slots}
+                          </div>
+                          <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
+                            Tính toán: {rotatePreviewData.optimization_metrics.compute_ms} ms
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                    {previewFilterSearch && (
+                  )}
+
+                  {/* Interactive Preview Studio Sub-Tabs */}
+                  <div className="d-flex flex-wrap gap-1.5 border-bottom pb-2">
+                    {[
+                      { key: 'SHIFTS', label: `Danh sách ca (${rotatePreviewData.shifts?.length || 0})` },
+                      { key: 'COVERAGE', label: 'Ma trận phủ định biên' },
+                      { key: 'WORKLOAD', label: 'Tải trọng & Công bằng' },
+                      { key: 'BENCHMARK', label: 'Đối chứng Benchmark' }
+                    ].map((tb) => (
                       <button
+                        key={tb.key}
                         type="button"
-                        className="btn btn-sm btn-outline-secondary"
-                        style={{ fontSize: '11px' }}
-                        onClick={() => setPreviewFilterSearch('')}
+                        onClick={() => setPreviewSubTab(tb.key as any)}
+                        className={`btn btn-sm py-1 px-2.5 rounded-2 ${
+                          previewSubTab === tb.key ? 'btn-primary text-white fw-semibold' : 'btn-outline-secondary'
+                        }`}
+                        style={{ fontSize: '11.5px' }}
                       >
-                        Xóa tìm kiếm
+                        {tb.label}
                       </button>
+                    ))}
+                    {isPreviewEdited && (
+                      <span className="badge bg-info-subtle text-info border border-info-subtle ms-auto align-self-center" style={{ fontSize: '10.5px' }}>
+                        Đã hiệu chỉnh tay (WYSIWYG)
+                      </span>
                     )}
                   </div>
 
-                  {/* Scrollable Preview Table */}
-                  <div
-                    className="table-responsive border rounded-2"
-                    style={{ maxHeight: '340px', overflowY: 'auto' }}
-                  >
-                    <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: '12px' }}>
-                      <thead className="table-light sticky-top">
-                        <tr>
-                          <th style={{ width: '40px' }}>#</th>
-                          <th>NGÀY TRỰC</th>
-                          <th>CA TRỰC</th>
-                          <th>KHUNG GIỜ</th>
-                          <th>KÍP</th>
-                          <th>CÁN BỘ ĐƯỢC PHÂN</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {previewShiftsToRender.length > 0 ? (
-                          previewShiftsToRender.map((s: any, idx: number) => {
-                            const dateOnly = s.start_time.split(' ')[0];
-                            const startTimeOnly = s.start_time.split(' ')[1]?.slice(0, 5) || s.start_time.slice(11, 16);
-                            const endTimeOnly = s.end_time.split(' ')[1]?.slice(0, 5) || s.end_time.slice(11, 16);
+                  {previewSubTab === 'SHIFTS' && (
+                    <>
+                      {/* Filter search in preview table */}
+                      <div className="d-flex align-items-center gap-2">
+                        <div className="position-relative flex-grow-1">
+                          <input
+                            type="text"
+                            className="form-control form-control-sm"
+                            placeholder="Tìm theo tên cán bộ, mã NV, ca trực, kíp..."
+                            value={previewFilterSearch}
+                            onChange={(e) => setPreviewFilterSearch(e.target.value)}
+                            style={{ fontSize: '12px' }}
+                          />
+                        </div>
+                        {previewFilterSearch && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary"
+                            style={{ fontSize: '11px' }}
+                            onClick={() => setPreviewFilterSearch('')}
+                          >
+                            Xóa tìm kiếm
+                          </button>
+                        )}
+                      </div>
 
-                            const isNight = s.shift_type === 'NIGHT';
-                            const isAfternoon = s.shift_type === 'AFTERNOON';
-                            const shiftBadgeClass = isNight
-                              ? 'bg-purple-subtle text-purple border-purple'
-                              : isAfternoon
-                              ? 'bg-warning-subtle text-dark border-warning'
-                              : 'bg-primary-subtle text-primary border-primary';
+                      {/* Scrollable Preview Table with Inline Swap */}
+                      <div
+                        className="table-responsive border rounded-2"
+                        style={{ maxHeight: '300px', overflowY: 'auto' }}
+                      >
+                        <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: '12px' }}>
+                          <thead className="table-light sticky-top">
+                            <tr>
+                              <th style={{ width: '36px' }}>#</th>
+                              <th>NGÀY TRỰC</th>
+                              <th>CA TRỰC</th>
+                              <th>KHUNG GIỜ</th>
+                              <th>KÍP</th>
+                              <th>CÁN BỘ ĐƯỢC PHÂN (ĐỔI TRỰC TIẾP)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {previewShiftsToRender.length > 0 ? (
+                              previewShiftsToRender.map((s: any, idx: number) => {
+                                const dateOnly = s.start_time.split(' ')[0];
+                                const startTimeOnly = s.start_time.split(' ')[1]?.slice(0, 5) || s.start_time.slice(11, 16);
+                                const endTimeOnly = s.end_time.split(' ')[1]?.slice(0, 5) || s.end_time.slice(11, 16);
 
-                            const shiftTitle = isNight
-                              ? (rotatePreviewData.rotation_model === '2CA_3KIP' ? 'Ca Đêm (14h)' : 'Ca 3: Trực Đêm')
-                              : isAfternoon
-                              ? 'Ca 2: Chiều'
-                              : (rotatePreviewData.rotation_model === '2CA_3KIP' ? 'Ca Ngày (10h)' : 'Ca 1: Sáng');
+                                const isNight = s.shift_type === 'NIGHT';
+                                const isAfternoon = s.shift_type === 'AFTERNOON';
+                                const shiftBadgeClass = isNight
+                                  ? 'bg-purple-subtle text-purple border-purple'
+                                  : isAfternoon
+                                  ? 'bg-warning-subtle text-dark border-warning'
+                                  : 'bg-primary-subtle text-primary border-primary';
 
-                            const teamBadgeColor =
-                              s.team_code === 'TEAM_A' ? '#16a34a' :
-                              s.team_code === 'TEAM_B' ? '#0284c7' :
-                              s.team_code === 'TEAM_C' ? '#ea580c' : '#9333ea';
+                                const shiftTitle = isNight
+                                  ? (rotatePreviewData.rotation_model === '2CA_3KIP' ? 'Ca Đêm (14h)' : 'Ca 3: Trực Đêm')
+                                  : isAfternoon
+                                  ? 'Ca 2: Chiều'
+                                  : (rotatePreviewData.rotation_model === '2CA_3KIP' ? 'Ca Ngày (10h)' : 'Ca 1: Sáng');
 
-                            return (
-                              <tr key={`${s.id}-${idx}`}>
-                                <td className="text-muted font-mono" style={{ fontSize: '11px' }}>{idx + 1}</td>
-                                <td>
-                                  <div className="fw-semibold text-dark font-mono">{dateOnly}</div>
-                                </td>
-                                <td>
-                                  <span className={`badge border ${shiftBadgeClass}`} style={{ fontSize: '11px' }}>
-                                    {shiftTitle}
-                                  </span>
-                                </td>
-                                <td>
-                                  <span className="font-mono text-dark">{startTimeOnly} - {endTimeOnly}</span>
-                                </td>
-                                <td>
-                                  <span
-                                    className="badge font-mono"
-                                    style={{
-                                      backgroundColor: `${teamBadgeColor}15`,
-                                      color: teamBadgeColor,
-                                      border: `1px solid ${teamBadgeColor}40`,
-                                      fontSize: '11px'
-                                    }}
-                                  >
-                                    {s.team_code?.replace('TEAM_', 'Kíp ')}
-                                  </span>
-                                </td>
-                                <td>
-                                  <div className="fw-semibold text-dark">{s.staff_name}</div>
-                                  <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
-                                    {s.staff_id} {s.specialty ? `| ${s.specialty}` : ''}
-                                  </div>
+                                const teamBadgeColor =
+                                  s.team_code === 'TEAM_A' ? '#16a34a' :
+                                  s.team_code === 'TEAM_B' ? '#0284c7' :
+                                  s.team_code === 'TEAM_C' ? '#ea580c' : '#9333ea';
+
+                                const eligibleList = rotatePreviewData.eligible_staff || [];
+
+                                return (
+                                  <tr key={`${s.id}-${idx}`}>
+                                    <td className="text-muted font-mono" style={{ fontSize: '11px' }}>{idx + 1}</td>
+                                    <td>
+                                      <div className="fw-semibold text-dark font-mono">{dateOnly}</div>
+                                    </td>
+                                    <td>
+                                      <span className={`badge border ${shiftBadgeClass}`} style={{ fontSize: '11px' }}>
+                                        {shiftTitle}
+                                      </span>
+                                    </td>
+                                    <td>
+                                      <span className="font-mono text-dark">{startTimeOnly} - {endTimeOnly}</span>
+                                    </td>
+                                    <td>
+                                      <span
+                                        className="badge font-mono"
+                                        style={{
+                                          backgroundColor: `${teamBadgeColor}15`,
+                                          color: teamBadgeColor,
+                                          border: `1px solid ${teamBadgeColor}40`,
+                                          fontSize: '11px'
+                                        }}
+                                      >
+                                        {s.team_code?.replace('TEAM_', 'Kíp ')}
+                                      </span>
+                                    </td>
+                                    <td>
+                                      <div className="d-flex align-items-center gap-1.5">
+                                        {eligibleList.length > 0 ? (
+                                          <select
+                                            className="form-select form-select-sm py-0.5"
+                                            style={{ fontSize: '11.5px', minWidth: '175px' }}
+                                            value={s.staff_id}
+                                            onChange={(e) => handleInlinePreviewSwap(s.id, e.target.value)}
+                                          >
+                                            {eligibleList.map((el: any) => (
+                                              <option key={el.employee_code} value={el.employee_code}>
+                                                {el.staff_name} ({el.employee_code} - {el.role})
+                                              </option>
+                                            ))}
+                                          </select>
+                                        ) : (
+                                          <div>
+                                            <div className="fw-semibold text-dark">{s.staff_name}</div>
+                                            <div className="text-muted font-mono" style={{ fontSize: '10px' }}>{s.staff_id}</div>
+                                          </div>
+                                        )}
+                                        {s.assignment_source === 'AUTO_REBALANCED' && (
+                                          <span className="badge bg-warning-subtle text-dark border border-warning" style={{ fontSize: '10px' }}>
+                                            Tự động vá
+                                          </span>
+                                        )}
+                                        {s.assignment_source === 'MANUAL_OVERRIDE' && (
+                                          <span className="badge bg-info-subtle text-info border border-info" style={{ fontSize: '10px' }}>
+                                            Chỉnh tay
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            ) : (
+                              <tr>
+                                <td colSpan={6} className="text-center py-4 text-muted">
+                                  Không tìm thấy ca trực nào phù hợp với từ khóa "{previewFilterSearch}"
                                 </td>
                               </tr>
-                            );
-                          })
-                        ) : (
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+
+                  {previewSubTab === 'COVERAGE' && (
+                    <div className="table-responsive border rounded-2" style={{ maxHeight: '320px', overflowY: 'auto' }}>
+                      <table className="table table-sm align-middle mb-0" style={{ fontSize: '11.5px' }}>
+                        <thead className="table-light sticky-top">
                           <tr>
-                            <td colSpan={6} className="text-center py-4 text-muted">
-                              Không tìm thấy ca trực nào phù hợp với từ khóa "{previewFilterSearch}"
-                            </td>
+                            <th>NGÀY</th>
+                            {rotatePreviewData.rotation_model === '2CA_3KIP' ? (
+                              <>
+                                <th>CA NGÀY (07:00 - 17:00)</th>
+                                <th>CA ĐÊM (17:00 - 07:00)</th>
+                              </>
+                            ) : (
+                              <>
+                                <th>CA 1 SÁNG</th>
+                                <th>CA 2 CHIỀU</th>
+                                <th>CA 3 ĐÊM</th>
+                              </>
+                            )}
                           </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {(rotatePreviewData.coverage_matrix || []).map((day: any) => (
+                            <tr key={day.date}>
+                              <td className="font-mono fw-semibold">
+                                {day.date} {day.is_weekend ? <span className="badge bg-light text-secondary border ms-1">CN/T7</span> : null}
+                              </td>
+                              {(day.slots || []).map((sl: any) => {
+                                const bg =
+                                  sl.status === 'UNDERSTAFFED'
+                                    ? '#fce8e6'
+                                    : sl.status === 'REBALANCED'
+                                    ? '#fef7e0'
+                                    : '#e6f4ea';
+                                const color =
+                                  sl.status === 'UNDERSTAFFED'
+                                    ? '#b3261e'
+                                    : sl.status === 'REBALANCED'
+                                    ? '#5f370e'
+                                    : '#137333';
+                                return (
+                                  <td key={`${day.date}-${sl.shift_type}`} style={{ backgroundColor: bg, color }}>
+                                    <div className="font-mono fw-semibold">
+                                      BS: {sl.doctors} | ĐD: {sl.nurses} | KTV: {sl.technicians}
+                                    </div>
+                                    <div style={{ fontSize: '10px' }}>
+                                      {sl.team_code?.replace('TEAM_', 'Kíp ')} | Tổng: {sl.total}
+                                      {sl.backfilled_count > 0 ? ` (Vá ${sl.backfilled_count})` : ''}
+                                      {sl.status === 'UNDERSTAFFED' ? ' - THIẾU ĐỊNH BIÊN' : ''}
+                                    </div>
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {previewSubTab === 'WORKLOAD' && (
+                    <div className="table-responsive border rounded-2" style={{ maxHeight: '320px', overflowY: 'auto' }}>
+                      <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: '11.5px' }}>
+                        <thead className="table-light sticky-top">
+                          <tr>
+                            <th>CÁN BỘ</th>
+                            <th>VAI TRÒ</th>
+                            <th className="text-center">SÁNG</th>
+                            <th className="text-center">CHIỀU</th>
+                            <th className="text-center">ĐÊM</th>
+                            <th className="text-center">T7/CN</th>
+                            <th className="text-center">VÁ CA</th>
+                            <th className="text-end">TỔNG GIỜ</th>
+                            <th className="text-center">ĐÊM 30D TRƯỚC</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(rotatePreviewData.staff_workload || []).map((w: any) => (
+                            <tr key={w.staff_id}>
+                              <td>
+                                <div className="fw-semibold text-dark">{w.staff_name}</div>
+                                <div className="text-muted font-mono" style={{ fontSize: '10px' }}>{w.staff_id}</div>
+                              </td>
+                              <td><span className="badge bg-light text-secondary border">{w.role}</span></td>
+                              <td className="text-center font-mono">{w.morning_shifts}</td>
+                              <td className="text-center font-mono">{w.afternoon_shifts}</td>
+                              <td className="text-center font-mono fw-semibold text-primary">{w.night_shifts}</td>
+                              <td className="text-center font-mono">{w.weekend_shifts}</td>
+                              <td className="text-center font-mono">{w.backfill_shifts}</td>
+                              <td className="text-end font-mono fw-semibold">{w.total_hours}h</td>
+                              <td className="text-center font-mono text-muted">{w.historical_nights_30d}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {previewSubTab === 'BENCHMARK' && rotatePreviewData.benchmark && (
+                    <div className="d-flex flex-column gap-2">
+                      <div className="p-2.5 rounded-2 border bg-light d-flex flex-wrap justify-content-between align-items-center gap-2" style={{ fontSize: '12px' }}>
+                        <span className="fw-semibold text-dark">
+                          Đối chứng thực nghiệm trên cùng dữ liệu khoa ({rotateForm.start_date} -&gt; {rotateForm.end_date})
+                        </span>
+                        <span className="badge bg-success-subtle text-success border border-success-subtle font-mono">
+                          Triệt tiêu {rotatePreviewData.benchmark.improvements.violations_eliminated} vi phạm | Vá {rotatePreviewData.benchmark.improvements.gaps_repaired} lỗ hổng
+                        </span>
+                      </div>
+                      <div className="table-responsive border rounded-2">
+                        <table className="table table-sm align-middle mb-0" style={{ fontSize: '12px' }}>
+                          <thead className="table-light">
+                            <tr>
+                              <th>CHỈ TIÊU ĐÁNH GIÁ</th>
+                              <th className="text-center">CHIA VÒNG CƠ BẢN (NAIVE)</th>
+                              <th className="text-center text-primary">CLINICAL OPTIMIZER (HRMS-WPT)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="font-mono">
+                            <tr>
+                              <td className="font-sans">Vi phạm pháp lý CCHN (Gate C1)</td>
+                              <td className="text-center text-danger fw-semibold">{rotatePreviewData.benchmark.naive.cchn_violations}</td>
+                              <td className="text-center text-success fw-bold">{rotatePreviewData.benchmark.optimized.cchn_violations}</td>
+                            </tr>
+                            <tr>
+                              <td className="font-sans">Xung đột ngày nghỉ phép (Gate C3)</td>
+                              <td className="text-center text-danger fw-semibold">{rotatePreviewData.benchmark.naive.leave_conflicts}</td>
+                              <td className="text-center text-success fw-bold">{rotatePreviewData.benchmark.optimized.leave_conflicts}</td>
+                            </tr>
+                            <tr>
+                              <td className="font-sans">Trùng khung giờ ca trực đã có</td>
+                              <td className="text-center text-danger fw-semibold">{rotatePreviewData.benchmark.naive.overlap_conflicts}</td>
+                              <td className="text-center text-success fw-bold">{rotatePreviewData.benchmark.optimized.overlap_conflicts}</td>
+                            </tr>
+                            <tr>
+                              <td className="font-sans">Vi phạm hồi phục sinh học &lt; 24h sau đêm</td>
+                              <td className="text-center text-danger fw-semibold">{rotatePreviewData.benchmark.naive.rest_24h_violations}</td>
+                              <td className="text-center text-success fw-bold">{rotatePreviewData.benchmark.optimized.rest_24h_violations}</td>
+                            </tr>
+                            <tr>
+                              <td className="font-sans">Số ca thiếu định biên (Understaffed)</td>
+                              <td className="text-center text-danger fw-semibold">{rotatePreviewData.benchmark.naive.understaffed_slots}</td>
+                              <td className="text-center text-success fw-bold">{rotatePreviewData.benchmark.optimized.understaffed_slots}</td>
+                            </tr>
+                            <tr>
+                              <td className="font-sans">Độ phủ định biên (%)</td>
+                              <td className="text-center">{rotatePreviewData.benchmark.naive.coverage_rate_pct}%</td>
+                              <td className="text-center text-success fw-bold">{rotatePreviewData.benchmark.optimized.coverage_rate_pct}%</td>
+                            </tr>
+                            <tr>
+                              <td className="font-sans">Điểm công bằng (0-100) / StdDev đêm</td>
+                              <td className="text-center">{rotatePreviewData.benchmark.naive.fairness_score} ({rotatePreviewData.benchmark.naive.night_stddev})</td>
+                              <td className="text-center text-primary fw-bold">{rotatePreviewData.benchmark.optimized.fairness_score} ({rotatePreviewData.benchmark.optimized.night_stddev})</td>
+                            </tr>
+                            <tr>
+                              <td className="font-sans">Thời gian tính toán thuật toán</td>
+                              <td className="text-center">{rotatePreviewData.benchmark.naive.compute_ms} ms</td>
+                              <td className="text-center">{rotatePreviewData.benchmark.optimized.compute_ms} ms</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Confirmation Footer Actions */}
                   <div className="d-flex align-items-center justify-content-between pt-2 border-top">
@@ -3497,6 +3863,60 @@ export const ShiftRostering: React.FC = () => {
                         )}
                       </div>
                     </Form.Group>
+
+                    {/* Multi-Role Minimum Crew & Auto-Backfill Controls */}
+                    <div className="p-2.5 rounded-2 border bg-light d-flex flex-column gap-2">
+                      <div className="fw-semibold text-dark small" style={{ fontSize: '12px' }}>
+                        Định biên tối thiểu mỗi ca trực (Multi-Role Crew Composition)
+                      </div>
+                      <div className="row g-2">
+                        <div className="col-4">
+                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>Bác sĩ tối thiểu</Form.Label>
+                          <Form.Control
+                            type="number"
+                            min={0}
+                            max={10}
+                            size="sm"
+                            value={rotateForm.min_doctors}
+                            onChange={(e) => setRotateForm({ ...rotateForm, min_doctors: Math.max(0, Number(e.target.value) || 0) })}
+                            className="font-mono"
+                          />
+                        </div>
+                        <div className="col-4">
+                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>Điều dưỡng tối thiểu</Form.Label>
+                          <Form.Control
+                            type="number"
+                            min={0}
+                            max={10}
+                            size="sm"
+                            value={rotateForm.min_nurses}
+                            onChange={(e) => setRotateForm({ ...rotateForm, min_nurses: Math.max(0, Number(e.target.value) || 0) })}
+                            className="font-mono"
+                          />
+                        </div>
+                        <div className="col-4">
+                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>KTV tối thiểu</Form.Label>
+                          <Form.Control
+                            type="number"
+                            min={0}
+                            max={10}
+                            size="sm"
+                            value={rotateForm.min_technicians}
+                            onChange={(e) => setRotateForm({ ...rotateForm, min_technicians: Math.max(0, Number(e.target.value) || 0) })}
+                            className="font-mono"
+                          />
+                        </div>
+                      </div>
+                      <Form.Check
+                        type="checkbox"
+                        id="auto-backfill-toggle"
+                        label="Tự động vá lỗ hổng ca trực khi gặp nghỉ phép (Gate C3), trùng ca hoặc thiếu 24h nghỉ (Auto-Backfill)"
+                        checked={rotateForm.enable_auto_backfill}
+                        onChange={(e) => setRotateForm({ ...rotateForm, enable_auto_backfill: e.target.checked })}
+                        className="small text-dark"
+                        style={{ fontSize: '11.5px' }}
+                      />
+                    </div>
 
                     {/* Date Range: From Date to To Date */}
                     <div className="row g-2">

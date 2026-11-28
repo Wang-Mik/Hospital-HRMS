@@ -35,6 +35,28 @@ function parseTimestamp(d) {
   return new Date(d).getTime();
 }
 
+const activeStaffClockLocks = new Map();
+
+async function withStaffClockLock(staffKey, fn) {
+  const prev = activeStaffClockLocks.get(staffKey) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => current);
+  activeStaffClockLocks.set(staffKey, chained);
+
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (activeStaffClockLocks.get(staffKey) === chained) {
+      activeStaffClockLocks.delete(staffKey);
+    }
+  }
+}
+
 export const attendanceService = {
   /**
    * Record clock-in for a staff member
@@ -50,10 +72,11 @@ export const attendanceService = {
     const formattedClockIn = normalizeDateTime(clock_in_time);
     const clockInTimestamp = parseTimestamp(clock_in_time || formattedClockIn);
 
-    const connection = await pool.getConnection();
+    return withStaffClockLock(staff_id, async () => {
+      const connection = await pool.getConnection();
 
-    try {
-      await connection.beginTransaction();
+      try {
+        await connection.beginTransaction();
 
       let attendanceStatus = 'PRESENT';
       let effectiveShiftId = shift_id || null;
@@ -222,12 +245,18 @@ export const attendanceService = {
         handover_notes: null,
         surge_dispatch: surgeTransition.is_surge_active ? surgeTransition : null
       };
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
+      } catch (error) {
+        await connection.rollback();
+        if (error && (error.code === 'ER_LOCK_DEADLOCK' || error.errno === 1213)) {
+          const conflictErr = new Error(`Staff ${staff_id} already has an active clock-in transaction in progress.`);
+          conflictErr.statusCode = 409;
+          throw conflictErr;
+        }
+        throw error;
+      } finally {
+        connection.release();
+      }
+    });
   },
 
   /**
@@ -246,10 +275,11 @@ export const attendanceService = {
     const formattedClockOut = normalizeDateTime(clock_out_time);
     const clockOutTimestamp = parseTimestamp(clock_out_time || formattedClockOut);
 
-    const connection = await pool.getConnection();
+    return withStaffClockLock(`clockout:${id}`, async () => {
+      const connection = await pool.getConnection();
 
-    try {
-      await connection.beginTransaction();
+      try {
+        await connection.beginTransaction();
 
       const [rows] = await connection.query(
         `SELECT a.*, 
@@ -409,12 +439,18 @@ export const attendanceService = {
         overrun_approval_status: approvalStatus,
         handover_notes: mergedHandoverNotes
       };
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
+      } catch (error) {
+        await connection.rollback();
+        if (error && (error.code === 'ER_LOCK_DEADLOCK' || error.errno === 1213)) {
+          const conflictErr = new Error(`Attendance ${id} already has a clock-out transaction in progress.`);
+          conflictErr.statusCode = 409;
+          throw conflictErr;
+        }
+        throw error;
+      } finally {
+        connection.release();
+      }
+    });
   },
 
   /**

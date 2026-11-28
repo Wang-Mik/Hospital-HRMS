@@ -233,7 +233,13 @@ export const shiftController = {
         teams,
         staff_ids,
         rotation_model = '3CA_4KIP',
-        preview_only = false
+        preview_only = false,
+        min_doctors,
+        min_nurses,
+        min_technicians,
+        enable_auto_backfill = true,
+        include_benchmark = true,
+        custom_shifts = null
       } = req.body;
       const dept = department_code || department_id;
       if (!dept || !start_date || !end_date) {
@@ -251,7 +257,13 @@ export const shiftController = {
         teams,
         staff_ids,
         rotation_model,
-        preview_only
+        preview_only,
+        min_doctors,
+        min_nurses,
+        min_technicians,
+        enable_auto_backfill,
+        include_benchmark,
+        custom_shifts
       });
 
       return res.status(preview_only ? 200 : 201).json({

@@ -12,7 +12,8 @@
     "db:backup": "node ../scripts/backup-database.mjs",
     "db:restore": "node ../scripts/restore-database.mjs",
     "test": "jest",
-    "test:coverage": "jest --coverage"
+    "test:coverage": "jest --coverage",
+    "test:integration": "jest --config jest.integration.config.js"
   },
   "keywords": [
     "hospital-hrm",

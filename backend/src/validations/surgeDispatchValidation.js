@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-const VALID_ALERT_LEVELS = ['LEVEL_1_SURGE', 'LEVEL_2_SURGE', 'LEVEL_3_SURGE', 'CODE_RED'];
+const VALID_ALERT_LEVELS = [
+  'LEVEL_1_SURGE',
+  'LEVEL_2_SURGE',
+  'LEVEL_2_DISASTER',
+  'LEVEL_3_SURGE',
+  'CODE_RED'
+];
 const VALID_CALL_OUTCOMES = [
   'ACCEPTED_15M',
   'ACCEPTED_30M',
@@ -30,7 +36,24 @@ export const createDispatchSchema = z.object({
   selected_candidate_id: z.string().trim().optional().nullable(),
   clinical_notes: z.string().trim().max(2000).optional().nullable(),
   required_role: z.string().trim().optional().nullable(),
-  staff_type: z.string().trim().optional().nullable()
+  staff_type: z.string().trim().optional().nullable(),
+  playbook_id: z.string().trim().optional().nullable(),
+  team_member_ids: z.array(z.string().trim()).optional().nullable()
+});
+
+export const selfRespondSchema = z.object({
+  response: z.enum(['ACCEPTED_15M', 'ACCEPTED_30M', 'REJECTED'], {
+    errorMap: () => ({ message: 'response must be ACCEPTED_15M, ACCEPTED_30M, or REJECTED' })
+  }),
+  note: z.string().trim().max(1000).optional().nullable()
+});
+
+export const escalateDispatchSchema = z.object({
+  target_alert_level: z
+    .enum(['LEVEL_2_DISASTER', 'CODE_RED'])
+    .optional()
+    .default('LEVEL_2_DISASTER'),
+  reason: z.string().trim().max(1000).optional().nullable()
 });
 
 export const logCallSchema = z

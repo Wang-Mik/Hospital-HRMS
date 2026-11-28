@@ -44,6 +44,7 @@ import { useAuthStore } from '../store/authStore';
 import { employeeApi } from '../api/employeeApi';
 import { hrApi } from '../api/hrApi';
 import { useTranslation } from '../i18n/useTranslation';
+import { formatClinicalName } from '../utils/clinicalTitle';
 
 type DossierTab = 'profile' | 'degrees' | 'licenses' | 'certs' | 'contracts_salary' | 'insurances' | 'kpi_rewards';
 
@@ -408,9 +409,14 @@ export const PersonalInformation: React.FC = () => {
   };
 
   // Derived display values
-  const legalName = employeeData
+  const rawLegalName = employeeData
     ? `${employeeData.last_name} ${employeeData.first_name}`.trim()
     : (user?.name || t('personal.default_staff_name', 'Cán Bộ Y Tế'));
+  const legalName = formatClinicalName(rawLegalName, {
+    prefix: employeeData?.clinical_title_prefix,
+    role: employeeData?.role || user?.role,
+    degreeLevel: employeeData?.highest_degree_level
+  });
 
   const roleTitle = t(`role.${employeeData?.role || user?.role || 'STAFF'}`, employeeData?.role || 'Cán Bộ Y Tế');
   const departmentTitle = employeeData?.department_name || (employeeData?.department_code ? `${t('nav.department', 'Khoa')} ${employeeData.department_code}` : t('departments.clinical_dept', 'Khoa Lâm Sàng'));

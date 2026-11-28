@@ -45,6 +45,7 @@ import { employeeApi } from '../api/employeeApi';
 import { hrApi, EmploymentContract, SocialInsurance, CommendationDiscipline } from '../api/hrApi';
 import { kpiApi, MonthlyKpiRecord, IncidentCauseType } from '../api/kpiApi';
 import { useTranslation } from '../i18n/useTranslation';
+import { formatClinicalName } from '../utils/clinicalTitle';
 import { ConfirmModal, ConfirmDetailItem } from '../components/common/ConfirmModal';
 import { useAuthStore } from '../store/authStore';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
@@ -2310,7 +2311,7 @@ export const HRManagement: React.FC = () => {
                     <option value="">-- Chọn Cán Bộ --</option>
                     {allEmployees.map((emp: any) => (
                       <option key={emp.employee_code} value={emp.employee_code}>
-                        {emp.employee_code} - {emp.last_name} {emp.first_name} ({emp.department_name || emp.role})
+                        {emp.employee_code} - {formatClinicalName(`${emp.last_name} ${emp.first_name}`, { prefix: (emp as any).clinical_title_prefix, role: emp.role, degreeLevel: (emp as any).highest_degree_level })} ({emp.department_name || emp.role})
                       </option>
                     ))}
                   </Form.Select>
@@ -2607,7 +2608,7 @@ export const HRManagement: React.FC = () => {
                     <option value="">-- Chọn Cán Bộ --</option>
                     {allEmployees.map((emp: any) => (
                       <option key={emp.employee_code} value={emp.employee_code}>
-                        {emp.employee_code} - {emp.last_name} {emp.first_name} ({emp.department_name || emp.role})
+                        {emp.employee_code} - {formatClinicalName(`${emp.last_name} ${emp.first_name}`, { prefix: (emp as any).clinical_title_prefix, role: emp.role, degreeLevel: (emp as any).highest_degree_level })} ({emp.department_name || emp.role})
                       </option>
                     ))}
                   </Form.Select>

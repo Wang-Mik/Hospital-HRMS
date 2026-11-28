@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import pool from '../db.js';
+import { optimizeClinicalRoster, CLINICAL_LICENSE_ROLES } from './rosterOptimizerService.js';
 
 const DEPT_ID_TO_CODE = {
   1: 'DEP-EMERG',
@@ -573,8 +574,9 @@ export const shiftService = {
   },
 
   /**
-   * Auto-rotate shifts for department teams according to 3-ca 4-kip hospital standard
-   * Guarantees zero consecutive night shifts per team!
+   * Auto-rotate shifts for department teams using the 5-Pillar Clinical Roster Optimization Engine
+   * Supports 2CA_3KIP (10h/14h) & 3CA_4KIP, Multi-Role Crew Composition, 30d Fairness + 24h Rest,
+   * Auto-Backfill Repair, WYSIWYG Custom Preview Commit, and Built-in Naive vs Optimized Benchmark.
    */
   async autoRotateDepartmentTeams(payload) {
     const {
@@ -585,7 +587,13 @@ export const shiftService = {
       teams = {},
       staff_ids = [],
       rotation_model = '3CA_4KIP',
-      preview_only = false
+      preview_only = false,
+      min_doctors,
+      min_nurses,
+      min_technicians,
+      enable_auto_backfill = true,
+      include_benchmark = true,
+      custom_shifts = null
     } = payload;
 
     if (!start_date || !end_date) {
@@ -616,137 +624,90 @@ export const shiftService = {
     }
 
     const resolvedDeptCode = department_code || resolveDeptCode(department_id);
-
     const is2Ca3Kip = rotation_model === '2CA_3KIP';
     const teamKeys = is2Ca3Kip ? ['TEAM_A', 'TEAM_B', 'TEAM_C'] : ['TEAM_A', 'TEAM_B', 'TEAM_C', 'TEAM_D'];
-    const resolvedTeams = { ...teams };
-
+    const resolvedManualTeams = {};
+    let totalManualAssigned = 0;
     for (const tk of teamKeys) {
-      if (!Array.isArray(resolvedTeams[tk])) {
-        resolvedTeams[tk] = [];
-      }
+      resolvedManualTeams[tk] = Array.isArray(teams[tk]) ? [...teams[tk]] : [];
+      totalManualAssigned += resolvedManualTeams[tk].length;
     }
 
-    // Auto-distribute department employees into teams if not manually specified
-    const CLINICAL_ROLES = ['DOCTOR', 'NURSE', 'TECHNICIAN', 'DEPARTMENT_HEAD'];
-    const empMetaMap = new Map();
-    const excludedUnlicensed = [];
+    // 1. Fetch candidate staff with verified CCHN count (Gate C1)
+    let rawStaff = [];
+    const customStaffCodes = Array.isArray(custom_shifts) && custom_shifts.length > 0
+      ? Array.from(new Set(custom_shifts.map((s) => s.staff_id).filter(Boolean)))
+      : [];
 
-    const totalAssignedStaff = teamKeys.reduce((acc, k) => acc + resolvedTeams[k].length, 0);
-    if (totalAssignedStaff === 0) {
-      let deptStaff = [];
-      if (Array.isArray(staff_ids) && staff_ids.length > 0) {
-        const [selectedRows] = await pool.query(
-          `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
-                  (SELECT COUNT(*) FROM Medical_Licenses ml
-                   WHERE ml.employee_id = e.id
-                     AND ml.verification_status = 'VERIFIED'
-                     AND ml.expiration_date >= ?) AS verified_license_count
-           FROM Employees e
-           WHERE e.employee_code IN (?)`,
-          [end_date, staff_ids]
-        );
-        deptStaff = selectedRows || [];
-      } else {
-        const [allDeptRows] = await pool.query(
-          `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
-                  (SELECT COUNT(*) FROM Medical_Licenses ml
-                   WHERE ml.employee_id = e.id
-                     AND ml.verification_status = 'VERIFIED'
-                     AND ml.expiration_date >= ?) AS verified_license_count
-           FROM Employees e
-           WHERE e.department_code = ?
-           LIMIT 40`,
-          [end_date, resolvedDeptCode]
-        );
-        deptStaff = allDeptRows || [];
+    if (totalManualAssigned > 0) {
+      const manualCodes = Array.from(new Set([
+        ...teamKeys.flatMap((k) => resolvedManualTeams[k]),
+        ...customStaffCodes
+      ]));
+      const empRes = await pool.query(
+        `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
+                (SELECT COUNT(*) FROM Medical_Licenses ml
+                 WHERE ml.employee_id = e.id
+                   AND ml.verification_status = 'VERIFIED'
+                   AND ml.expiration_date >= ?) AS verified_license_count
+         FROM Employees e
+         WHERE e.employee_code IN (?)`,
+        [end_date, manualCodes]
+      );
+      rawStaff = Array.isArray(empRes) && Array.isArray(empRes[0]) ? empRes[0] : [];
+      if (rawStaff.length === 0) {
+        rawStaff = manualCodes.map((code) => ({ employee_code: code }));
       }
-
-      const eligibleStaff = [];
-      for (const emp of deptStaff) {
-        empMetaMap.set(emp.employee_code, emp);
-        const isClinical = emp.role && CLINICAL_ROLES.includes(emp.role);
-        if (isClinical && emp.verified_license_count !== undefined && Number(emp.verified_license_count) === 0) {
-          excludedUnlicensed.push({
-            staff_id: emp.employee_code,
-            staff_name: `${emp.last_name || ''} ${emp.first_name || ''}`.trim() || emp.employee_code,
-            role: emp.role,
-            reason: 'EXPIRED_OR_INVALID_LICENSE'
-          });
-          continue;
-        }
-        eligibleStaff.push(emp);
-      }
-
-      if (deptStaff.length > 0 && eligibleStaff.length === 0) {
-        const err = new Error('Không còn cán bộ đủ điều kiện Chứng chỉ hành nghề hợp lệ (VERIFIED) để tự động xoay kíp.');
-        err.statusCode = 400;
-        err.code = 'NO_LICENSED_STAFF_AVAILABLE';
-        err.excluded_unlicensed = excludedUnlicensed;
-        throw err;
-      }
-
-      if (eligibleStaff.length > 0) {
-        eligibleStaff.forEach((emp, idx) => {
-          const teamIdx = idx % (is2Ca3Kip ? 3 : 4);
-          resolvedTeams[teamKeys[teamIdx]].push(emp.employee_code);
-        });
-      }
+    } else if ((Array.isArray(staff_ids) && staff_ids.length > 0) || customStaffCodes.length > 0) {
+      const targetCodes = Array.from(new Set([...(staff_ids || []), ...customStaffCodes]));
+      const [selectedRows] = await pool.query(
+        `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
+                (SELECT COUNT(*) FROM Medical_Licenses ml
+                 WHERE ml.employee_id = e.id
+                   AND ml.verification_status = 'VERIFIED'
+                   AND ml.expiration_date >= ?) AS verified_license_count
+         FROM Employees e
+         WHERE e.employee_code IN (?)`,
+        [end_date, targetCodes]
+      );
+      rawStaff = selectedRows || [];
     } else {
-      const manualCodes = Array.from(new Set(teamKeys.flatMap((k) => resolvedTeams[k] || [])));
-      if (manualCodes.length > 0) {
-        try {
-          const empRes = await pool.query(
-            `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
-                    (SELECT COUNT(*) FROM Medical_Licenses ml
-                     WHERE ml.employee_id = e.id
-                       AND ml.verification_status = 'VERIFIED'
-                       AND ml.expiration_date >= ?) AS verified_license_count
-             FROM Employees e
-             WHERE e.employee_code IN (?)`,
-            [end_date, manualCodes]
-          );
-          const empRows = Array.isArray(empRes) && Array.isArray(empRes[0]) ? empRes[0] : [];
-          const unlicensedSet = new Set();
-          for (const emp of empRows) {
-            empMetaMap.set(emp.employee_code, emp);
-            const isClinical = emp.role && CLINICAL_ROLES.includes(emp.role);
-            if (isClinical && emp.verified_license_count !== undefined && Number(emp.verified_license_count) === 0) {
-              unlicensedSet.add(emp.employee_code);
-              excludedUnlicensed.push({
-                staff_id: emp.employee_code,
-                staff_name: `${emp.last_name || ''} ${emp.first_name || ''}`.trim() || emp.employee_code,
-                role: emp.role,
-                reason: 'EXPIRED_OR_INVALID_LICENSE'
-              });
-            }
-          }
-          if (unlicensedSet.size > 0) {
-            for (const tk of teamKeys) {
-              resolvedTeams[tk] = resolvedTeams[tk].filter((code) => !unlicensedSet.has(code));
-            }
-            const remainingManual = teamKeys.reduce((acc, k) => acc + resolvedTeams[k].length, 0);
-            if (remainingManual === 0) {
-              const err = new Error('Không còn cán bộ đủ điều kiện Chứng chỉ hành nghề hợp lệ (VERIFIED) để tự động xoay kíp.');
-              err.statusCode = 400;
-              err.code = 'NO_LICENSED_STAFF_AVAILABLE';
-              err.excluded_unlicensed = excludedUnlicensed;
-              throw err;
-            }
-          }
-        } catch (licErr) {
-          if (licErr.statusCode === 400) throw licErr;
-        }
-      }
+      const [allDeptRows] = await pool.query(
+        `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
+                (SELECT COUNT(*) FROM Medical_Licenses ml
+                 WHERE ml.employee_id = e.id
+                   AND ml.verification_status = 'VERIFIED'
+                   AND ml.expiration_date >= ?) AS verified_license_count
+         FROM Employees e
+         WHERE e.department_code = ?
+         LIMIT 40`,
+        [end_date, resolvedDeptCode]
+      );
+      rawStaff = allDeptRows || [];
     }
 
-    // Pre-fetch approved leaves (Gate C3) and existing scheduled shifts (Overlap guard) for eligible staff
-    const eligibleCodes = Array.from(new Set(teamKeys.flatMap((k) => resolvedTeams[k] || [])));
+    // Check if all clinical staff are unlicensed
+    const allCodes = rawStaff.map((e) => e.employee_code).filter(Boolean);
+    const unlicensedList = rawStaff.filter(
+      (emp) => emp.role && CLINICAL_LICENSE_ROLES.includes(emp.role) &&
+        emp.verified_license_count !== undefined && Number(emp.verified_license_count) === 0
+    );
+    if (rawStaff.length > 0 && rawStaff.length === unlicensedList.length) {
+      const err = new Error('Không còn cán bộ đủ điều kiện Chứng chỉ hành nghề hợp lệ (VERIFIED) để tự động xoay kíp.');
+      err.statusCode = 400;
+      err.code = 'NO_LICENSED_STAFF_AVAILABLE';
+      throw err;
+    }
+
+    // 2. Pre-fetch approved leaves (Gate C3) and 30d + boundary + overlap shifts in 2 queries
     const leaveMap = new Map();
     const existingShiftMap = new Map();
+    const historyStatsMap = new Map();
+    const historyStartStr = `${offsetDateString(start_date, -30)} 00:00:00`;
+    const boundaryStartStr = `${offsetDateString(start_date, -2)} 00:00:00`;
     const windowEndBoundary = `${offsetDateString(end_date, 1)} 07:00:00`;
 
-    if (eligibleCodes.length > 0) {
+    if (allCodes.length > 0) {
       try {
         const leaveRes = await pool.query(
           `SELECT staff_id, leave_type, start_date, end_date
@@ -755,7 +716,7 @@ export const shiftService = {
              AND status IN ('APPROVED', 'DEPT_APPROVED')
              AND start_date <= ?
              AND end_date >= ?`,
-          [eligibleCodes, offsetDateString(end_date, 1), start_date]
+          [allCodes, offsetDateString(end_date, 1), start_date]
         );
         const leaveRows = Array.isArray(leaveRes) && Array.isArray(leaveRes[0]) ? leaveRes[0] : [];
         for (const lv of leaveRows) {
@@ -775,29 +736,50 @@ export const shiftService = {
 
       try {
         const shiftRes = await pool.query(
-          `SELECT id, staff_id, start_time, end_time
+          `SELECT id, staff_id, start_time, end_time, shift_type, status
            FROM Shifts
            WHERE staff_id IN (?)
-             AND status IN ('SCHEDULED', 'IN_PROGRESS')
+             AND status IN ('SCHEDULED', 'IN_PROGRESS', 'COMPLETED')
              AND start_time < ?
              AND end_time > ?`,
-          [eligibleCodes, windowEndBoundary, `${start_date} 00:00:00`]
+          [allCodes, windowEndBoundary, historyStartStr]
         );
-        const existingRows = Array.isArray(shiftRes) && Array.isArray(shiftRes[0]) ? shiftRes[0] : [];
-        for (const sh of existingRows) {
+        const shiftRows = Array.isArray(shiftRes) && Array.isArray(shiftRes[0]) ? shiftRes[0] : [];
+        for (const sh of shiftRows) {
           if (!sh || !sh.staff_id) continue;
           const st = normalizeDateTime(sh.start_time);
           const et = normalizeDateTime(sh.end_time);
           if (!st || !et) continue;
-          if (!existingShiftMap.has(sh.staff_id)) existingShiftMap.set(sh.staff_id, []);
-          existingShiftMap.get(sh.staff_id).push({ start_time: st, end_time: et });
+
+          // Collect 30-day fairness history (shifts before start_date)
+          if (st < `${start_date} 00:00:00`) {
+            if (!historyStatsMap.has(sh.staff_id)) {
+              historyStatsMap.set(sh.staff_id, { night_shifts_30d: 0, weekend_shifts_30d: 0, total_hours_30d: 0 });
+            }
+            const h = historyStatsMap.get(sh.staff_id);
+            const durMs = new Date(et.replace(' ', 'T')).getTime() - new Date(st.replace(' ', 'T')).getTime();
+            if (durMs > 0) h.total_hours_30d += durMs / (1000 * 60 * 60);
+            if (sh.shift_type === 'NIGHT') h.night_shifts_30d += 1;
+            const dObj = new Date(`${st.slice(0, 10)}T00:00:00`);
+            if (dObj.getDay() === 0 || dObj.getDay() === 6) h.weekend_shifts_30d += 1;
+          }
+
+          // Collect boundary (start_date - 2) & overlap window shifts
+          if (et > boundaryStartStr && sh.status !== 'CANCELLED') {
+            if (!existingShiftMap.has(sh.staff_id)) existingShiftMap.set(sh.staff_id, []);
+            existingShiftMap.get(sh.staff_id).push({
+              start_time: st,
+              end_time: et,
+              shift_type: sh.shift_type || 'MORNING'
+            });
+          }
         }
       } catch {
         // Ignore in minimal mock test environments
       }
     }
 
-    // Build all dates in range
+    // 3. Build date sequence
     const dates = [];
     const curr = new Date(start);
     while (curr <= end) {
@@ -808,159 +790,169 @@ export const shiftService = {
       curr.setDate(curr.getDate() + 1);
     }
 
-    const validInserts = [];
-    const skippedConflicts = [];
+    // 4. WYSIWYG Custom Shifts Commit Mode (when user edited Preview and clicked Save)
+    if (!preview_only && Array.isArray(custom_shifts) && custom_shifts.length > 0) {
+      const unlicensedSet = new Set(unlicensedList.map((u) => u.employee_code));
+      const customInserts = [];
 
-    const tryQueueShift = (staffId, startTime, endTime, shiftType, teamCode) => {
-      const shiftStartDate = startTime.slice(0, 10);
-      const shiftEndDate = endTime.slice(0, 10);
+      for (const item of custom_shifts) {
+        const sId = item.staff_id;
+        const st = normalizeDateTime(item.start_time);
+        const et = normalizeDateTime(item.end_time);
+        if (!sId || !st || !et || st >= et) {
+          const err = new Error('Danh sách ca trực tùy chỉnh chứa dữ liệu thời gian hoặc mã nhân viên không hợp lệ.');
+          err.statusCode = 400;
+          throw err;
+        }
+        if (unlicensedSet.has(sId)) {
+          const err = new Error(`Vi phạm Gate C1: Cán bộ ${sId} chưa có Chứng chỉ hành nghề VERIFIED, không thể lưu ca trực.`);
+          err.statusCode = 409;
+          throw err;
+        }
+        const leaves = leaveMap.get(sId) || [];
+        const leaveHit = leaves.find((lv) => lv.start_date <= et.slice(0, 10) && lv.end_date >= st.slice(0, 10));
+        if (leaveHit) {
+          const err = new Error(`Vi phạm Gate C3: Cán bộ ${sId} đang trong kỳ nghỉ phép đã duyệt (${leaveHit.start_date} -> ${leaveHit.end_date}).`);
+          err.statusCode = 409;
+          throw err;
+        }
+        const existing = existingShiftMap.get(sId) || [];
+        const overlapHit = existing.find((sh) => sh.start_time < et && sh.end_time > st);
+        if (overlapHit) {
+          const err = new Error(`Xung đột lịch trực: Cán bộ ${sId} đã có ca trực trùng khung giờ ${st} - ${et}.`);
+          err.statusCode = 409;
+          throw err;
+        }
 
-      const staffLeaves = leaveMap.get(staffId) || [];
-      const leaveHit = staffLeaves.find(
-        (lv) => lv.start_date <= shiftEndDate && lv.end_date >= shiftStartDate
-      );
-      if (leaveHit) {
-        skippedConflicts.push({
-          staff_id: staffId,
-          date: shiftStartDate,
-          shift_type: shiftType,
-          start_time: startTime,
-          end_time: endTime,
-          reason: 'STAFF_ON_LEAVE'
-        });
-        return;
+        customInserts.push([
+          randomUUID(),
+          sId,
+          resolvedDeptCode,
+          st,
+          et,
+          item.shift_type || 'MORNING',
+          item.on_call_tier || 'CLINICAL',
+          item.team_code || 'TEAM_A',
+          0,
+          'SCHEDULED',
+          1
+        ]);
       }
 
-      const staffExisting = existingShiftMap.get(staffId) || [];
-      const overlapHit = staffExisting.find(
-        (sh) => sh.start_time < endTime && sh.end_time > startTime
-      );
-      if (overlapHit) {
-        skippedConflicts.push({
-          staff_id: staffId,
-          date: shiftStartDate,
-          shift_type: shiftType,
-          start_time: startTime,
-          end_time: endTime,
-          reason: 'SHIFT_OVERLAP'
-        });
-        return;
+      if (customInserts.length > 0) {
+        const insertSql = `
+          INSERT INTO Shifts (
+            id, staff_id, department_code, start_time, end_time, shift_type,
+            on_call_tier, team_code, is_24h_on_call, status, requires_handover
+          ) VALUES ?
+        `;
+        await pool.query(insertSql, [customInserts]);
       }
 
-      validInserts.push([
-        randomUUID(),
-        staffId,
-        resolvedDeptCode,
-        startTime,
-        endTime,
-        shiftType,
-        'CLINICAL',
-        teamCode,
-        0,
-        'SCHEDULED',
-        1
-      ]);
-    };
+      const modelDesc = is2Ca3Kip ? '2 ca 3 kíp (10h/14h)' : '3 ca 4 kíp (Sáng/Chiều/Đêm)';
+      return {
+        success: true,
+        count: customInserts.length,
+        days_scheduled: dates.length,
+        rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
+        department_code: resolvedDeptCode,
+        committed_from_preview: true,
+        message: `Đã lưu thành công ${customInserts.length} ca trực từ bảng xem trước đã hiệu chỉnh (${modelDesc}).`
+      };
+    }
 
-    dates.forEach((dateStr, dayIndex) => {
-      const nextDateStr = offsetDateString(dateStr, 1);
+    // 5. Run 5-Pillar Clinical Roster Optimization Engine
+    const hasCustomMinCrew =
+      min_doctors !== undefined || min_nurses !== undefined || min_technicians !== undefined;
+    const minCrewConfig = hasCustomMinCrew
+      ? {
+          DOCTOR: min_doctors !== undefined ? Number(min_doctors) : 0,
+          NURSE: min_nurses !== undefined ? Number(min_nurses) : 0,
+          TECHNICIAN: min_technicians !== undefined ? Number(min_technicians) : 0
+        }
+      : null;
 
-      if (is2Ca3Kip) {
-        // 2 Ca 3 Kíp (Phương án 10h/14h: Ca Ngày 07:00 - 17:00, Ca Đêm 17:00 - 07:00 sáng mai)
-        // Chu kỳ mỗi kíp: Ngày 1 Ca Ngày (10h) -> Nghỉ đúng 24h -> Ngày 2 Ca Đêm (14h) -> Nghỉ bù đúng 24h -> Ngày 3 Nghỉ -> Ngày 4 Ca Ngày
-        const teamDay = teamKeys[dayIndex % 3];
-        const teamNight = teamKeys[(dayIndex + 2) % 3];
-
-        // Assign Ca Ngày (07:00 - 17:00: 10 tiếng)
-        (resolvedTeams[teamDay] || []).forEach(staffId => {
-          tryQueueShift(staffId, `${dateStr} 07:00:00`, `${dateStr} 17:00:00`, 'MORNING', teamDay);
-        });
-
-        // Assign Ca Đêm (17:00 - 07:00 sáng mai: 14 tiếng)
-        (resolvedTeams[teamNight] || []).forEach(staffId => {
-          tryQueueShift(staffId, `${dateStr} 17:00:00`, `${nextDateStr} 07:00:00`, 'NIGHT', teamNight);
-        });
-      } else {
-        // 3 Ca 4 Kíp: Sáng (07:00-14:00) -> Chiều (14:00-21:00) -> Đêm (21:00-07:00) -> Nghỉ bù
-        const teamCa1 = teamKeys[dayIndex % 4];
-        const teamCa2 = teamKeys[(dayIndex + 3) % 4];
-        const teamCa3 = teamKeys[(dayIndex + 2) % 4];
-
-        // Assign Ca 1 (Sáng)
-        (resolvedTeams[teamCa1] || []).forEach(staffId => {
-          tryQueueShift(staffId, `${dateStr} 07:00:00`, `${dateStr} 14:00:00`, 'MORNING', teamCa1);
-        });
-
-        // Assign Ca 2 (Chiều)
-        (resolvedTeams[teamCa2] || []).forEach(staffId => {
-          tryQueueShift(staffId, `${dateStr} 14:00:00`, `${dateStr} 21:00:00`, 'AFTERNOON', teamCa2);
-        });
-
-        // Assign Ca 3 (Đêm qua ngày)
-        (resolvedTeams[teamCa3] || []).forEach(staffId => {
-          tryQueueShift(staffId, `${dateStr} 21:00:00`, `${nextDateStr} 07:00:00`, 'NIGHT', teamCa3);
-        });
-      }
+    const optimized = optimizeClinicalRoster({
+      rawStaff,
+      manualTeams: totalManualAssigned > 0 ? resolvedManualTeams : null,
+      dates,
+      department_code: resolvedDeptCode,
+      rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
+      min_crew: minCrewConfig,
+      leaveMap,
+      existingShiftMap,
+      historyStatsMap,
+      enable_auto_backfill: Boolean(enable_auto_backfill),
+      include_benchmark: Boolean(include_benchmark)
     });
 
+    const modelDesc = is2Ca3Kip ? '2 ca 3 kíp (10h/14h)' : '3 ca 4 kíp (Sáng/Chiều/Đêm)';
+
     if (preview_only) {
-      // Fetch employee info for preview table if not already populated in empMetaMap
-      const allAssignedCodes = Array.from(new Set(validInserts.map((r) => r[1])));
-      const missingMetaCodes = allAssignedCodes.filter((code) => {
-        const meta = empMetaMap.get(code);
-        return !meta || (!meta.first_name && !meta.last_name);
-      });
-      if (missingMetaCodes.length > 0) {
+      // Backfill display names if minimal mock returned employee_code only
+      const missingNameCodes = Array.from(
+        new Set(
+          optimized.shifts
+            .filter((s) => s.staff_name === s.staff_id)
+            .map((s) => s.staff_id)
+        )
+      );
+      if (missingNameCodes.length > 0) {
         try {
           const empRes = await pool.query(
             'SELECT employee_code, first_name, last_name, role, specialty FROM Employees WHERE employee_code IN (?)',
-            [missingMetaCodes]
+            [missingNameCodes]
           );
-          const empRows = Array.isArray(empRes) && Array.isArray(empRes[0]) ? empRes[0] : [];
-          empRows.forEach((e) => {
-            if (e && e.employee_code) empMetaMap.set(e.employee_code, e);
+          const extraRows = Array.isArray(empRes) && Array.isArray(empRes[0]) ? empRes[0] : [];
+          const extraMap = new Map(extraRows.map((e) => [e.employee_code, e]));
+          optimized.shifts.forEach((s) => {
+            const e = extraMap.get(s.staff_id);
+            if (e) {
+              s.staff_name = `${e.last_name || ''} ${e.first_name || ''}`.trim() || s.staff_id;
+              s.staff_role = s.staff_role || e.role;
+              s.specialty = s.specialty || e.specialty;
+            }
           });
         } catch {
           // Fallback to employee_code labels
         }
       }
 
-      const previewShifts = validInserts.map((row) => {
-        const emp = empMetaMap.get(row[1]);
-        const fullName = emp && (emp.last_name || emp.first_name)
-          ? `${emp.last_name || ''} ${emp.first_name || ''}`.trim()
-          : row[1];
-        return {
-          id: row[0],
-          staff_id: row[1],
-          staff_name: fullName,
-          staff_role: emp?.role,
-          specialty: emp?.specialty,
-          department_code: row[2],
-          start_time: row[3],
-          end_time: row[4],
-          shift_type: row[5],
-          on_call_tier: row[6],
-          team_code: row[7],
-          status: row[9]
-        };
-      });
-
-      const modelDesc = is2Ca3Kip ? '2 ca 3 kíp (10h/14h)' : '3 ca 4 kíp (Sáng/Chiều/Đêm)';
       return {
         success: true,
         preview: true,
-        count: validInserts.length,
+        count: optimized.shifts.length,
         days_scheduled: dates.length,
         rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
         department_code: resolvedDeptCode,
-        teams: resolvedTeams,
-        shifts: previewShifts,
-        excluded_unlicensed: excludedUnlicensed,
-        skipped_conflicts: skippedConflicts,
-        message: `Đã tính toán sơ đồ xoay ${modelDesc}: ${validInserts.length} ca trực cho ${dates.length} ngày (Xem trước để xác nhận).`
+        teams: optimized.teams,
+        shifts: optimized.shifts,
+        eligible_staff: optimized.eligible_staff,
+        excluded_unlicensed: optimized.excluded_unlicensed,
+        skipped_conflicts: optimized.skipped_conflicts,
+        auto_backfills: optimized.auto_backfills,
+        uncovered_gaps: optimized.uncovered_gaps,
+        coverage_matrix: optimized.coverage_matrix,
+        staff_workload: optimized.staff_workload,
+        optimization_metrics: optimized.optimization_metrics,
+        benchmark: optimized.benchmark,
+        message: `Đã tối ưu sơ đồ xoay ${modelDesc}: ${optimized.shifts.length} ca trực cho ${dates.length} ngày (Độ phủ ${optimized.optimization_metrics.coverage_rate_pct}%, Công bằng ${optimized.optimization_metrics.fairness_score}/100).`
       };
     }
+
+    const validInserts = optimized.shifts.map((s) => [
+      s.id,
+      s.staff_id,
+      s.department_code,
+      s.start_time,
+      s.end_time,
+      s.shift_type,
+      s.on_call_tier,
+      s.team_code,
+      0,
+      'SCHEDULED',
+      1
+    ]);
 
     if (validInserts.length > 0) {
       const insertSql = `
@@ -972,16 +964,18 @@ export const shiftService = {
       await pool.query(insertSql, [validInserts]);
     }
 
-    const modelDesc = is2Ca3Kip ? '2 ca 3 kíp (10h/14h)' : '3 ca 4 kíp (Sáng/Chiều/Đêm)';
     return {
       success: true,
       count: validInserts.length,
       days_scheduled: dates.length,
       rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
       department_code: resolvedDeptCode,
-      excluded_unlicensed: excludedUnlicensed,
-      skipped_conflicts: skippedConflicts,
-      message: `Đã tự động xoay ${modelDesc} thành công ${validInserts.length} ca trực cho ${dates.length} ngày (Bảo đảm >= 24h nghỉ ngơi giữa các ca).`
+      excluded_unlicensed: optimized.excluded_unlicensed,
+      skipped_conflicts: optimized.skipped_conflicts,
+      auto_backfills: optimized.auto_backfills,
+      uncovered_gaps: optimized.uncovered_gaps,
+      optimization_metrics: optimized.optimization_metrics,
+      message: `Đã tự động xoay ${modelDesc} thành công ${validInserts.length} ca trực cho ${dates.length} ngày (Độ phủ ${optimized.optimization_metrics.coverage_rate_pct}%, Vá tự động ${optimized.auto_backfills.length} ca).`
     };
   },
 
@@ -1778,7 +1772,7 @@ export const shiftService = {
         s.shift_type, s.status, s.is_overrun, s.overrun_minutes, s.overrun_reason,
         s.clinical_case_ref, s.overrun_notes, s.overrun_approval_status,
         e.first_name, e.last_name, e.role AS staff_role,
-        d.department_name
+        d.name AS department_name
       FROM Shifts s
       JOIN Employees e ON s.staff_id = e.employee_code
       LEFT JOIN Departments d ON s.department_code = d.department_code

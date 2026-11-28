@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import pool from '../db.js';
+import { buildClinicalTitlePrefix } from './surgeIntelligenceService.js';
 
 export const employeeService = {
   /**
@@ -37,6 +38,13 @@ export const employeeService = {
         e.specialty,
         e.hire_date,
         e.status,
+        (
+          SELECT ad.degree_level
+          FROM Academic_Degrees ad
+          WHERE ad.staff_id = e.employee_code
+          ORDER BY FIELD(ad.degree_level, 'PHD', 'SPECIALIST_2', 'SPECIALIST_1', 'MASTER', 'BACHELOR', 'ASSOCIATE') ASC
+          LIMIT 1
+        ) AS highest_degree_level,
         e.created_at,
         e.updated_at
       FROM Employees e
@@ -70,7 +78,12 @@ export const employeeService = {
     sql += ` ORDER BY e.id ASC LIMIT ?`;
     params.push(limitVal);
     const [rows] = await pool.query(sql, params);
-    return rows;
+
+    return (rows || []).map((row) => ({
+      ...row,
+      highest_degree_level: row.highest_degree_level || null,
+      clinical_title_prefix: buildClinicalTitlePrefix(row.role, row.highest_degree_level || null)
+    }));
   },
 
   /**
@@ -110,6 +123,13 @@ export const employeeService = {
         e.specialty,
         e.hire_date,
         e.status,
+        (
+          SELECT ad.degree_level
+          FROM Academic_Degrees ad
+          WHERE ad.staff_id = e.employee_code
+          ORDER BY FIELD(ad.degree_level, 'PHD', 'SPECIALIST_2', 'SPECIALIST_1', 'MASTER', 'BACHELOR', 'ASSOCIATE') ASC
+          LIMIT 1
+        ) AS highest_degree_level,
         e.created_at,
         e.updated_at
       FROM Employees e
@@ -148,6 +168,8 @@ export const employeeService = {
 
     return {
       ...employee,
+      highest_degree_level: employee.highest_degree_level || null,
+      clinical_title_prefix: buildClinicalTitlePrefix(employee.role, employee.highest_degree_level || null),
       active_medical_licenses: licenseRows
     };
   },
