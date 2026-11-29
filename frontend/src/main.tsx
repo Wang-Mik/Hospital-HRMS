@@ -4,6 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './styles/theme.css';
 import App from './App';
+import { initPwaListeners } from './store/pwaStore';
+
+initPwaListeners();
 
 const queryClient = new QueryClient({
   defaultOptions: {

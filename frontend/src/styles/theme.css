@@ -385,7 +385,8 @@ body {
   font-size: 13px;
 }
 
-.wd-table thead th {
+.wd-table thead th,
+.table thead th {
   background-color: #f8fafc;
   color: #4b5563;
   font-size: 11.5px;
@@ -396,14 +397,36 @@ body {
   border-bottom: 1px solid var(--wd-border);
   border-top: none;
   text-align: left;
+  white-space: nowrap;
 }
 
-.wd-table tbody td {
+.wd-table tbody td,
+.table tbody td {
   padding: 14px 18px;
   color: var(--wd-text-dark);
   border-bottom: 1px solid var(--wd-border-light);
   vertical-align: middle;
   font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+}
+
+/* Prevent single-word orphan wraps on atomic codes, dates, badges & buttons */
+.wd-table tbody td.font-mono,
+.table tbody td.font-mono,
+.wd-table tbody td .font-mono,
+.table tbody td .font-mono,
+.wd-table tbody td:last-child,
+.table tbody td:last-child,
+.wd-table .badge,
+.table .badge,
+.wd-badge-success,
+.wd-badge-warning,
+.wd-badge-urgent,
+.wd-badge-neutral,
+.wd-badge-blue,
+.wd-action-btn,
+.btn {
+  white-space: nowrap;
 }
 
 .wd-table tbody tr:hover td {

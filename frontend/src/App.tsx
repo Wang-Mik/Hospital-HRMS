@@ -1,5 +1,5 @@
-import React, { Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { MainLayout } from './components/layout/MainLayout';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
 import { PageLoadingFallback } from './components/common/PageLoadingFallback';
@@ -23,10 +23,42 @@ const PayrollManagement = React.lazy(() => import('./pages/PayrollManagement').t
 const Notifications = React.lazy(() => import('./pages/Notifications').then((m) => ({ default: m.Notifications })));
 const Settings = React.lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
+const PwaLaunchRedirect: React.FC = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('source') !== 'pwa') return;
+    if (sessionStorage.getItem('hrms_pwa_launch_handled')) return;
+
+    sessionStorage.setItem('hrms_pwa_launch_handled', '1');
+    try {
+      const saved = localStorage.getItem('hrms_user_preferences');
+      if (!saved) return;
+      const prefs = JSON.parse(saved);
+      const allowedRoutes = ['/', '/shifts', '/tasks', '/profile'];
+      if (
+        prefs?.desktopOpenDefaultRoute !== false &&
+        typeof prefs?.defaultPage === 'string' &&
+        prefs.defaultPage !== '/' &&
+        allowedRoutes.includes(prefs.defaultPage)
+      ) {
+        navigate(prefs.defaultPage, { replace: true });
+      }
+    } catch {
+      // ignore invalid preference JSON
+    }
+  }, [location.search, navigate]);
+
+  return null;
+};
+
 export const App: React.FC = () => {
   return (
     <ErrorBoundary>
       <BrowserRouter>
+        <PwaLaunchRedirect />
         <Suspense fallback={<PageLoadingFallback />}>
         <Routes>
           {/* Public Route */}

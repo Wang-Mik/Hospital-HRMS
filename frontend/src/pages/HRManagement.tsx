@@ -1843,14 +1843,14 @@ export const HRManagement: React.FC = () => {
       {/* TAB 8: MONTHLY KPIS */}
       {activeTab === 'monthly_kpis' && (
         <div className="wd-card p-3 mb-4">
-          <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-3 pb-3 border-bottom">
+          <div className="d-flex flex-column flex-xl-row align-items-xl-center justify-content-between gap-3 mb-3 pb-3 border-bottom">
             <div>
               <h2 className="h5 fw-bold mb-1">Đánh Giá & Xếp Loại KPI Hàng Tháng</h2>
               <p className="text-muted small mb-0">
                 Đánh giá toàn diện: Chuyên cần & đi ca đúng giờ (20%), Tuân thủ bàn giao ca (20%), Năng lực chuyên môn (30%), Sự hài lòng người bệnh (30%).
               </p>
             </div>
-            <div className="d-flex align-items-center flex-wrap gap-2">
+            <div className="d-flex align-items-center flex-wrap flex-xl-nowrap flex-shrink-0 gap-2">
               <input
                 type="month"
                 className="form-control form-control-sm font-mono"
@@ -1961,20 +1961,20 @@ export const HRManagement: React.FC = () => {
                     return (
                       <tr key={kpi.id}>
                         <td>
-                          <div className="fw-semibold text-dark">{displayName}</div>
-                          <div className="text-muted small">{kpi.staff_id} | {kpi.department_name}</div>
+                          <div className="fw-semibold text-dark text-nowrap">{displayName}</div>
+                          <div className="text-muted small text-nowrap">{kpi.staff_id} | {kpi.department_name}</div>
                         </td>
-                        <td>
+                        <td className="text-nowrap">
                           <div className="fw-bold font-mono text-dark">{shiftsCount} ca trực</div>
                           <div className="text-muted small">{hoursCount} giờ làm việc</div>
                         </td>
-                        <td>
+                        <td className="text-nowrap">
                           <div className="font-mono">{onTimeRate}% đúng giờ</div>
                           {onTimeRate < 90 && (
                             <div className="text-warning small">Có phát sinh trễ ca</div>
                           )}
                         </td>
-                        <td>
+                        <td className="text-nowrap">
                           <div className="fw-medium text-dark">{handoverRate}% hoàn thành</div>
                           <div className="text-muted small">Biên bản an toàn BN</div>
                         </td>

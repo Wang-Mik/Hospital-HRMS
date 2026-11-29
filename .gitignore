@@ -56,10 +56,22 @@ Thumbs.db
 Desktop.ini
 
 # ============================================================================
-# 6. Defense Media & Internal Strategy Notes
+# 6. Defense Media, Thesis Workspace & Temporary Tool Exports
 # ============================================================================
 vid/
 *.mp4
 *.mp3
 docs/master_plan_bao_ve_do_an_va_market_research.md
+figma-exports/
+docs/Report/
+docs/uml/
+.vercel/
+*.aux
+*.lof
+*.lot
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
 
