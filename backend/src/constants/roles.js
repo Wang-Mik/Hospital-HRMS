@@ -78,7 +78,9 @@ export const ROLE_GROUPS = {
     'HR_MANAGER',
     'HEAD_OF_HR',
     'HEAD_OF_GENERAL_PLANNING',
-    'HEAD_OF_NURSING'
+    'HEAD_OF_NURSING',
+    'DEPARTMENT_HEAD',
+    'CHIEF_NURSE'
   ],
 
   // Surge & Fill-Gap Dispatchers

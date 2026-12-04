@@ -1,5 +1,6 @@
 import pool from '../db.js';
 import shiftService from '../services/shiftService.js';
+import { runThreeScenarioBenchmarkSuite } from '../services/rosterBenchmarkService.js';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles.js';
 
 async function getStaffDepartment(employeeCode) {
@@ -239,13 +240,28 @@ export const shiftController = {
         min_technicians,
         enable_auto_backfill = true,
         include_benchmark = true,
-        custom_shifts = null
+        custom_shifts = null,
+        policy_constraints = null,
+        deliberate_review_meta = null,
+        expected_shift_count_snapshot = null
       } = req.body;
       const dept = department_code || department_id;
       if (!dept || !start_date || !end_date) {
         return res.status(400).json({
           success: false,
           message: 'Vui lòng cung cấp đầy đủ: department_code (hoặc department_id), start_date, và end_date.'
+        });
+      }
+
+      if (
+        req.user &&
+        hasAnyRole(req.user, ROLE_GROUPS.DEPARTMENT_LEADERS) &&
+        req.user.department_code &&
+        String(dept) !== String(req.user.department_code)
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: `Trưởng khoa / Điều dưỡng trưởng khoa ${req.user.department_code} chỉ được phép lập và xoay lịch trực cho khoa phụ trách của mình.`
         });
       }
 
@@ -263,7 +279,11 @@ export const shiftController = {
         min_technicians,
         enable_auto_backfill,
         include_benchmark,
-        custom_shifts
+        custom_shifts,
+        policy_constraints,
+        deliberate_review_meta,
+        expected_shift_count_snapshot,
+        actor: req.user
       });
 
       return res.status(preview_only ? 200 : 201).json({
@@ -276,7 +296,63 @@ export const shiftController = {
       const isFk = error.code === 'ER_NO_REFERENCED_ROW_2' || error.errno === 1452;
       return res.status(error.statusCode || (isFk ? 400 : 500)).json({
         success: false,
+        code: error.code || undefined,
+        audit: error.audit || undefined,
         message: isFk ? 'Khoa phòng hoặc cán bộ không tồn tại trong hệ thống.' : (error.message || 'Không thể tự động xoay kíp trực.')
+      });
+    }
+  },
+
+  /**
+   * POST /api/shifts/validate-draft
+   * Audit browser-persisted draft or CSV-reimported shifts against live DB & C1..C5 without mutating DB
+   */
+  async validateDraftRoster(req, res) {
+    try {
+      const dept = req.body.department_code || req.body.department_id;
+      if (
+        req.user &&
+        hasAnyRole(req.user, ROLE_GROUPS.DEPARTMENT_LEADERS) &&
+        req.user.department_code &&
+        dept &&
+        String(dept) !== String(req.user.department_code)
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: `Trưởng khoa / Điều dưỡng trưởng ${req.user.department_code} chỉ được kiểm toán nháp lịch cho khoa phụ trách.`
+        });
+      }
+
+      const data = await shiftService.validateDraftRoster(req.body);
+      return res.status(200).json({
+        success: true,
+        data
+      });
+    } catch (error) {
+      console.error('[shiftController.validateDraftRoster Error]:', error);
+      return res.status(error.statusCode || 500).json({
+        success: false,
+        message: error.message || 'Không thể kiểm toán bản nháp lịch trực.'
+      });
+    }
+  },
+
+  /**
+   * GET /api/shifts/benchmark/scenarios
+   * Execute S0..S3 comparison across 3 standardized Advisor scenarios
+   */
+  async getScenarioBenchmarks(req, res) {
+    try {
+      const result = runThreeScenarioBenchmarkSuite();
+      return res.status(200).json({
+        success: true,
+        data: result
+      });
+    } catch (error) {
+      console.error('[shiftController.getScenarioBenchmarks Error]:', error);
+      return res.status(500).json({
+        success: false,
+        message: 'Không thể chạy thí nghiệm đối chứng 3 kịch bản.'
       });
     }
   },
@@ -347,6 +423,50 @@ export const shiftController = {
         success: false,
         message: 'Failed to retrieve shift',
         error: error.message
+      });
+    }
+  },
+
+  /**
+   * PATCH /api/shifts/:id
+   */
+  async updateShift(req, res) {
+    try {
+      const { id } = req.params;
+      if (req.user && hasAnyRole(req.user, ROLE_GROUPS.DEPARTMENT_LEADERS)) {
+        const existing = await shiftService.getShiftById(id);
+        if (!existing) {
+          return res.status(404).json({
+            success: false,
+            message: 'Ca trực không tồn tại.'
+          });
+        }
+        if (req.user.department_code && req.user.department_code !== existing.department_code) {
+          return res.status(403).json({
+            success: false,
+            message: 'Quyền truy cập bị từ chối: Trưởng khoa chỉ được điều chỉnh ca trực thuộc khoa mình.'
+          });
+        }
+      }
+
+      const updated = await shiftService.updateShift(id, req.body, req.user || {});
+      return res.status(200).json({
+        success: true,
+        message: 'Đã cập nhật ca trực và đồng bộ cảnh báo rà soát liên quan.',
+        data: updated
+      });
+    } catch (error) {
+      if (error.statusCode === 404 || error.statusCode === 409) {
+        return res.status(error.statusCode).json({
+          success: false,
+          code: error.code || 'SHIFT_UPDATE_ERROR',
+          message: error.message
+        });
+      }
+      console.error('[shiftController.updateShift Error]:', error);
+      return res.status(500).json({
+        success: false,
+        message: error.message || 'Không thể cập nhật ca trực.'
       });
     }
   },
@@ -634,8 +754,9 @@ export const shiftController = {
       });
     } catch (error) {
       console.error('[shiftController.approveDepartmentShifts Error]:', error);
-      return res.status(500).json({
+      return res.status(error.statusCode || 500).json({
         success: false,
+        code: error.code || 'APPROVE_BATCH_ERROR',
         message: error.message || 'Lỗi khi phê duyệt ca trực'
       });
     }

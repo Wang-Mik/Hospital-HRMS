@@ -121,10 +121,28 @@ export const kpiService = {
       throw new Error('Định dạng tháng KPI không hợp lệ (yêu cầu format YYYY-MM).');
     }
 
-    let empSql = `SELECT employee_code, first_name, last_name, role, department_code FROM Employees WHERE status = 'ACTIVE'`;
-    const empParams = [];
+    const monthStartYmd = `${kpiMonth}-01`;
+    const monthEndYmd = `${kpiMonth}-31`;
+    let empSql = `
+      SELECT
+        e.employee_code, e.first_name, e.last_name, e.role, e.department_code,
+        (SELECT COALESCE(SUM(
+          CASE
+            WHEN lr.days_requested IS NOT NULL THEN lr.days_requested
+            ELSE DATEDIFF(LEAST(lr.end_date, ?), GREATEST(lr.start_date, ?)) + 1
+          END
+        ), 0)
+         FROM Leave_Requests lr
+         WHERE lr.staff_id = e.employee_code
+           AND lr.status = 'APPROVED'
+           AND lr.start_date <= ?
+           AND lr.end_date >= ?) AS approved_leave_days
+      FROM Employees e
+      WHERE e.status = 'ACTIVE'
+    `;
+    const empParams = [monthEndYmd, monthStartYmd, monthEndYmd, monthStartYmd];
     if (departmentCode && departmentCode !== 'ALL') {
-      empSql += ` AND department_code = ?`;
+      empSql += ` AND e.department_code = ?`;
       empParams.push(departmentCode);
     }
     const [employees] = await pool.query(empSql, empParams);
@@ -181,9 +199,26 @@ export const kpiService = {
         ? Math.max(0, Math.min(100, Math.round((handoverCompleted / handoverRequiredShifts) * 1000) / 10))
         : 100.0;
 
-      // Nhóm 2: Hoàn thành nhiệm vụ (tiến độ theo định mức 20 ca / 160h)
+      // Nhóm 2: Hoàn thành nhiệm vụ (prorate định mức theo ngày phép APPROVED)
+      const approvedLeaveDays = Math.max(0, Number(emp.approved_leave_days || 0));
+      const proratedTargetShifts = Math.max(0, Math.round(20 - approvedLeaveDays));
+      const proratedTargetHours = Math.max(0, Number((proratedTargetShifts * 8.0).toFixed(1)));
       const scheduledShiftCount = shiftRows.length;
-      const scoreTaskCompletion = Math.max(60, Math.min(100, Math.round(((scheduledShiftCount >= 15 ? 95 : 85) + (actualShifts >= 15 ? 5 : 0)) * 10) / 10));
+      const thresholdShifts = proratedTargetShifts * 0.75;
+      const scoreTaskCompletion =
+        proratedTargetShifts === 0
+          ? 100.0
+          : Math.max(
+              60,
+              Math.min(
+                100,
+                Math.round(
+                  ((scheduledShiftCount >= thresholdShifts ? 95 : 85) +
+                    (actualShifts >= thresholdShifts ? 5 : 0)) *
+                    10
+                ) / 10
+              )
+            );
 
       // 3. Đọc dữ liệu cũ nếu đã từng đánh giá để bảo tồn điểm nhận xét con người
       const [existing] = await pool.query(
@@ -229,9 +264,11 @@ export const kpiService = {
           score_communication, score_competence, score_innovation,
           clinical_performance_score, patient_satisfaction_score,
           incident_cause, incident_penalty_points, disciplinary_penalty_points,
-          total_kpi_score, kpi_grade, status
-        ) VALUES (?, ?, ?, 20, ?, 160.0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED')
+          total_kpi_score, kpi_grade, status, is_stale, stale_reason
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', FALSE, NULL)
         ON DUPLICATE KEY UPDATE
+          target_shifts = VALUES(target_shifts),
+          target_hours = VALUES(target_hours),
           actual_shifts = VALUES(actual_shifts),
           actual_hours = VALUES(actual_hours),
           on_time_attendance_rate = VALUES(on_time_attendance_rate),
@@ -245,12 +282,17 @@ export const kpiService = {
           clinical_performance_score = VALUES(clinical_performance_score),
           patient_satisfaction_score = VALUES(patient_satisfaction_score),
           total_kpi_score = VALUES(total_kpi_score),
-          kpi_grade = VALUES(kpi_grade)`,
+          kpi_grade = VALUES(kpi_grade),
+          status = 'APPROVED',
+          is_stale = FALSE,
+          stale_reason = NULL`,
         [
           kpiId,
           staffId,
           kpiMonth,
+          proratedTargetShifts,
           actualShifts,
+          proratedTargetHours,
           actualHours,
           onTimeRate,
           handoverRate,
@@ -345,6 +387,21 @@ export const kpiService = {
       [staff_id, kpi_month]
     );
 
+    if (
+      existing.length > 0 &&
+      (existing[0].is_stale || existing[0].status === 'REVIEW_STALE') &&
+      !payload.force_recompute &&
+      actual_shifts === undefined &&
+      actual_hours === undefined
+    ) {
+      const err = new Error(
+        `KPI tháng ${kpi_month} của ${staff_id} đang bị đánh dấu cần rà soát lại (REVIEW_STALE: ${existing[0].stale_reason || 'Có thay đổi ca trực / nghỉ phép'}). Vui lòng chạy Auto-Compute lại trước khi duyệt.`
+      );
+      err.statusCode = 409;
+      err.code = 'KPI_REVIEW_STALE';
+      throw err;
+    }
+
     const finalActualShifts = actual_shifts !== undefined ? Number(actual_shifts) : (existing[0]?.actual_shifts ?? 20);
     const finalActualHours = actual_hours !== undefined ? Number(actual_hours) : (existing[0]?.actual_hours ?? 160.0);
     const finalOnTimeRate = on_time_attendance_rate !== undefined ? Number(on_time_attendance_rate) : (existing[0]?.on_time_attendance_rate ?? 100.0);
@@ -419,7 +476,9 @@ export const kpiService = {
         kpi_grade = VALUES(kpi_grade),
         evaluation_notes = VALUES(evaluation_notes),
         evaluated_by = VALUES(evaluated_by),
-        status = 'APPROVED'`,
+        status = 'APPROVED',
+        is_stale = FALSE,
+        stale_reason = NULL`,
       [
         kpiId,
         staff_id,

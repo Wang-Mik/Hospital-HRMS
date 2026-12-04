@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { clinicalDateOnlySchema } from './commonValidation.js';
+import { clinicalDateOnlySchema, clinicalDateTimeSchema } from './commonValidation.js';
 
 const VALID_PAYROLL_STATUSES = ['DRAFT', 'PROCESSING', 'APPROVED', 'COMPLETED', 'CANCELLED'];
 const VALID_PAYSLIP_STATUSES = ['DRAFT', 'CALCULATED', 'PAID', 'CANCELLED'];
@@ -9,6 +9,7 @@ export const createPayrollRunSchema = z
   .object({
     start_date: clinicalDateOnlySchema,
     end_date: clinicalDateOnlySchema,
+    attendance_cutoff_at: clinicalDateTimeSchema.optional().nullable(),
     run_name: z.string().trim().optional(),
     status: z
       .enum(VALID_PAYROLL_STATUSES, {
@@ -36,7 +37,8 @@ export const updatePayrollRunStatusSchema = z.object({
 export const generatePayrollRunSchema = z
   .object({
     start_date: clinicalDateOnlySchema,
-    end_date: clinicalDateOnlySchema
+    end_date: clinicalDateOnlySchema,
+    attendance_cutoff_at: clinicalDateTimeSchema.optional().nullable()
   })
   .superRefine((data, ctx) => {
     if (data.start_date && data.end_date && data.start_date > data.end_date) {

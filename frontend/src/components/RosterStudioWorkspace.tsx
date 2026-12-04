@@ -1,0 +1,2065 @@
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { Form, Alert } from 'react-bootstrap';
+import { Link } from 'react-router-dom';
+import {
+  Clock,
+  Building2,
+  User,
+  Check,
+  Users,
+  RotateCw,
+  CalendarDays,
+  Calendar,
+  AlertTriangle
+} from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { shiftApi } from '../api/shiftApi';
+import { employeeApi } from '../api/employeeApi';
+import { departmentApi, Department } from '../api/departmentApi';
+import { useAuthStore } from '../store/authStore';
+import { useTranslation } from '../i18n/useTranslation';
+import { DeliberateRosterReviewTab } from './DeliberateRosterReviewTab';
+import { ScenarioBenchmarkLab } from './ScenarioBenchmarkLab';
+import {
+  useRosterDraftStorage,
+  PolicyConstraintsDraft
+} from '../hooks/useRosterDraftStorage';
+import {
+  ShiftCategoryKey,
+  SHIFT_CATEGORIES,
+  getRoleAwareShiftLabel,
+  formatDateYMD,
+  parseDateYMD,
+  offsetDateString,
+  countMatchingDays
+} from '../constants/shiftCategories';
+
+export interface RosterStudioWorkspaceProps {
+  isModalMode?: boolean;
+  defaultStaffId?: string;
+  defaultDeptCode?: string;
+  isDeptHeadLocked?: boolean;
+  isWardSecretary?: boolean;
+  isOpen?: boolean;
+  onClose?: () => void;
+}
+
+export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
+  isModalMode = false,
+  defaultStaffId,
+  defaultDeptCode,
+  isDeptHeadLocked = false,
+  isWardSecretary = false,
+  isOpen = true,
+  onClose
+}) => {
+  const { t } = useTranslation();
+  const user = useAuthStore((state) => state.user);
+  const queryClient = useQueryClient();
+
+  const todayStr = useMemo(() => formatDateYMD(new Date()), []);
+  const resolvedDefaultStaff = defaultStaffId || user?.employee_code || 'EMP-DOC-001';
+
+  const { data: serverEmployees } = useQuery({
+    queryKey: ['employeesList'],
+    queryFn: () => employeeApi.getAll(),
+    staleTime: 60000
+  });
+  const employees: any[] = Array.isArray(serverEmployees) ? serverEmployees : [];
+
+  const { data: serverDepartments = [] } = useQuery<Department[]>({
+    queryKey: ['departments'],
+    queryFn: () => departmentApi.getAll(),
+    staleTime: 60000
+  });
+
+  const resolvedDefaultDept = useMemo(() => {
+    if (defaultDeptCode) return defaultDeptCode;
+    const empMatch = employees.find((e: any) => e.employee_code === resolvedDefaultStaff);
+    return empMatch?.department_code || user?.department_code || 'DEP-HSTC';
+  }, [defaultDeptCode, employees, resolvedDefaultStaff, user]);
+
+  const [createTab, setCreateTab] = useState<'SINGLE' | 'BATCH' | 'AUTO_ROTATE'>('SINGLE');
+  const [modalDeptFilter, setModalDeptFilter] = useState<string>('ALL');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [restConfirmationNeeded, setRestConfirmationNeeded] = useState<boolean>(false);
+  const [licenseConfirmationNeeded, setLicenseConfirmationNeeded] = useState<boolean>(false);
+
+  const modalEmployees = useMemo(() => {
+    if (isDeptHeadLocked) {
+      return employees.filter((e: any) => e.department_code === resolvedDefaultDept);
+    }
+    if (modalDeptFilter === 'ALL') return employees;
+    return employees.filter((e: any) => e.department_code === modalDeptFilter);
+  }, [employees, modalDeptFilter, isDeptHeadLocked, resolvedDefaultDept]);
+
+  const [createForm, setCreateForm] = useState({
+    staff_id: resolvedDefaultStaff,
+    category: 'OFFICE' as ShiftCategoryKey,
+    date: todayStr,
+    start_time: '07:30',
+    end_time: '16:30',
+    requires_handover: false
+  });
+
+  const [batchForm, setBatchForm] = useState({
+    staff_id: resolvedDefaultStaff,
+    work_type: 'OFFICE' as 'OFFICE' | 'CA1' | 'CA2' | 'CA3' | 'LEADERSHIP' | 'OVERTIME' | 'CUSTOM',
+    start_date: todayStr,
+    end_date: offsetDateString(todayStr, 28),
+    days_of_week: [1, 2, 3, 4, 5],
+    custom_start: '07:30',
+    custom_end: '16:30',
+    requires_handover: false
+  });
+
+  const [rotateForm, setRotateForm] = useState({
+    rotation_model: '3CA_4KIP' as '3CA_4KIP' | '2CA_3KIP',
+    department_code: resolvedDefaultDept,
+    start_date: todayStr,
+    end_date: offsetDateString(todayStr, 28),
+    min_doctors: 1,
+    min_nurses: 1,
+    min_technicians: 0,
+    enable_auto_backfill: true
+  });
+
+  const [selectedStaffForRotate, setSelectedStaffForRotate] = useState<string[]>([]);
+  const [rotatePreviewData, setRotatePreviewData] = useState<any | null>(null);
+  const [isGeneratingPreview, setIsGeneratingPreview] = useState<boolean>(false);
+  const [previewFilterSearch, setPreviewFilterSearch] = useState<string>('');
+  const [previewSubTab, setPreviewSubTab] = useState<'SHIFTS' | 'COVERAGE' | 'WORKLOAD' | 'BENCHMARK'>('SHIFTS');
+  const [isPreviewEdited, setIsPreviewEdited] = useState<boolean>(false);
+  const [policyConstraints, setPolicyConstraints] = useState<PolicyConstraintsDraft>({
+    max_night_shifts_per_staff: '',
+    fairness_mode: 'BALANCED_30D',
+    strict_11h_turnaround: true,
+    avoid_staff_dates: [],
+    pin_staff_shifts: []
+  });
+  const [avoidInputStaff, setAvoidInputStaff] = useState<string>('');
+  const [avoidInputDate, setAvoidInputDate] = useState<string>(todayStr);
+  const [pinInputStaff, setPinInputStaff] = useState<string>('');
+  const [pinInputDate, setPinInputDate] = useState<string>(todayStr);
+  const [pinInputShift, setPinInputShift] = useState<string>('NIGHT');
+  const [reviewStatuses, setReviewStatuses] = useState<Record<string, 'PENDING_REVIEW' | 'APPROVED' | 'MODIFIED'>>({});
+  const [isValidatingDraft, setIsValidatingDraft] = useState<boolean>(false);
+
+  const {
+    restoredDraft,
+    saveDraft,
+    clearDraft,
+    dismissRecoveryBanner
+  } = useRosterDraftStorage(resolvedDefaultStaff, rotateForm.department_code);
+
+  // Sync draft immediately & on tab close for browser crash recovery
+  useEffect(() => {
+    if (rotatePreviewData?.shifts?.length > 0) {
+      saveDraft({
+        rotateForm,
+        policyConstraints,
+        selectedStaffForRotate,
+        rotatePreviewData,
+        reviewStatuses
+      });
+    }
+  }, [rotateForm, policyConstraints, selectedStaffForRotate, rotatePreviewData, reviewStatuses, saveDraft]);
+
+  useEffect(() => {
+    const flushDraft = () => {
+      if (rotatePreviewData?.shifts?.length > 0) {
+        saveDraft({
+          rotateForm,
+          policyConstraints,
+          selectedStaffForRotate,
+          rotatePreviewData,
+          reviewStatuses
+        });
+      }
+    };
+    window.addEventListener('beforeunload', flushDraft);
+    window.addEventListener('pagehide', flushDraft);
+    return () => {
+      window.removeEventListener('beforeunload', flushDraft);
+      window.removeEventListener('pagehide', flushDraft);
+    };
+  }, [rotateForm, policyConstraints, selectedStaffForRotate, rotatePreviewData, reviewStatuses, saveDraft]);
+
+  const deptEmployeesForRotate = useMemo(() => {
+    if (!employees || employees.length === 0) return [];
+    return employees.filter((emp: any) => emp.department_code === rotateForm.department_code);
+  }, [employees, rotateForm.department_code]);
+
+  const skipNextPreviewResetRef = useRef(false);
+
+  useEffect(() => {
+    if (skipNextPreviewResetRef.current) {
+      skipNextPreviewResetRef.current = false;
+      return;
+    }
+    if (deptEmployeesForRotate.length > 0) {
+      setSelectedStaffForRotate(deptEmployeesForRotate.map((e: any) => e.employee_code));
+    } else {
+      setSelectedStaffForRotate([]);
+    }
+    setRotatePreviewData(null);
+  }, [rotateForm.department_code, deptEmployeesForRotate.length]);
+
+  const previewShiftsToRender = useMemo(() => {
+    if (!rotatePreviewData?.shifts) return [];
+    if (!previewFilterSearch.trim()) return rotatePreviewData.shifts;
+    const q = previewFilterSearch.toLowerCase().trim();
+    return rotatePreviewData.shifts.filter((s: any) => {
+      const name = (s.staff_name || '').toLowerCase();
+      const code = (s.staff_id || '').toLowerCase();
+      const type = (s.shift_type || '').toLowerCase();
+      const team = (s.team_code || '').toLowerCase();
+      const role = (s.staff_role || '').toLowerCase();
+      return name.includes(q) || code.includes(q) || type.includes(q) || team.includes(q) || role.includes(q);
+    });
+  }, [rotatePreviewData, previewFilterSearch]);
+
+  const batchPreviewCount = useMemo(() => {
+    return countMatchingDays(batchForm.start_date, batchForm.end_date, batchForm.days_of_week);
+  }, [batchForm.start_date, batchForm.end_date, batchForm.days_of_week]);
+
+  useEffect(() => {
+    if (isDeptHeadLocked && resolvedDefaultDept) {
+      setModalDeptFilter(resolvedDefaultDept);
+      setRotateForm((prev) => ({ ...prev, department_code: resolvedDefaultDept }));
+    }
+  }, [isDeptHeadLocked, resolvedDefaultDept]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setFormError(null);
+      setFormSuccess(null);
+      setRestConfirmationNeeded(false);
+      setLicenseConfirmationNeeded(false);
+      setIsSubmitting(false);
+    }
+  }, [isOpen]);
+
+  const handleCreateCategoryChange = (cat: ShiftCategoryKey) => {
+    const meta = SHIFT_CATEGORIES[cat];
+    setCreateForm((prev) => ({
+      ...prev,
+      category: cat,
+      start_time: meta.defaultStart,
+      end_time: meta.defaultEnd
+    }));
+  };
+
+  const toggleBatchDay = (dayNum: number) => {
+    setBatchForm((prev) => {
+      const exists = prev.days_of_week.includes(dayNum);
+      const nextDays = exists
+        ? prev.days_of_week.filter((d) => d !== dayNum)
+        : [...prev.days_of_week, dayNum];
+      return { ...prev, days_of_week: nextDays };
+    });
+  };
+
+  const handleCreateSubmit = async (
+    e?: React.FormEvent,
+    overrideRest: boolean = false,
+    overrideLicense: boolean = false
+  ) => {
+    if (e) e.preventDefault();
+    setFormError(null);
+    setFormSuccess(null);
+    if (!overrideRest) setRestConfirmationNeeded(false);
+    if (!overrideLicense) setLicenseConfirmationNeeded(false);
+
+    const meta = SHIFT_CATEGORIES[createForm.category];
+    const fullStart = `${createForm.date} ${createForm.start_time}:00`;
+
+    let endDateStr = createForm.date;
+    if (createForm.category === 'CA3' || createForm.category === 'LEADERSHIP') {
+      const startH = Number(createForm.start_time.split(':')[0]);
+      const endH = Number(createForm.end_time.split(':')[0]);
+      if (endH <= startH) {
+        const d = parseDateYMD(createForm.date);
+        d.setDate(d.getDate() + 1);
+        endDateStr = formatDateYMD(d);
+      }
+    }
+    const fullEnd = `${endDateStr} ${createForm.end_time}:00`;
+
+    const assignedEmp = employees.find((emp: any) => emp.employee_code === createForm.staff_id);
+    const actualDeptCode = assignedEmp?.department_code || resolvedDefaultDept;
+
+    try {
+      setIsSubmitting(true);
+      await shiftApi.create({
+        staff_id: createForm.staff_id,
+        department_code: actualDeptCode,
+        start_time: fullStart,
+        end_time: fullEnd,
+        shift_type: meta.shiftType,
+        on_call_tier: (meta.onCallTier as any) || undefined,
+        requires_handover: createForm.requires_handover,
+        allow_insufficient_rest: overrideRest,
+        allow_unverified_license: overrideLicense
+      });
+
+      await queryClient.invalidateQueries({ queryKey: ['shifts'] });
+      setRestConfirmationNeeded(false);
+      setLicenseConfirmationNeeded(false);
+      setFormSuccess(
+        overrideLicense
+          ? 'Đã xác nhận phân công ca (cho phép bảo lưu CCHN tạm thời)!'
+          : overrideRest
+          ? 'Đã xác nhận phân công trực tăng cường / đổi ca khẩn cấp!'
+          : 'Tạo ca công tác thành công!'
+      );
+      if (isModalMode && onClose) {
+        setTimeout(() => {
+          onClose();
+          setFormSuccess(null);
+        }, 1000);
+      }
+    } catch (err: any) {
+      const errData = err.response?.data;
+      if (errData?.requires_confirmation || errData?.code === 'INSUFFICIENT_REST_INTERVAL') {
+        setRestConfirmationNeeded(true);
+      }
+      if (errData?.requires_license_confirmation || errData?.code === 'INVALID_MEDICAL_LICENSE') {
+        setLicenseConfirmationNeeded(true);
+      }
+      setFormError(errData?.message || err.message || 'Không thể tạo ca công tác');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleBatchSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setFormSuccess(null);
+
+    if (batchForm.days_of_week.length === 0) {
+      setFormError('Vui lòng chọn ít nhất một thứ trong tuần để sinh lịch.');
+      return;
+    }
+
+    const assignedEmp = employees.find((emp: any) => emp.employee_code === batchForm.staff_id);
+    const actualDeptCode = assignedEmp?.department_code || resolvedDefaultDept;
+
+    try {
+      setIsSubmitting(true);
+      const res = await shiftApi.createBatch({
+        staff_id: batchForm.staff_id,
+        department_code: actualDeptCode,
+        work_type: batchForm.work_type,
+        start_date: batchForm.start_date,
+        end_date: batchForm.end_date,
+        days_of_week: batchForm.days_of_week,
+        requires_handover: batchForm.requires_handover,
+        custom_start_time: batchForm.work_type === 'CUSTOM' ? batchForm.custom_start : undefined,
+        custom_end_time: batchForm.work_type === 'CUSTOM' ? batchForm.custom_end : undefined
+      });
+
+      await queryClient.invalidateQueries({ queryKey: ['shifts'] });
+      const createdCount = res.data?.created_count ?? res.created_count ?? 0;
+      const conflictsCount = res.data?.conflicts_count ?? res.conflicts_count ?? 0;
+
+      let msg = `Tạo thành công ${createdCount} ca công tác!`;
+      if (conflictsCount > 0) {
+        msg += ` (${conflictsCount} ca trùng lịch đã tự động bỏ qua)`;
+      }
+      setFormSuccess(msg);
+      if (isModalMode && onClose) {
+        setTimeout(() => {
+          onClose();
+          setFormSuccess(null);
+        }, 1600);
+      }
+    } catch (err: any) {
+      setFormError(err.response?.data?.message || err.message || 'Không thể tạo lịch định kỳ');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const buildCleanPolicyPayload = () => ({
+    max_night_shifts_per_staff:
+      policyConstraints.max_night_shifts_per_staff === ''
+        ? null
+        : Number(policyConstraints.max_night_shifts_per_staff),
+    fairness_mode: policyConstraints.fairness_mode,
+    strict_11h_turnaround: policyConstraints.strict_11h_turnaround,
+    avoid_staff_dates: policyConstraints.avoid_staff_dates,
+    pin_staff_shifts: policyConstraints.pin_staff_shifts
+  });
+
+  const handleAutoRotatePreview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setFormSuccess(null);
+
+    const minRequired = rotateForm.rotation_model === '2CA_3KIP' ? 3 : 4;
+    if (selectedStaffForRotate.length < minRequired) {
+      setFormError(
+        `Cần chọn tối thiểu ${minRequired} cán bộ trong khoa để phân bổ đủ các kíp và bảo đảm thời gian nghỉ >= 24h.`
+      );
+      return;
+    }
+
+    try {
+      setIsGeneratingPreview(true);
+      const res = await shiftApi.autoRotate({
+        department_code: rotateForm.department_code,
+        start_date: rotateForm.start_date,
+        end_date: rotateForm.end_date,
+        rotation_model: rotateForm.rotation_model,
+        staff_ids: selectedStaffForRotate,
+        min_doctors: rotateForm.min_doctors,
+        min_nurses: rotateForm.min_nurses,
+        min_technicians: rotateForm.min_technicians,
+        enable_auto_backfill: rotateForm.enable_auto_backfill,
+        policy_constraints: buildCleanPolicyPayload(),
+        include_benchmark: true,
+        preview_only: true
+      });
+
+      if (res.data?.shifts) {
+        const initStatuses: Record<string, 'PENDING_REVIEW' | 'APPROVED' | 'MODIFIED'> = {};
+        for (const sh of res.data.shifts) {
+          initStatuses[sh.id] = 'PENDING_REVIEW';
+        }
+        setRotatePreviewData(res.data);
+        setReviewStatuses(initStatuses);
+        setPreviewSubTab('SHIFTS');
+        setIsPreviewEdited(false);
+      } else {
+        setFormError('Không thể tạo sơ đồ xem trước');
+      }
+    } catch (err: any) {
+      setFormError(err.response?.data?.message || err.message || 'Không thể tính toán sơ đồ xoay kíp tự động');
+    } finally {
+      setIsGeneratingPreview(false);
+    }
+  };
+
+  const handleValidateDraftWithServer = async (customShifts: any[]) => {
+    setIsValidatingDraft(true);
+    try {
+      return await shiftApi.validateDraft({
+        department_code: rotateForm.department_code,
+        start_date: rotateForm.start_date,
+        end_date: rotateForm.end_date,
+        rotation_model: rotateForm.rotation_model,
+        min_doctors: rotateForm.min_doctors,
+        min_nurses: rotateForm.min_nurses,
+        min_technicians: rotateForm.min_technicians,
+        custom_shifts: customShifts,
+        policy_constraints: buildCleanPolicyPayload(),
+        expected_shift_count_snapshot: rotatePreviewData?.snapshot_token || null
+      });
+    } finally {
+      setIsValidatingDraft(false);
+    }
+  };
+
+  const handleInlinePreviewSwap = (shiftId: string, newStaffCode: string) => {
+    if (!rotatePreviewData?.shifts) return;
+    const staffObj = (rotatePreviewData.eligible_staff || []).find((e: any) => e.employee_code === newStaffCode);
+    const updatedShifts = rotatePreviewData.shifts.map((s: any) =>
+      s.id === shiftId
+        ? {
+            ...s,
+            staff_id: newStaffCode,
+            staff_name: staffObj?.staff_name || newStaffCode,
+            staff_role: staffObj?.role || s.staff_role,
+            specialty: staffObj?.specialty || s.specialty,
+            assignment_source: 'MANUAL_OVERRIDE',
+            rebalance_reason: 'Chỉnh sửa trực tiếp trên bảng rà soát'
+          }
+        : s
+    );
+    setRotatePreviewData((prev: any) => (prev ? { ...prev, shifts: updatedShifts } : prev));
+    setReviewStatuses((prev) => ({ ...prev, [shiftId]: 'MODIFIED' }));
+    setIsPreviewEdited(true);
+
+    handleValidateDraftWithServer(updatedShifts)
+      .then((validated) => {
+        if (validated?.audit) {
+          setRotatePreviewData((prev: any) =>
+            prev
+              ? {
+                  ...prev,
+                  shifts: validated.shifts || updatedShifts,
+                  audit: validated.audit,
+                  coverage_matrix: validated.coverage_matrix || prev.coverage_matrix,
+                  staff_workload: validated.staff_workload || prev.staff_workload,
+                  is_stale_against_db: validated.is_stale_against_db
+                }
+              : prev
+          );
+        }
+      })
+      .catch(() => {
+        // Offline / local unit fallback preserves inline edits cleanly
+      });
+  };
+
+  const handleConfirmAutoRotate = async () => {
+    setFormError(null);
+    setFormSuccess(null);
+
+    const shiftsList: any[] = rotatePreviewData?.shifts || [];
+    const pendingItems = shiftsList.filter((s) => (reviewStatuses[s.id] || 'PENDING_REVIEW') !== 'APPROVED');
+    if (pendingItems.length > 0) {
+      setFormError(`Vui lòng rà soát và duyệt hết ${pendingItems.length} dòng ca trực còn lại trước khi phát hành.`);
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      const customShiftsPayload =
+        shiftsList.length > 0
+          ? shiftsList.map((s: any) => ({
+              staff_id: s.staff_id,
+              start_time: s.start_time,
+              end_time: s.end_time,
+              shift_type: s.shift_type,
+              on_call_tier: s.on_call_tier || 'CLINICAL',
+              team_code: s.team_code || 'TEAM_A'
+            }))
+          : undefined;
+
+      const res = await shiftApi.autoRotate({
+        department_code: rotateForm.department_code,
+        start_date: rotateForm.start_date,
+        end_date: rotateForm.end_date,
+        rotation_model: rotateForm.rotation_model,
+        staff_ids: selectedStaffForRotate,
+        min_doctors: rotateForm.min_doctors,
+        min_nurses: rotateForm.min_nurses,
+        min_technicians: rotateForm.min_technicians,
+        enable_auto_backfill: rotateForm.enable_auto_backfill,
+        policy_constraints: buildCleanPolicyPayload(),
+        expected_shift_count_snapshot: rotatePreviewData?.snapshot_token || null,
+        deliberate_review_meta: {
+          approved_count: shiftsList.length,
+          modified_count: Object.values(reviewStatuses).filter((v) => v === 'MODIFIED').length,
+          pending_count: 0,
+          reviewed_at: new Date().toISOString()
+        },
+        custom_shifts: customShiftsPayload,
+        preview_only: false
+      });
+
+      clearDraft();
+      setRotatePreviewData(null);
+      setReviewStatuses({});
+      setIsPreviewEdited(false);
+      await queryClient.invalidateQueries({ queryKey: ['shifts'] });
+      const createdCount = res.data?.count ?? res.count ?? 0;
+      setFormSuccess(res.message || `Đã lưu thành công ${createdCount} ca trực xoay kíp vào hệ thống!`);
+      if (isModalMode && onClose) {
+        setTimeout(() => {
+          onClose();
+          setFormSuccess(null);
+        }, 1500);
+      }
+    } catch (err: any) {
+      setFormError(err.response?.data?.message || err.message || 'Không thể lưu sơ đồ xoay kíp');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className={isModalMode ? '' : 'wd-card p-3'}>
+      {/* Mode Tab Bar */}
+      <div
+        className={
+          isModalMode
+            ? 'px-3 pt-2 bg-light border-bottom'
+            : 'd-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 mb-3 border-bottom'
+        }
+      >
+        <div className="d-flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={`btn btn-sm d-flex align-items-center gap-1.5 px-3 py-1.5 ${
+              createTab === 'SINGLE'
+                ? 'btn-primary text-white fw-semibold'
+                : 'btn-light text-secondary border'
+            }`}
+            onClick={() => {
+              setCreateTab('SINGLE');
+              setFormError(null);
+              setFormSuccess(null);
+            }}
+          >
+            <Clock size={14} />
+            <span>{t('shifts.modal_tab_single', 'Ca Đơn Lẻ')}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`btn btn-sm d-flex align-items-center gap-1.5 px-3 py-1.5 ${
+              createTab === 'BATCH'
+                ? 'btn-primary text-white fw-semibold'
+                : 'btn-light text-secondary border'
+            }`}
+            onClick={() => {
+              setCreateTab('BATCH');
+              setFormError(null);
+              setFormSuccess(null);
+            }}
+          >
+            <CalendarDays size={14} />
+            <span>{t('shifts.modal_tab_batch', 'Lịch Định Kỳ (Hàng Loạt)')}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`btn btn-sm d-flex align-items-center gap-1.5 px-3 py-1.5 ${
+              createTab === 'AUTO_ROTATE'
+                ? 'btn-primary text-white fw-semibold'
+                : 'btn-light text-secondary border'
+            }`}
+            onClick={() => {
+              setCreateTab('AUTO_ROTATE');
+              setFormError(null);
+              setFormSuccess(null);
+            }}
+          >
+            <RotateCw size={14} />
+            <span>{t('shifts.modal_tab_rotate', 'Tự Động Xoay Kíp 24/7')}</span>
+          </button>
+        </div>
+
+        {!isModalMode && (
+          <Link
+            to="/shifts"
+            className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1.5 text-decoration-none"
+          >
+            <Calendar size={14} />
+            <span>Mở Lịch Công Tác -&gt;</span>
+          </Link>
+        )}
+      </div>
+
+      <div className={isModalMode ? 'p-3' : ''}>
+        {formError && (
+          <Alert
+            variant={restConfirmationNeeded || licenseConfirmationNeeded ? 'warning' : 'danger'}
+            className="py-2.5 px-3 small mb-3 border"
+            style={{
+              backgroundColor: restConfirmationNeeded || licenseConfirmationNeeded ? '#fffbeb' : undefined,
+              borderColor: restConfirmationNeeded || licenseConfirmationNeeded ? '#f59e0b' : undefined,
+              color: restConfirmationNeeded || licenseConfirmationNeeded ? '#92400e' : undefined
+            }}
+          >
+            <div className="d-flex align-items-start gap-2">
+              <AlertTriangle
+                size={17}
+                className={`flex-shrink-0 mt-0.5 ${
+                  restConfirmationNeeded || licenseConfirmationNeeded ? 'text-warning' : 'text-danger'
+                }`}
+              />
+              <div className="flex-grow-1">
+                <div className="fw-semibold mb-1">{formError}</div>
+                {restConfirmationNeeded && (
+                  <div className="mt-2 pt-2 border-top border-warning-subtle d-flex align-items-center justify-content-between">
+                    <span style={{ fontSize: '12px' }}>
+                      Xác nhận phân công trường hợp Trực Tăng Cường / Trực Thay Đột Xuất?
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-warning text-dark fw-semibold px-2.5 py-1"
+                      style={{ fontSize: '12px' }}
+                      onClick={() => handleCreateSubmit(undefined, true, licenseConfirmationNeeded)}
+                      disabled={isSubmitting}
+                    >
+                      {isSubmitting ? 'Đang xử lý...' : 'Xác Nhận Trực Tăng Cường'}
+                    </button>
+                  </div>
+                )}
+                {licenseConfirmationNeeded && (
+                  <div className="mt-2 pt-2 border-top border-warning-subtle d-flex align-items-center justify-content-between">
+                    <span style={{ fontSize: '12px' }}>
+                      Xác nhận phân công hỗ trợ lâm sàng đặc biệt (Bỏ qua ràng buộc CCHN)?
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-warning text-dark fw-semibold px-2.5 py-1"
+                      style={{ fontSize: '12px' }}
+                      onClick={() => handleCreateSubmit(undefined, restConfirmationNeeded, true)}
+                      disabled={isSubmitting}
+                    >
+                      {isSubmitting ? 'Đang xử lý...' : 'Bỏ Qua Cảnh Báo CCHN & Lưu'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </Alert>
+        )}
+
+        {formSuccess && (
+          <Alert variant="success" className="py-2 px-3 small mb-3 d-flex align-items-center justify-content-between gap-2">
+            <div className="d-flex align-items-center gap-2">
+              <Check size={16} className="flex-shrink-0 text-success" />
+              <span>{formSuccess}</span>
+            </div>
+            {!isModalMode && (
+              <Link to="/shifts" className="fw-semibold text-success text-decoration-underline">
+                Xem trên Lịch Công Tác
+              </Link>
+            )}
+          </Alert>
+        )}
+
+        {/* TAB 1: SINGLE SHIFT */}
+        {createTab === 'SINGLE' && (
+          <Form onSubmit={handleCreateSubmit}>
+            <div className="d-flex flex-column gap-3">
+              <div className="row g-2">
+                <div className="col-md-6">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark d-flex align-items-center gap-1">
+                      <Building2 size={13} className="text-secondary" />
+                      <span>{t('shifts.dept_filter', 'Lọc Theo Khoa Phòng')}</span>
+                    </Form.Label>
+                    <Form.Select
+                      value={modalDeptFilter}
+                      onChange={(e) => setModalDeptFilter(e.target.value)}
+                      disabled={isDeptHeadLocked}
+                      style={{ fontSize: '13px' }}
+                    >
+                      {!isDeptHeadLocked && (
+                        <option value="ALL">-- {t('shifts.all_depts', 'Tất Cả Khoa Phòng')} --</option>
+                      )}
+                      {serverDepartments
+                        .filter((dept) => !isDeptHeadLocked || dept.department_code === resolvedDefaultDept)
+                        .map((dept) => (
+                          <option key={dept.department_code} value={dept.department_code}>
+                            {dept.name} ({dept.department_code})
+                          </option>
+                        ))}
+                    </Form.Select>
+                  </Form.Group>
+                </div>
+
+                <div className="col-md-6">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark d-flex align-items-center gap-1">
+                      <User size={13} className="text-secondary" />
+                      <span>{t('shifts.modal_staff_label', 'Cán Bộ Y Tế Nhận Ca')} *</span>
+                    </Form.Label>
+                    <Form.Select
+                      value={createForm.staff_id}
+                      onChange={(e) => setCreateForm({ ...createForm, staff_id: e.target.value })}
+                      required
+                      style={{ fontSize: '13px' }}
+                    >
+                      {modalEmployees.map((emp) => {
+                        const isDoc = emp.role === 'DOCTOR' || emp.role === 'DEPARTMENT_HEAD';
+                        const isNur = emp.role === 'NURSE';
+                        const pfx = isDoc ? 'BS. ' : isNur ? 'ĐD. ' : '';
+                        return (
+                          <option key={emp.employee_code} value={emp.employee_code}>
+                            {pfx}{emp.last_name} {emp.first_name} ({emp.employee_code}) - {emp.department_code}
+                          </option>
+                        );
+                      })}
+                    </Form.Select>
+                  </Form.Group>
+                </div>
+              </div>
+
+              <div className="row g-2">
+                <div className="col-md-6">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark">
+                      {t('shifts.modal_type_label', 'Loại Hình Công Tác')}
+                    </Form.Label>
+                    <Form.Select
+                      value={createForm.category}
+                      onChange={(e) => handleCreateCategoryChange(e.target.value as ShiftCategoryKey)}
+                      style={{ fontSize: '13px' }}
+                    >
+                      {(() => {
+                        const targetEmp = modalEmployees.find((e) => e.employee_code === createForm.staff_id);
+                        return (Object.keys(SHIFT_CATEGORIES) as ShiftCategoryKey[]).map((cat) => (
+                          <option key={cat} value={cat}>
+                            {getRoleAwareShiftLabel(cat, targetEmp?.role, targetEmp?.department_code)} ({SHIFT_CATEGORIES[cat].timeRange})
+                          </option>
+                        ));
+                      })()}
+                    </Form.Select>
+                  </Form.Group>
+                </div>
+
+                <div className="col-md-6">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark">
+                      {t('shifts.modal_date', 'Ngày Trực / Làm Việc')}
+                    </Form.Label>
+                    <Form.Control
+                      type="date"
+                      value={createForm.date}
+                      onChange={(e) => setCreateForm({ ...createForm, date: e.target.value })}
+                      required
+                      style={{ fontSize: '13px' }}
+                    />
+                  </Form.Group>
+                </div>
+              </div>
+
+              <div className="row g-2">
+                <div className="col-6">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark">
+                      {t('shifts.modal_start_time', 'Giờ Bắt Đầu')}
+                    </Form.Label>
+                    <Form.Control
+                      type="time"
+                      value={createForm.start_time}
+                      onChange={(e) => setCreateForm({ ...createForm, start_time: e.target.value })}
+                      required
+                      style={{ fontSize: '13px' }}
+                    />
+                  </Form.Group>
+                </div>
+                <div className="col-6">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark">
+                      {t('shifts.modal_end_time', 'Giờ Kết Thúc')}
+                    </Form.Label>
+                    <Form.Control
+                      type="time"
+                      value={createForm.end_time}
+                      onChange={(e) => setCreateForm({ ...createForm, end_time: e.target.value })}
+                      required
+                      style={{ fontSize: '13px' }}
+                    />
+                  </Form.Group>
+                </div>
+              </div>
+
+              <Form.Check
+                type="checkbox"
+                id={`handover-req-single-${isModalMode ? 'modal' : 'hr'}`}
+                label={t('shifts.modal_handover_req_label', 'Bắt buộc ký sổ bàn giao ca trực')}
+                checked={createForm.requires_handover}
+                onChange={(e) => setCreateForm({ ...createForm, requires_handover: e.target.checked })}
+                className="small text-dark"
+              />
+
+              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
+                {isModalMode && onClose && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary px-3"
+                    onClick={onClose}
+                    disabled={isSubmitting}
+                  >
+                    {t('common.cancel', 'Hủy')}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="btn btn-sm btn-primary text-white px-3"
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting
+                    ? t('shifts.modal_submitting', 'Đang xử lý...')
+                    : t('shifts.modal_confirm_duty_btn', 'Lưu Ca Công Tác')}
+                </button>
+              </div>
+            </div>
+          </Form>
+        )}
+
+        {/* TAB 2: BATCH RECURRING SCHEDULE */}
+        {createTab === 'BATCH' && (
+          <Form onSubmit={handleBatchSubmit}>
+            <div className="d-flex flex-column gap-3">
+              <div className="row g-2">
+                <div className="col-md-6">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark d-flex align-items-center gap-1">
+                      <Building2 size={13} className="text-secondary" />
+                      <span>{t('shifts.dept_filter', 'Lọc Theo Khoa Phòng')}</span>
+                    </Form.Label>
+                    <Form.Select
+                      value={modalDeptFilter}
+                      onChange={(e) => setModalDeptFilter(e.target.value)}
+                      disabled={isDeptHeadLocked}
+                      style={{ fontSize: '13px' }}
+                    >
+                      {!isDeptHeadLocked && (
+                        <option value="ALL">-- {t('shifts.all_depts', 'Tất Cả Khoa Phòng')} --</option>
+                      )}
+                      {serverDepartments
+                        .filter((dept) => !isDeptHeadLocked || dept.department_code === resolvedDefaultDept)
+                        .map((dept) => (
+                          <option key={dept.department_code} value={dept.department_code}>
+                            {dept.name} ({dept.department_code})
+                          </option>
+                        ))}
+                    </Form.Select>
+                  </Form.Group>
+                </div>
+
+                <div className="col-md-6">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark d-flex align-items-center gap-1">
+                      <User size={13} className="text-secondary" />
+                      <span>{t('shifts.modal_staff_label', 'Cán Bộ Y Tế Nhận Ca')} *</span>
+                    </Form.Label>
+                    <Form.Select
+                      value={batchForm.staff_id}
+                      onChange={(e) => setBatchForm({ ...batchForm, staff_id: e.target.value })}
+                      required
+                      style={{ fontSize: '13px' }}
+                    >
+                      {modalEmployees.map((emp) => {
+                        const isDoc = emp.role === 'DOCTOR' || emp.role === 'DEPARTMENT_HEAD';
+                        const isNur = emp.role === 'NURSE';
+                        const pfx = isDoc ? 'BS. ' : isNur ? 'ĐD. ' : '';
+                        return (
+                          <option key={emp.employee_code} value={emp.employee_code}>
+                            {pfx}{emp.last_name} {emp.first_name} ({emp.employee_code}) - {emp.department_code}
+                          </option>
+                        );
+                      })}
+                    </Form.Select>
+                  </Form.Group>
+                </div>
+              </div>
+
+              <div className="row g-2">
+                <div className="col-md-6">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark">
+                      {t('shifts.work_time_slot_label', 'Khung Giờ Làm Việc / Ca Trực')}
+                    </Form.Label>
+                    <Form.Select
+                      value={batchForm.work_type}
+                      onChange={(e) => setBatchForm({ ...batchForm, work_type: e.target.value as any })}
+                      style={{ fontSize: '13px' }}
+                    >
+                      {(() => {
+                        const targetEmp = modalEmployees.find((e) => e.employee_code === batchForm.staff_id);
+                        return (
+                          <>
+                            <option value="OFFICE">{getRoleAwareShiftLabel('OFFICE', targetEmp?.role, targetEmp?.department_code)} (07:30 - 16:30)</option>
+                            <option value="CA1">{getRoleAwareShiftLabel('CA1', targetEmp?.role, targetEmp?.department_code)} (07:00 - 14:00)</option>
+                            <option value="CA2">{getRoleAwareShiftLabel('CA2', targetEmp?.role, targetEmp?.department_code)} (14:00 - 21:00)</option>
+                            <option value="CA3">{getRoleAwareShiftLabel('CA3', targetEmp?.role, targetEmp?.department_code)} (21:00 - 07:00 Sáng mai)</option>
+                            <option value="LEADERSHIP">Trực Lãnh Đạo Viện 24h (07:30 - 07:30)</option>
+                            <option value="OVERTIME">{getRoleAwareShiftLabel('OVERTIME', targetEmp?.role, targetEmp?.department_code)} (16:30 - 20:00)</option>
+                            <option value="CUSTOM">Khung Giờ Tùy Chỉnh</option>
+                          </>
+                        );
+                      })()}
+                    </Form.Select>
+                  </Form.Group>
+                </div>
+
+                <div className="col-md-3">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark">{t('shifts.date_from', 'Từ Ngày')}</Form.Label>
+                    <Form.Control
+                      type="date"
+                      value={batchForm.start_date}
+                      onChange={(e) => setBatchForm({ ...batchForm, start_date: e.target.value })}
+                      required
+                      style={{ fontSize: '13px' }}
+                    />
+                  </Form.Group>
+                </div>
+                <div className="col-md-3">
+                  <Form.Group>
+                    <Form.Label className="fw-semibold small text-dark">{t('shifts.date_to', 'Đến Ngày')}</Form.Label>
+                    <Form.Control
+                      type="date"
+                      value={batchForm.end_date}
+                      onChange={(e) => setBatchForm({ ...batchForm, end_date: e.target.value })}
+                      required
+                      style={{ fontSize: '13px' }}
+                    />
+                  </Form.Group>
+                </div>
+              </div>
+
+              {batchForm.work_type === 'CUSTOM' && (
+                <div className="row g-2">
+                  <div className="col-6">
+                    <Form.Group>
+                      <Form.Label className="fw-semibold small text-dark">
+                        {t('shifts.modal_start_time', 'Giờ Bắt Đầu')}
+                      </Form.Label>
+                      <Form.Control
+                        type="time"
+                        value={batchForm.custom_start}
+                        onChange={(e) => setBatchForm({ ...batchForm, custom_start: e.target.value })}
+                        required
+                        style={{ fontSize: '13px' }}
+                      />
+                    </Form.Group>
+                  </div>
+                  <div className="col-6">
+                    <Form.Group>
+                      <Form.Label className="fw-semibold small text-dark">
+                        {t('shifts.modal_end_time', 'Giờ Kết Thúc')}
+                      </Form.Label>
+                      <Form.Control
+                        type="time"
+                        value={batchForm.custom_end}
+                        onChange={(e) => setBatchForm({ ...batchForm, custom_end: e.target.value })}
+                        required
+                        style={{ fontSize: '13px' }}
+                      />
+                    </Form.Group>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <div className="d-flex align-items-center justify-content-between mb-1.5">
+                  <Form.Label className="fw-semibold small text-dark mb-0">
+                    {t('shifts.dow_label', 'Chọn Các Thứ Trong Tuần (Tự Động Sinh Lịch)')}
+                  </Form.Label>
+                  <div className="d-flex gap-1">
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-outline-secondary py-0.5 px-2"
+                      style={{ fontSize: '11px' }}
+                      onClick={() => setBatchForm((p) => ({ ...p, days_of_week: [1, 2, 3, 4, 5] }))}
+                    >
+                      {t('shifts.dow_weekdays_btn', 'Thứ 2 - Thứ 6')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-outline-secondary py-0.5 px-2"
+                      style={{ fontSize: '11px' }}
+                      onClick={() => setBatchForm((p) => ({ ...p, days_of_week: [1, 2, 3, 4, 5, 6, 0] }))}
+                    >
+                      {t('shifts.dow_all_btn', 'Cả Tuần')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-outline-danger py-0.5 px-2"
+                      style={{ fontSize: '11px' }}
+                      onClick={() => setBatchForm((p) => ({ ...p, days_of_week: [] }))}
+                    >
+                      {t('shifts.dow_clear_btn', 'Bỏ Chọn')}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="d-flex flex-wrap gap-1.5">
+                  {[
+                    { num: 1, label: 'Thứ Hai' },
+                    { num: 2, label: 'Thứ Ba' },
+                    { num: 3, label: 'Thứ Tư' },
+                    { num: 4, label: 'Thứ Năm' },
+                    { num: 5, label: 'Thứ Sáu' },
+                    { num: 6, label: 'Thứ Bảy' },
+                    { num: 0, label: 'Chủ Nhật' }
+                  ].map((day) => {
+                    const isSelected = batchForm.days_of_week.includes(day.num);
+                    return (
+                      <button
+                        key={day.num}
+                        type="button"
+                        onClick={() => toggleBatchDay(day.num)}
+                        className={`btn btn-sm py-1 px-2.5 rounded-2 font-mono ${
+                          isSelected ? 'btn-primary text-white' : 'btn-outline-secondary'
+                        }`}
+                        style={{ fontSize: '12px' }}
+                      >
+                        {day.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-2 border bg-light text-secondary d-flex align-items-center gap-2" style={{ fontSize: '12.5px' }}>
+                <CalendarDays size={16} className="text-primary flex-shrink-0" />
+                <span>
+                  Đã chọn <strong>{batchForm.days_of_week.length}</strong> ngày trong tuần. Dự kiến tạo tự động{' '}
+                  <strong className="text-primary">{batchPreviewCount}</strong> ca làm việc định kỳ (Tối ưu batch insert, tự động kiểm tra trùng lịch).
+                </span>
+              </div>
+
+              <Form.Check
+                type="checkbox"
+                id={`handover-req-batch-${isModalMode ? 'modal' : 'hr'}`}
+                label={t('shifts.modal_handover_req_label', 'Bắt buộc ký sổ bàn giao ca trực')}
+                checked={batchForm.requires_handover}
+                onChange={(e) => setBatchForm({ ...batchForm, requires_handover: e.target.checked })}
+                className="small text-dark"
+              />
+
+              <div className="d-flex justify-content-end gap-2 pt-2 border-top">
+                {isModalMode && onClose && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary px-3"
+                    onClick={onClose}
+                    disabled={isSubmitting}
+                  >
+                    {t('common.cancel', 'Hủy')}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="btn btn-sm btn-primary text-white px-3"
+                  disabled={isSubmitting || batchPreviewCount === 0}
+                >
+                  {isSubmitting ? t('shifts.modal_submitting', 'Đang xử lý...') : `Tạo Hàng Loạt ${batchPreviewCount} Ca`}
+                </button>
+              </div>
+            </div>
+          </Form>
+        )}
+
+        {/* TAB 3: AUTO-ROTATE TEAMS */}
+        {createTab === 'AUTO_ROTATE' && (
+          <>
+            {restoredDraft && !rotatePreviewData && (
+              <div
+                className="p-2.5 rounded-2 border mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                style={{ backgroundColor: '#eff6ff', borderColor: '#93c5fd', fontSize: '12px' }}
+              >
+                <div>
+                  <strong className="text-primary">
+                    Khôi phục phiên lập lịch bị gián đoạn (lưu lúc{' '}
+                    {new Date(restoredDraft.savedAt).toLocaleTimeString('vi-VN', {
+                      hour: '2-digit',
+                      minute: '2-digit'
+                    })}
+                    )
+                  </strong>
+                  <div className="text-muted" style={{ fontSize: '11px' }}>
+                    Khoa {restoredDraft.departmentCode} | {restoredDraft.rotatePreviewData?.shifts?.length || 0} ca dự kiến (
+                    {Object.values(restoredDraft.reviewStatuses || {}).filter((s) => s === 'APPROVED').length} đã duyệt)
+                  </div>
+                </div>
+                <div className="d-flex gap-1.5">
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-primary text-white py-1 px-2"
+                    style={{ fontSize: '11px' }}
+                    onClick={() => {
+                      skipNextPreviewResetRef.current = true;
+                      setRotateForm(restoredDraft.rotateForm);
+                      setPolicyConstraints(restoredDraft.policyConstraints);
+                      setSelectedStaffForRotate(restoredDraft.selectedStaffForRotate);
+                      setRotatePreviewData(restoredDraft.rotatePreviewData);
+                      setReviewStatuses(restoredDraft.reviewStatuses || {});
+                      dismissRecoveryBanner();
+                    }}
+                  >
+                    Khôi Phục Làm Tiếp
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-outline-danger py-1 px-2"
+                    style={{ fontSize: '11px' }}
+                    onClick={clearDraft}
+                  >
+                    Bỏ Nháp Làm Mới
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {rotatePreviewData ? (
+              <div className="d-flex flex-column gap-3">
+                <div className="p-3 rounded-2 border bg-light d-flex flex-column gap-2" style={{ borderColor: '#cbd5e1' }}>
+                  <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                    <div className="d-flex align-items-center gap-2">
+                      <span className="fw-bold text-dark" style={{ fontSize: '14px' }}>
+                        Bảng Danh Sách Xác Nhận Ca Xoay Kíp
+                      </span>
+                      <span className="badge bg-success rounded-pill fw-semibold font-mono" style={{ fontSize: '11px' }}>
+                        {rotatePreviewData.count} ca dự kiến
+                      </span>
+                    </div>
+                    <div className="d-flex align-items-center gap-1.5">
+                      <span className="badge bg-primary-subtle text-primary border border-primary-subtle" style={{ fontSize: '11px' }}>
+                        {rotatePreviewData.rotation_model === '2CA_3KIP'
+                          ? '2 Ca 3 Kíp (10h/14h)'
+                          : '3 Ca 4 Kíp (Sáng/Chiều/Đêm)'}
+                      </span>
+                      <span className="badge bg-light text-secondary border font-mono" style={{ fontSize: '11px' }}>
+                        {rotateForm.start_date} -&gt; {rotateForm.end_date}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-muted small" style={{ fontSize: '12px' }}>
+                    Khoa áp dụng: <strong>{rotatePreviewData.department_code}</strong> với{' '}
+                    <strong>{selectedStaffForRotate.length} cán bộ</strong> tham gia. Vui lòng kiểm tra kỹ danh sách phân công trước khi lưu vào lịch chính thức.
+                  </div>
+                </div>
+
+                {((rotatePreviewData.excluded_unlicensed && rotatePreviewData.excluded_unlicensed.length > 0) ||
+                  (rotatePreviewData.skipped_conflicts && rotatePreviewData.skipped_conflicts.length > 0) ||
+                  (rotatePreviewData.uncovered_gaps && rotatePreviewData.uncovered_gaps.length > 0)) && (
+                  <div
+                    className="rounded-2 p-2.5 border d-flex flex-column gap-1"
+                    style={{ backgroundColor: '#fef7e0', borderColor: '#f9ab00', fontSize: '12px', color: '#5f370e' }}
+                  >
+                    <div className="d-flex align-items-center gap-1.5 fw-semibold">
+                      <AlertTriangle size={14} />
+                      <span>Cảnh báo sàng lọc an toàn lâm sàng (Gate C1 / C3 / Định biên)</span>
+                    </div>
+                    {rotatePreviewData.excluded_unlicensed && rotatePreviewData.excluded_unlicensed.length > 0 && (
+                      <div>
+                        - Gate C1: Đã loại <strong>{rotatePreviewData.excluded_unlicensed.length}</strong> cán bộ chưa có CCHN hợp lệ (VERIFIED):{' '}
+                        {rotatePreviewData.excluded_unlicensed.map((u: any) => u.staff_id).join(', ')}
+                      </div>
+                    )}
+                    {rotatePreviewData.skipped_conflicts && rotatePreviewData.skipped_conflicts.length > 0 && (
+                      <div>
+                        - Gate C3 / Nghỉ 24h: Đã bỏ qua <strong>{rotatePreviewData.skipped_conflicts.length}</strong> vị trí xung đột
+                        {rotatePreviewData.auto_backfills && rotatePreviewData.auto_backfills.length > 0
+                          ? ` (đã tự động vá ${rotatePreviewData.auto_backfills.length} ca bằng cán bộ dự phòng đủ CCHN).`
+                          : '.'}
+                      </div>
+                    )}
+                    {rotatePreviewData.uncovered_gaps && rotatePreviewData.uncovered_gaps.length > 0 && (
+                      <div className="text-danger fw-semibold">
+                        - Lỗ hổng định biên: Còn <strong>{rotatePreviewData.uncovered_gaps.length}</strong> ca chưa đủ định biên tối thiểu (xem tab Lịch phân bổ theo ca).
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Concise Operational Summary Cards (Coverage % and Fairness cards removed) */}
+                {rotatePreviewData.optimization_metrics && (
+                  <div className="row g-2">
+                    <div className="col-12 col-md-4">
+                      <div className="p-2 rounded-2 border bg-white h-100">
+                        <div className="text-muted" style={{ fontSize: '11px' }}>Tổng ca dự kiến</div>
+                        <div className="fw-bold font-mono text-primary" style={{ fontSize: '16px' }}>
+                          {rotatePreviewData.shifts?.length || rotatePreviewData.count || 0} ca
+                        </div>
+                        <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
+                          {rotatePreviewData.rotation_model === '2CA_3KIP' ? 'Mô hình 2 Ca 3 Kíp' : 'Mô hình 3 Ca 4 Kíp'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="col-6 col-md-4">
+                      <div className="p-2 rounded-2 border bg-white h-100">
+                        <div className="text-muted" style={{ fontSize: '11px' }}>Tự động vá ca</div>
+                        <div className="fw-bold font-mono text-warning" style={{ fontSize: '16px' }}>
+                          {rotatePreviewData.optimization_metrics.auto_backfilled_count}
+                        </div>
+                        <div className="text-muted" style={{ fontSize: '10px' }}>Ca AUTO_REBALANCED</div>
+                      </div>
+                    </div>
+                    <div className="col-6 col-md-4">
+                      <div className="p-2 rounded-2 border bg-white h-100">
+                        <div className="text-muted" style={{ fontSize: '11px' }}>Loại C1 | Thiếu biên</div>
+                        <div className="fw-bold font-mono text-danger" style={{ fontSize: '16px' }}>
+                          {rotatePreviewData.optimization_metrics.excluded_unlicensed_count} |{' '}
+                          {rotatePreviewData.optimization_metrics.understaffed_slots}
+                        </div>
+                        <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
+                          Tính toán: {rotatePreviewData.optimization_metrics.compute_ms} ms
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Interactive Preview Studio Sub-Tabs */}
+                <div className="d-flex flex-wrap gap-1.5 border-bottom pb-2">
+                  {[
+                    { key: 'SHIFTS', label: `Danh sách ca (${rotatePreviewData.shifts?.length || 0})` },
+                    { key: 'COVERAGE', label: 'Lịch phân bổ theo ca' },
+                    { key: 'WORKLOAD', label: 'Phân bổ ca & Giờ trực' },
+                    { key: 'BENCHMARK', label: 'Đối chứng Chiến lược' }
+                  ].map((tb) => (
+                    <button
+                      key={tb.key}
+                      type="button"
+                      onClick={() => setPreviewSubTab(tb.key as any)}
+                      className={`btn btn-sm py-1 px-2.5 rounded-2 ${
+                        previewSubTab === tb.key ? 'btn-primary text-white fw-semibold' : 'btn-outline-secondary'
+                      }`}
+                      style={{ fontSize: '11.5px' }}
+                    >
+                      {tb.label}
+                    </button>
+                  ))}
+                  {isPreviewEdited && (
+                    <span
+                      className="badge bg-info-subtle text-info border border-info-subtle ms-auto align-self-center"
+                      style={{ fontSize: '10.5px' }}
+                    >
+                      Đã hiệu chỉnh tay (WYSIWYG)
+                    </span>
+                  )}
+                </div>
+
+                {previewSubTab === 'SHIFTS' && (
+                  <DeliberateRosterReviewTab
+                    rotateForm={rotateForm}
+                    rotatePreviewData={rotatePreviewData}
+                    previewShiftsToRender={previewShiftsToRender}
+                    previewFilterSearch={previewFilterSearch}
+                    onSearchChange={setPreviewFilterSearch}
+                    reviewStatuses={reviewStatuses}
+                    onMarkRowStatus={(shiftId, status) =>
+                      setReviewStatuses((prev) => ({ ...prev, [shiftId]: status }))
+                    }
+                    onApproveAllValidRows={() => {
+                      const nextStatuses: Record<string, 'PENDING_REVIEW' | 'APPROVED' | 'MODIFIED'> = {};
+                      const invalidIds = new Set(
+                        (rotatePreviewData?.audit?.item_violations || []).map((v: any) => v.shift_id)
+                      );
+                      for (const sh of rotatePreviewData?.shifts || []) {
+                        nextStatuses[sh.id] = invalidIds.has(sh.id)
+                          ? reviewStatuses[sh.id] || 'PENDING_REVIEW'
+                          : 'APPROVED';
+                      }
+                      setReviewStatuses(nextStatuses);
+                    }}
+                    onInlineSwap={handleInlinePreviewSwap}
+                    onReimportValidated={(validatedData) => {
+                      const updatedStatuses: Record<string, 'PENDING_REVIEW' | 'APPROVED' | 'MODIFIED'> = {};
+                      for (const s of validatedData?.shifts || []) {
+                        updatedStatuses[s.id] = 'MODIFIED';
+                      }
+                      setRotatePreviewData((prev: any) =>
+                        prev
+                          ? {
+                              ...prev,
+                              shifts: validatedData.shifts || prev.shifts,
+                              audit: validatedData.audit || prev.audit,
+                              coverage_matrix: validatedData.coverage_matrix || prev.coverage_matrix,
+                              staff_workload: validatedData.staff_workload || prev.staff_workload,
+                              is_stale_against_db: validatedData.is_stale_against_db
+                            }
+                          : validatedData
+                      );
+                      setReviewStatuses(updatedStatuses);
+                      setIsPreviewEdited(true);
+                    }}
+                    isValidating={isValidatingDraft}
+                    onValidateWithServer={handleValidateDraftWithServer}
+                    tableMaxHeight={isModalMode ? '310px' : '460px'}
+                  />
+                )}
+
+                {previewSubTab === 'COVERAGE' && (
+                  <div
+                    className="table-responsive border rounded-2"
+                    style={{ maxHeight: isModalMode ? '320px' : '460px', overflowY: 'auto' }}
+                  >
+                    <table className="table table-sm align-middle mb-0" style={{ fontSize: '11.5px' }}>
+                      <thead className="table-light sticky-top">
+                        <tr>
+                          <th>NGÀY</th>
+                          {rotatePreviewData.rotation_model === '2CA_3KIP' ? (
+                            <>
+                              <th>CA NGÀY (07:00 - 17:00)</th>
+                              <th>CA ĐÊM (17:00 - 07:00)</th>
+                            </>
+                          ) : (
+                            <>
+                              <th>CA 1 SÁNG</th>
+                              <th>CA 2 CHIỀU</th>
+                              <th>CA 3 ĐÊM</th>
+                            </>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(rotatePreviewData.coverage_matrix || []).map((day: any) => (
+                          <tr key={day.date}>
+                            <td className="font-mono fw-semibold">
+                              {day.date}{' '}
+                              {day.is_weekend ? (
+                                <span className="badge bg-light text-secondary border ms-1">CN/T7</span>
+                              ) : null}
+                            </td>
+                            {(day.slots || []).map((sl: any) => {
+                              const bg =
+                                sl.status === 'UNDERSTAFFED'
+                                  ? '#fce8e6'
+                                  : sl.status === 'REBALANCED'
+                                  ? '#fef7e0'
+                                  : '#e6f4ea';
+                              const color =
+                                sl.status === 'UNDERSTAFFED'
+                                  ? '#b3261e'
+                                  : sl.status === 'REBALANCED'
+                                  ? '#5f370e'
+                                  : '#137333';
+                              return (
+                                <td key={`${day.date}-${sl.shift_type}`} style={{ backgroundColor: bg, color }}>
+                                  <div className="font-mono fw-semibold">
+                                    BS: {sl.doctors} | ĐD: {sl.nurses} | KTV: {sl.technicians}
+                                  </div>
+                                  <div style={{ fontSize: '10px' }}>
+                                    {sl.team_code?.replace('TEAM_', 'Kíp ')} | Tổng: {sl.total}
+                                    {sl.backfilled_count > 0 ? ` (Vá ${sl.backfilled_count})` : ''}
+                                    {sl.status === 'UNDERSTAFFED' ? ' - THIẾU ĐỊNH BIÊN' : ''}
+                                  </div>
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {previewSubTab === 'WORKLOAD' && (
+                  <div
+                    className="table-responsive border rounded-2"
+                    style={{ maxHeight: isModalMode ? '320px' : '460px', overflowY: 'auto' }}
+                  >
+                    <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: '11.5px' }}>
+                      <thead className="table-light sticky-top">
+                        <tr>
+                          <th>CÁN BỘ</th>
+                          <th>VAI TRÒ</th>
+                          <th className="text-center">SÁNG</th>
+                          <th className="text-center">CHIỀU</th>
+                          <th className="text-center">ĐÊM</th>
+                          <th className="text-center">T7/CN</th>
+                          <th className="text-center">VÁ CA</th>
+                          <th className="text-end">TỔNG GIỜ</th>
+                          <th className="text-center">ĐÊM 30D TRƯỚC</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(rotatePreviewData.staff_workload || []).map((w: any) => (
+                          <tr key={w.staff_id}>
+                            <td>
+                              <div className="fw-semibold text-dark">{w.staff_name}</div>
+                              <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
+                                {w.staff_id}
+                              </div>
+                            </td>
+                            <td>
+                              <span className="badge bg-light text-secondary border">{w.role}</span>
+                            </td>
+                            <td className="text-center font-mono">{w.morning_shifts}</td>
+                            <td className="text-center font-mono">{w.afternoon_shifts}</td>
+                            <td className="text-center font-mono fw-semibold text-primary">{w.night_shifts}</td>
+                            <td className="text-center font-mono">{w.weekend_shifts}</td>
+                            <td className="text-center font-mono">{w.backfill_shifts}</td>
+                            <td className="text-end font-mono fw-semibold">{w.total_hours}h</td>
+                            <td className="text-center font-mono text-muted">{w.historical_nights_30d}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {previewSubTab === 'BENCHMARK' && (
+                  <ScenarioBenchmarkLab
+                    liveBenchmark={rotatePreviewData.benchmark}
+                    startDate={rotateForm.start_date}
+                    endDate={rotateForm.end_date}
+                  />
+                )}
+
+                {(() => {
+                  const totalShifts = (rotatePreviewData.shifts || []).length;
+                  const pendingCnt = (rotatePreviewData.shifts || []).filter(
+                    (s: any) => (reviewStatuses[s.id] || 'PENDING_REVIEW') !== 'APPROVED'
+                  ).length;
+                  const violationCnt = rotatePreviewData.audit?.total_violations || 0;
+                  const isLocked =
+                    pendingCnt > 0 || violationCnt > 0 || Boolean(rotatePreviewData.is_stale_against_db);
+
+                  return (
+                    <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-secondary px-3"
+                        onClick={() => setRotatePreviewData(null)}
+                        disabled={isSubmitting}
+                      >
+                        &lsaquo; Quay Lại Chỉnh Sửa
+                      </button>
+                      <div className="d-flex align-items-center gap-2">
+                        {isLocked && (
+                          <span className="text-danger small" style={{ fontSize: '11px' }}>
+                            {violationCnt > 0
+                              ? `Còn ${violationCnt} lỗi ràng buộc C1--C5`
+                              : rotatePreviewData.is_stale_against_db
+                              ? 'Dữ liệu DB đã thay đổi (Stale)'
+                              : totalShifts > 0
+                              ? `Còn ${pendingCnt}/${totalShifts} dòng chưa duyệt`
+                              : ''}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-success text-white px-3 d-flex align-items-center gap-1.5"
+                          onClick={handleConfirmAutoRotate}
+                          disabled={isSubmitting || isLocked}
+                        >
+                          <Check size={14} />
+                          <span>
+                            {isSubmitting
+                              ? 'Đang lưu vào hệ thống...'
+                              : `Phát Hành Lịch Chính Thức (${rotatePreviewData.count} ca)`}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : (
+              <Form onSubmit={handleAutoRotatePreview}>
+                <div className="row g-3">
+                  <div className={isModalMode ? 'col-12 d-flex flex-column gap-3' : 'col-12 col-lg-7 d-flex flex-column gap-3'}>
+                    <Form.Group>
+                      <Form.Label className="fw-semibold small text-dark d-flex align-items-center gap-1 mb-2">
+                        <RotateCw size={14} className="text-primary" />
+                        <span>Chọn Mô Hình Ca Kíp Bệnh Viện</span>
+                      </Form.Label>
+                      <div className="d-flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className={`btn btn-sm flex-fill text-start p-2.5 rounded-2 border ${
+                            rotateForm.rotation_model === '3CA_4KIP'
+                              ? 'border-primary bg-primary-subtle text-primary fw-semibold'
+                              : 'bg-white text-dark'
+                          }`}
+                          onClick={() => setRotateForm({ ...rotateForm, rotation_model: '3CA_4KIP' })}
+                        >
+                          <div className="d-flex align-items-center justify-content-between mb-1">
+                            <span style={{ fontSize: '13px' }}>3 Ca 4 Kíp (Tiêu Chuẩn)</span>
+                            {rotateForm.rotation_model === '3CA_4KIP' && <Check size={14} className="text-primary" />}
+                          </div>
+                          <div className="small text-muted fw-normal" style={{ fontSize: '11px', lineHeight: '1.4' }}>
+                            Ca 1: 07:00-14:00 | Ca 2: 14:00-21:00 | Ca 3: 21:00-07:00. Nghỉ đúng 24h giữa các ca.
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`btn btn-sm flex-fill text-start p-2.5 rounded-2 border ${
+                            rotateForm.rotation_model === '2CA_3KIP'
+                              ? 'border-primary bg-primary-subtle text-primary fw-semibold'
+                              : 'bg-white text-dark'
+                          }`}
+                          onClick={() => setRotateForm({ ...rotateForm, rotation_model: '2CA_3KIP' })}
+                        >
+                          <div className="d-flex align-items-center justify-content-between mb-1">
+                            <span style={{ fontSize: '13px' }}>2 Ca 3 Kíp (10h / 14h)</span>
+                            {rotateForm.rotation_model === '2CA_3KIP' && <Check size={14} className="text-primary" />}
+                          </div>
+                          <div className="small text-muted fw-normal" style={{ fontSize: '11px', lineHeight: '1.4' }}>
+                            Ca Ngày: 07:00-17:00 (10h) | Ca Đêm: 17:00-07:00 (14h). Nghỉ bù 24h sau đêm.
+                          </div>
+                        </button>
+                      </div>
+                    </Form.Group>
+
+                    <div className="row g-2">
+                      <div className="col-md-6">
+                        <Form.Group>
+                          <Form.Label className="fw-semibold small text-dark d-flex align-items-center gap-1">
+                            <Building2 size={13} className="text-secondary" />
+                            <span>{t('shifts.rotate_dept', 'Khoa Phòng Áp Dụng Xoay Kíp')} *</span>
+                          </Form.Label>
+                          <Form.Select
+                            value={rotateForm.department_code}
+                            onChange={(e) => setRotateForm({ ...rotateForm, department_code: e.target.value })}
+                            disabled={isDeptHeadLocked}
+                            required
+                            style={{ fontSize: '13px' }}
+                          >
+                            {serverDepartments
+                              .filter((dept) => !isDeptHeadLocked || dept.department_code === resolvedDefaultDept)
+                              .map((dept) => (
+                                <option key={dept.department_code} value={dept.department_code}>
+                                  {dept.name} ({dept.department_code})
+                                </option>
+                              ))}
+                          </Form.Select>
+                        </Form.Group>
+                      </div>
+
+                      <div className="col-md-3">
+                        <Form.Group>
+                          <Form.Label className="fw-semibold small text-dark">{t('shifts.date_from', 'Từ Ngày')}</Form.Label>
+                          <Form.Control
+                            type="date"
+                            value={rotateForm.start_date}
+                            onChange={(e) => setRotateForm({ ...rotateForm, start_date: e.target.value })}
+                            required
+                            style={{ fontSize: '13px' }}
+                          />
+                        </Form.Group>
+                      </div>
+                      <div className="col-md-3">
+                        <Form.Group>
+                          <Form.Label className="fw-semibold small text-dark">{t('shifts.date_to', 'Đến Ngày')}</Form.Label>
+                          <Form.Control
+                            type="date"
+                            value={rotateForm.end_date}
+                            onChange={(e) => setRotateForm({ ...rotateForm, end_date: e.target.value })}
+                            required
+                            style={{ fontSize: '13px' }}
+                          />
+                        </Form.Group>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-2 border bg-light d-flex flex-column gap-2">
+                      <div className="fw-semibold text-dark small" style={{ fontSize: '12px' }}>
+                        Định biên tối thiểu mỗi ca trực (Multi-Role Crew Composition)
+                      </div>
+                      <div className="row g-2">
+                        <div className="col-4">
+                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
+                            Bác sĩ tối thiểu
+                          </Form.Label>
+                          <Form.Control
+                            type="number"
+                            min={0}
+                            max={10}
+                            size="sm"
+                            value={rotateForm.min_doctors}
+                            onChange={(e) =>
+                              setRotateForm({ ...rotateForm, min_doctors: Math.max(0, Number(e.target.value) || 0) })
+                            }
+                            className="font-mono"
+                          />
+                        </div>
+                        <div className="col-4">
+                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
+                            Điều dưỡng tối thiểu
+                          </Form.Label>
+                          <Form.Control
+                            type="number"
+                            min={0}
+                            max={10}
+                            size="sm"
+                            value={rotateForm.min_nurses}
+                            onChange={(e) =>
+                              setRotateForm({ ...rotateForm, min_nurses: Math.max(0, Number(e.target.value) || 0) })
+                            }
+                            className="font-mono"
+                          />
+                        </div>
+                        <div className="col-4">
+                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
+                            KTV tối thiểu
+                          </Form.Label>
+                          <Form.Control
+                            type="number"
+                            min={0}
+                            max={10}
+                            size="sm"
+                            value={rotateForm.min_technicians}
+                            onChange={(e) =>
+                              setRotateForm({
+                                ...rotateForm,
+                                min_technicians: Math.max(0, Number(e.target.value) || 0)
+                              })
+                            }
+                            className="font-mono"
+                          />
+                        </div>
+                      </div>
+                      <Form.Check
+                        type="checkbox"
+                        id={`auto-backfill-toggle-${isModalMode ? 'modal' : 'hr'}`}
+                        label="Tự động vá lỗ hổng ca trực khi gặp nghỉ phép (Gate C3), trùng ca hoặc thiếu 24h nghỉ (Auto-Backfill)"
+                        checked={rotateForm.enable_auto_backfill}
+                        onChange={(e) => setRotateForm({ ...rotateForm, enable_auto_backfill: e.target.checked })}
+                        className="small text-dark"
+                        style={{ fontSize: '11.5px' }}
+                      />
+                    </div>
+
+                    <div className="p-2.5 rounded-2 border bg-light d-flex flex-column gap-2">
+                      <div className="fw-semibold text-dark small" style={{ fontSize: '12px' }}>
+                        Tùy Chọn Chính Sách Xếp Lịch Nâng Cao (Structured Policy Constraints)
+                      </div>
+                      <div className="row g-2">
+                        <div className="col-6">
+                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
+                            Trần ca đêm tối đa / nhân sự
+                          </Form.Label>
+                          <Form.Control
+                            type="number"
+                            min={1}
+                            max={15}
+                            size="sm"
+                            placeholder="Không giới hạn"
+                            className="font-mono"
+                            value={policyConstraints.max_night_shifts_per_staff}
+                            onChange={(e) =>
+                              setPolicyConstraints({
+                                ...policyConstraints,
+                                max_night_shifts_per_staff:
+                                  e.target.value === '' ? '' : Math.max(1, Number(e.target.value) || 1)
+                              })
+                            }
+                          />
+                        </div>
+                        <div className="col-6">
+                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
+                            Chiến lược ưu tiên cân bằng tải
+                          </Form.Label>
+                          <Form.Select
+                            size="sm"
+                            value={policyConstraints.fairness_mode}
+                            onChange={(e) =>
+                              setPolicyConstraints({
+                                ...policyConstraints,
+                                fairness_mode: e.target.value as any
+                              })
+                            }
+                            style={{ fontSize: '11.5px' }}
+                          >
+                            <option value="BALANCED_30D">Cân bằng lịch sử 30 ngày + kỳ mới</option>
+                            <option value="PROTECT_FATIGUED">Bảo vệ nhân sự giờ tích lũy cao</option>
+                            <option value="MINIMIZE_NIGHT_SPREAD">Giảm thiểu biên độ chênh lệch ca đêm</option>
+                          </Form.Select>
+                        </div>
+                      </div>
+
+                      <Form.Check
+                        type="checkbox"
+                        id={`strict-11h-toggle-${isModalMode ? 'modal' : 'hr'}`}
+                        label="Chặn quay vòng gắt < 11h giữa ca Chiều (21:00) và ca Sáng hôm sau (07:00)"
+                        checked={policyConstraints.strict_11h_turnaround}
+                        onChange={(e) =>
+                          setPolicyConstraints({
+                            ...policyConstraints,
+                            strict_11h_turnaround: e.target.checked
+                          })
+                        }
+                        className="small text-dark"
+                        style={{ fontSize: '11.5px' }}
+                      />
+
+                      <div className="row g-2 align-items-end pt-1 border-top">
+                        <div className="col-5">
+                          <label className="small text-muted mb-0.5" style={{ fontSize: '10.5px' }}>
+                            Khóa tránh ngày cho nhân sự
+                          </label>
+                          <Form.Select
+                            size="sm"
+                            style={{ fontSize: '11px' }}
+                            value={avoidInputStaff}
+                            onChange={(e) => setAvoidInputStaff(e.target.value)}
+                          >
+                            <option value="">-- Chọn nhân sự --</option>
+                            {deptEmployeesForRotate.map((emp: any) => (
+                              <option key={emp.employee_code} value={emp.employee_code}>
+                                {emp.last_name} {emp.first_name} ({emp.employee_code})
+                              </option>
+                            ))}
+                          </Form.Select>
+                        </div>
+                        <div className="col-4">
+                          <Form.Control
+                            type="date"
+                            size="sm"
+                            style={{ fontSize: '11px' }}
+                            value={avoidInputDate}
+                            onChange={(e) => setAvoidInputDate(e.target.value)}
+                          />
+                        </div>
+                        <div className="col-3">
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-outline-secondary w-100 py-1"
+                            style={{ fontSize: '11px' }}
+                            onClick={() => {
+                              if (!avoidInputStaff || !avoidInputDate) return;
+                              setPolicyConstraints((prev) => ({
+                                ...prev,
+                                avoid_staff_dates: [
+                                  ...prev.avoid_staff_dates,
+                                  { staff_id: avoidInputStaff, date: avoidInputDate }
+                                ]
+                              }));
+                            }}
+                          >
+                            + Tránh ngày
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="row g-2 align-items-end">
+                        <div className="col-4">
+                          <label className="small text-muted mb-0.5" style={{ fontSize: '10.5px' }}>
+                            Ghim ca cố định
+                          </label>
+                          <Form.Select
+                            size="sm"
+                            style={{ fontSize: '11px' }}
+                            value={pinInputStaff}
+                            onChange={(e) => setPinInputStaff(e.target.value)}
+                          >
+                            <option value="">-- Chọn nhân sự --</option>
+                            {deptEmployeesForRotate.map((emp: any) => (
+                              <option key={emp.employee_code} value={emp.employee_code}>
+                                {emp.last_name} {emp.first_name} ({emp.employee_code})
+                              </option>
+                            ))}
+                          </Form.Select>
+                        </div>
+                        <div className="col-3">
+                          <Form.Control
+                            type="date"
+                            size="sm"
+                            style={{ fontSize: '11px' }}
+                            value={pinInputDate}
+                            onChange={(e) => setPinInputDate(e.target.value)}
+                          />
+                        </div>
+                        <div className="col-3">
+                          <Form.Select
+                            size="sm"
+                            style={{ fontSize: '11px' }}
+                            value={pinInputShift}
+                            onChange={(e) => setPinInputShift(e.target.value)}
+                          >
+                            <option value="MORNING">Sáng</option>
+                            <option value="AFTERNOON">Chiều</option>
+                            <option value="NIGHT">Đêm</option>
+                          </Form.Select>
+                        </div>
+                        <div className="col-2">
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-outline-primary w-100 py-1"
+                            style={{ fontSize: '11px' }}
+                            onClick={() => {
+                              if (!pinInputStaff || !pinInputDate) return;
+                              setPolicyConstraints((prev) => ({
+                                ...prev,
+                                pin_staff_shifts: [
+                                  ...prev.pin_staff_shifts,
+                                  { staff_id: pinInputStaff, date: pinInputDate, shift_type: pinInputShift }
+                                ]
+                              }));
+                            }}
+                          >
+                            + Ghim
+                          </button>
+                        </div>
+                      </div>
+
+                      {(policyConstraints.avoid_staff_dates.length > 0 ||
+                        policyConstraints.pin_staff_shifts.length > 0) && (
+                        <div className="d-flex flex-wrap gap-1 pt-1">
+                          {policyConstraints.avoid_staff_dates.map((av, idx) => (
+                            <span
+                              key={`av-${idx}`}
+                              className="badge bg-warning-subtle text-dark border border-warning d-inline-flex align-items-center gap-1"
+                              style={{ fontSize: '10px' }}
+                            >
+                              Tránh: {av.staff_id} ({av.date})
+                              <button
+                                type="button"
+                                className="btn-close"
+                                style={{ fontSize: '7px' }}
+                                onClick={() =>
+                                  setPolicyConstraints((prev) => ({
+                                    ...prev,
+                                    avoid_staff_dates: prev.avoid_staff_dates.filter((_, i) => i !== idx)
+                                  }))
+                                }
+                              />
+                            </span>
+                          ))}
+                          {policyConstraints.pin_staff_shifts.map((pn, idx) => (
+                            <span
+                              key={`pn-${idx}`}
+                              className="badge bg-primary-subtle text-primary border border-primary-subtle d-inline-flex align-items-center gap-1"
+                              style={{ fontSize: '10px' }}
+                            >
+                              Ghim: {pn.staff_id} ({pn.date} {pn.shift_type})
+                              <button
+                                type="button"
+                                className="btn-close"
+                                style={{ fontSize: '7px' }}
+                                onClick={() =>
+                                  setPolicyConstraints((prev) => ({
+                                    ...prev,
+                                    pin_staff_shifts: prev.pin_staff_shifts.filter((_, i) => i !== idx)
+                                  }))
+                                }
+                              />
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right column (or stacked in Modal): Staff Picker */}
+                  <div className={isModalMode ? 'col-12 d-flex flex-column gap-3' : 'col-12 col-lg-5 d-flex flex-column gap-3'}>
+                    <div className="p-3 rounded-2 border bg-light" style={{ borderColor: '#cbd5e1' }}>
+                      <div className="fw-semibold text-dark d-flex align-items-center gap-1.5 mb-1" style={{ fontSize: '13px' }}>
+                        <RotateCw size={14} className="text-primary" />
+                        <span>
+                          {rotateForm.rotation_model === '2CA_3KIP'
+                            ? 'Mô Hình 2 Ca / Ngày (3 Kíp A, B, C)'
+                            : 'Mô Hình 3 Ca / Ngày (4 Kíp A, B, C, D)'}
+                        </span>
+                      </div>
+                      <div className="text-muted small" style={{ fontSize: '11.5px', lineHeight: '1.5' }}>
+                        {rotateForm.rotation_model === '2CA_3KIP'
+                          ? 'Xoay tua Ca Ngày (07:00-17:00) và Ca Đêm (17:00-07:00), nghỉ bù đúng 24h.'
+                          : 'Xoay tua Sáng (07:00-14:00), Chiều (14:00-21:00), Đêm (21:00-07:00), bảo đảm nghỉ 24h sau đêm.'}
+                      </div>
+                    </div>
+
+                    <Form.Group className="flex-grow-1 d-flex flex-column">
+                      <div className="d-flex align-items-center justify-content-between mb-1.5">
+                        <Form.Label className="fw-semibold small text-dark d-flex align-items-center gap-1 mb-0">
+                          <Users size={13} className="text-secondary" />
+                          <span>Chọn Cán Bộ Tham Gia Xoay Kíp</span>
+                          <span
+                            className="badge bg-primary-subtle text-primary border border-primary-subtle ms-1"
+                            style={{ fontSize: '10px' }}
+                          >
+                            {selectedStaffForRotate.length} / {deptEmployeesForRotate.length}
+                          </span>
+                        </Form.Label>
+                        <div className="d-flex align-items-center gap-2">
+                          <button
+                            type="button"
+                            className="btn btn-link btn-sm p-0 text-decoration-none small"
+                            style={{ fontSize: '11px' }}
+                            onClick={() =>
+                              setSelectedStaffForRotate(deptEmployeesForRotate.map((e: any) => e.employee_code))
+                            }
+                          >
+                            Chọn Tất Cả
+                          </button>
+                          <span className="text-muted" style={{ fontSize: '11px' }}>|</span>
+                          <button
+                            type="button"
+                            className="btn btn-link btn-sm p-0 text-decoration-none small text-danger"
+                            style={{ fontSize: '11px' }}
+                            onClick={() => setSelectedStaffForRotate([])}
+                          >
+                            Bỏ Chọn
+                          </button>
+                        </div>
+                      </div>
+
+                      <div
+                        className="p-2.5 rounded-2 border bg-white"
+                        style={{ maxHeight: isModalMode ? '180px' : '420px', overflowY: 'auto', borderColor: '#e2e8f0' }}
+                      >
+                        {deptEmployeesForRotate.length > 0 ? (
+                          deptEmployeesForRotate.map((emp: any) => {
+                            const isChecked = selectedStaffForRotate.includes(emp.employee_code);
+                            return (
+                              <label
+                                key={emp.employee_code}
+                                className={`d-flex align-items-center justify-content-between p-2 rounded-2 mb-1 transition-all ${
+                                  isChecked
+                                    ? 'bg-primary-subtle border border-primary-subtle'
+                                    : 'border border-transparent'
+                                }`}
+                                style={{ cursor: 'pointer' }}
+                              >
+                                <div className="d-flex align-items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    className="form-check-input mt-0"
+                                    checked={isChecked}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setSelectedStaffForRotate([...selectedStaffForRotate, emp.employee_code]);
+                                      } else {
+                                        setSelectedStaffForRotate(
+                                          selectedStaffForRotate.filter((c) => c !== emp.employee_code)
+                                        );
+                                      }
+                                    }}
+                                  />
+                                  <div>
+                                    <span className="fw-semibold text-dark small" style={{ fontSize: '12px' }}>
+                                      {emp.last_name} {emp.first_name}
+                                    </span>
+                                    <span className="text-muted font-mono ms-1.5" style={{ fontSize: '11px' }}>
+                                      {emp.employee_code}
+                                    </span>
+                                  </div>
+                                </div>
+                                <span
+                                  className="badge bg-light text-secondary border font-normal"
+                                  style={{ fontSize: '10px' }}
+                                >
+                                  {emp.specialty || emp.role}
+                                </span>
+                              </label>
+                            );
+                          })
+                        ) : (
+                          <div className="text-muted small text-center py-3">
+                            Không tìm thấy nhân sự thuộc khoa này
+                          </div>
+                        )}
+                      </div>
+                    </Form.Group>
+                  </div>
+                </div>
+
+                <div className="d-flex justify-content-end gap-2 pt-3 mt-3 border-top">
+                  {isModalMode && onClose && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary px-3"
+                      onClick={onClose}
+                      disabled={isGeneratingPreview}
+                    >
+                      {t('common.cancel', 'Hủy')}
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="btn btn-sm btn-primary text-white px-3 d-flex align-items-center gap-1.5"
+                    disabled={
+                      isGeneratingPreview ||
+                      selectedStaffForRotate.length < (rotateForm.rotation_model === '2CA_3KIP' ? 3 : 4)
+                    }
+                  >
+                    {isGeneratingPreview ? (
+                      <span>Đang tính toán sơ đồ...</span>
+                    ) : (
+                      <>
+                        <Calendar size={14} />
+                        <span>Xem Trước Lịch Xoay Kíp</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </Form>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

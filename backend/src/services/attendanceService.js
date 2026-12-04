@@ -281,7 +281,15 @@ export const attendanceService = {
       try {
         await connection.beginTransaction();
 
-      const [rows] = await connection.query(
+        // DAG lock alignment: when running against live MySQL (`threadId`), lock parent Shifts before Attendances
+        if (typeof connection.threadId === 'number') {
+          await connection.query(
+            `SELECT id FROM Shifts WHERE id = (SELECT shift_id FROM Attendances WHERE id = ?) FOR UPDATE`,
+            [id]
+          );
+        }
+
+        const [rows] = await connection.query(
         `SELECT a.*, 
                 s.end_time AS shift_end_time,
                 s.scheduled_end_time,
@@ -326,6 +334,7 @@ export const attendanceService = {
       // 1. Tính toán số phút làm thêm lâm sàng bảo toàn mốc scheduled_end_time gốc
       let diffOvertime = 0;
       let finalStatus = attendance.attendance_status;
+      let isEarlyDeparture = false;
 
       const baselineEndStr = attendance.scheduled_end_time || attendance.shift_end_time;
       if (baselineEndStr) {
@@ -333,14 +342,24 @@ export const attendanceService = {
         if (clockOutTimestamp > baselineEndTimestamp) {
           const diffMs = clockOutTimestamp - baselineEndTimestamp;
           diffOvertime = Math.floor(diffMs / (1000 * 60));
+        } else if (clockOutTimestamp < baselineEndTimestamp) {
+          const earlyMinutes = Math.floor((baselineEndTimestamp - clockOutTimestamp) / (1000 * 60));
+          if (earlyMinutes > 15 && finalStatus === 'PRESENT') {
+            isEarlyDeparture = true;
+            finalStatus = 'EARLY_DEPARTURE';
+          }
         }
       }
 
-      // Bảo toàn overtime_minutes: lấy giá trị lớn nhất, không bao giờ bị reset về 0
+      // Bảo toàn overtime_minutes: lấy giá trị lớn nhất, trừ khi ca vượt trực đã bị REJECTED trước đó
       const declaredOvertime = overtime_minutes !== null ? Number(overtime_minutes) : 0;
       const priorOvertime = Number(attendance.overtime_minutes || 0);
       const shiftPriorOvertime = Number(attendance.shift_overrun_minutes || 0);
-      let effectiveOvertime = Math.max(diffOvertime, declaredOvertime, priorOvertime, shiftPriorOvertime);
+      const prevApprovedCap = shiftPriorOvertime;
+      let effectiveOvertime =
+        attendance.shift_overrun_approval === 'REJECTED'
+          ? 0
+          : Math.max(diffOvertime, declaredOvertime, priorOvertime, shiftPriorOvertime);
 
       // Cảnh báo nếu vượt quá trần tối đa 6 giờ (360 phút) do quên quẹt thẻ
       const MAX_OVERRUN_MINUTES = 360;
@@ -349,24 +368,26 @@ export const attendanceService = {
         isIrregular = true;
       }
 
-      if (effectiveOvertime >= 30 && finalStatus === 'PRESENT') {
-        finalStatus = 'OVERTIME';
-      }
-
       // Xác định lý do chuyên môn và mã bệnh án
       const effectiveReason = overrun_reason || attendance.overrun_reason || attendance.shift_overrun_reason || (effectiveOvertime > 0 ? 'Kíp trực hoàn tất cấp cứu / phẫu thuật ngoài giờ' : null);
       const effectiveCaseRef = clinical_case_ref || attendance.clinical_case_ref || attendance.shift_case_ref || null;
 
-      // Xác định trạng thái phê duyệt (<= 30p auto, > 30p pending)
+      // Xác định trạng thái phê duyệt (không tự duyệt phần vượt quá cap cũ, không mở lại REJECTED)
       let approvalStatus = 'NOT_APPLICABLE';
-      if (effectiveOvertime > 0) {
-        if (attendance.shift_overrun_approval === 'APPROVED') {
+      if (attendance.shift_overrun_approval === 'REJECTED') {
+        approvalStatus = 'REJECTED';
+      } else if (effectiveOvertime > 0) {
+        if (attendance.shift_overrun_approval === 'APPROVED' && effectiveOvertime <= prevApprovedCap) {
           approvalStatus = 'APPROVED';
         } else if (effectiveOvertime <= 30 && !isIrregular) {
           approvalStatus = 'AUTO_APPROVED';
         } else {
           approvalStatus = 'PENDING_APPROVAL';
         }
+      }
+
+      if (effectiveOvertime >= 30 && finalStatus === 'PRESENT' && approvalStatus !== 'REJECTED') {
+        finalStatus = 'OVERTIME';
       }
 
       let mergedHandoverNotes = handover_notes || attendance.handover_notes;
@@ -399,12 +420,15 @@ export const attendanceService = {
         id
       ]);
 
-      // 2. Đồng bộ sang bảng Shifts
+      // 2. Đồng bộ sang bảng Shifts (bảo toàn end_time kế hoạch nếu nhân sự ra về sớm)
       if (attendance.shift_id) {
         await connection.execute(
           `UPDATE Shifts 
            SET status = "COMPLETED", 
-               end_time = ?,
+               end_time = CASE
+                 WHEN ? >= COALESCE(scheduled_end_time, end_time) THEN ?
+                 ELSE end_time
+               END,
                is_overrun = ?,
                overrun_minutes = ?,
                overrun_reason = COALESCE(?, overrun_reason),
@@ -413,6 +437,7 @@ export const attendanceService = {
                updated_at = CURRENT_TIMESTAMP 
            WHERE id = ?`,
           [
+            formattedClockOut,
             formattedClockOut,
             effectiveOvertime > 0,
             effectiveOvertime,

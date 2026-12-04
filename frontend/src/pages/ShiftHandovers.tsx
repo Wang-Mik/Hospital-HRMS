@@ -23,7 +23,8 @@ import {
   Search,
   Info,
   CheckCircle2,
-  PenTool
+  PenTool,
+  AlertTriangle
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { handoverApi, ShiftHandoverRecord, DocType, HandoverStatus } from '../api/handoverApi';
@@ -219,7 +220,21 @@ export const ShiftHandovers: React.FC = () => {
     }
   };
 
-  const renderStatusBadge = (status: HandoverStatus) => {
+  const isHandoverBlockedStale = (item: ShiftHandoverRecord) =>
+    Boolean(item?.is_stale) ||
+    item?.status === 'CANCELLED' ||
+    item?.outgoing_shift_status === 'CANCELLED' ||
+    item?.incoming_shift_status === 'CANCELLED';
+
+  const renderStatusBadge = (status: HandoverStatus, isStale?: boolean) => {
+    if (isStale) {
+      return (
+        <span className="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle d-inline-flex align-items-center gap-1 px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
+          <AlertTriangle size={11} />
+          <span>Hết Hiệu Lực (Stale)</span>
+        </span>
+      );
+    }
     switch (status) {
       case 'PENDING_SIGNATURE':
         return (
@@ -233,6 +248,12 @@ export const ShiftHandovers: React.FC = () => {
           <span className="badge rounded-pill bg-success-subtle text-success border border-success-subtle d-inline-flex align-items-center gap-1 px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
             <CheckCircle2 size={11} />
             <span>{t('handovers.status_completed', 'Đã Hoàn Tất')}</span>
+          </span>
+        );
+      case 'CANCELLED':
+        return (
+          <span className="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle d-inline-flex align-items-center gap-1 px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
+            <span>Đã Hủy</span>
           </span>
         );
       case 'DRAFT':
@@ -481,7 +502,7 @@ export const ShiftHandovers: React.FC = () => {
                       </div>
                     </td>
                     <td>
-                      {renderStatusBadge(item.status)}
+                      {renderStatusBadge(item.status, Boolean(item.is_stale))}
                     </td>
                     <td className="text-end">
                       <div className="d-flex align-items-center justify-content-end gap-1.5">
@@ -529,12 +550,20 @@ export const ShiftHandovers: React.FC = () => {
                 </Modal.Title>
                 <div className="ms-2 d-flex align-items-center gap-1.5">
                   {renderDocTypeBadge(selectedHandover.doc_type)}
-                  {renderStatusBadge(selectedHandover.status)}
+                  {renderStatusBadge(selectedHandover.status, Boolean(selectedHandover.is_stale))}
                 </div>
               </div>
             </Modal.Header>
 
             <Modal.Body className="p-4">
+              {isHandoverBlockedStale(selectedHandover) && (
+                <Alert variant="danger" className="small py-2 mb-3 d-flex align-items-center gap-2">
+                  <AlertTriangle size={16} />
+                  <span>
+                    Biên bản đã hết hiệu lực hoặc ca trực liên quan đã bị hủy/thay đổi ({selectedHandover.stale_reason || 'STALE'}). Không thể ký xác nhận trên biên bản cũ này.
+                  </span>
+                </Alert>
+              )}
               {/* Department & Shift Header */}
               <div
                 className="p-3 rounded-2 border mb-3"
@@ -718,7 +747,7 @@ export const ShiftHandovers: React.FC = () => {
                   <button
                     type="button"
                     className="wd-pill-btn-primary d-inline-flex align-items-center gap-1.5"
-                    disabled={signHandoverMutation.isPending}
+                    disabled={signHandoverMutation.isPending || isHandoverBlockedStale(selectedHandover)}
                     onClick={() => signHandoverMutation.mutate(selectedHandover.id)}
                   >
                     <PenTool size={14} />

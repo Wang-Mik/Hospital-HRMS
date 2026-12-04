@@ -52,7 +52,7 @@ export interface PaySlipItem {
   other_deductions: number;
   net_pay: number;
   payment_date: string;
-  status: 'PAID' | 'PENDING' | 'PROCESSING' | 'CALCULATED' | 'DRAFT';
+  status: 'PAID' | 'PENDING' | 'PROCESSING' | 'CALCULATED' | 'DRAFT' | 'CANCELLED';
   import_source?: 'SYSTEM_AUTO' | 'ACCOUNTING_IMPORT' | 'MANUAL';
   notes?: string | null;
 }
@@ -62,9 +62,10 @@ export interface PayrollRunItem {
   period_label: string;
   start_date: string;
   end_date: string;
+  attendance_cutoff_at?: string | null;
   employee_count: number;
   total_disbursed: number;
-  status: 'COMPLETED' | 'APPROVED' | 'PROCESSING' | 'DRAFT';
+  status: 'COMPLETED' | 'APPROVED' | 'PROCESSING' | 'DRAFT' | 'CANCELLED';
   executed_at: string;
 }
 
@@ -141,6 +142,7 @@ export const PayrollManagement: React.FC = () => {
   const [runCreationMode, setRunCreationMode] = useState<'DRAFT' | 'SYSTEM_AUTO'>('DRAFT');
   const [newRunStart, setNewRunStart] = useState('2026-11-01');
   const [newRunEnd, setNewRunEnd] = useState('2026-11-30');
+  const [newRunCutoff, setNewRunCutoff] = useState('2026-11-30T23:59');
 
   // Payslip discrepancy reporting state
   const [showIssueForm, setShowIssueForm] = useState(false);
@@ -180,10 +182,23 @@ export const PayrollManagement: React.FC = () => {
 
   // Mutations
   const createRunMutation = useMutation({
-    mutationFn: (payload: { start_date: string; end_date: string; mode: 'DRAFT' | 'SYSTEM_AUTO' }) =>
+    mutationFn: (payload: {
+      start_date: string;
+      end_date: string;
+      attendance_cutoff_at?: string;
+      mode: 'DRAFT' | 'SYSTEM_AUTO';
+    }) =>
       payload.mode === 'SYSTEM_AUTO'
-        ? payrollApi.generateRun({ start_date: payload.start_date, end_date: payload.end_date })
-        : payrollApi.createRun({ start_date: payload.start_date, end_date: payload.end_date }),
+        ? payrollApi.generateRun({
+            start_date: payload.start_date,
+            end_date: payload.end_date,
+            attendance_cutoff_at: payload.attendance_cutoff_at
+          })
+        : payrollApi.createRun({
+            start_date: payload.start_date,
+            end_date: payload.end_date,
+            attendance_cutoff_at: payload.attendance_cutoff_at
+          }),
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['payrollRuns'] });
       queryClient.invalidateQueries({ queryKey: ['payroll-runs'] });
@@ -329,9 +344,13 @@ export const PayrollManagement: React.FC = () => {
 
   const handleInitiateRun = (e: React.FormEvent) => {
     e.preventDefault();
+    const formattedCutoff = newRunCutoff
+      ? `${newRunCutoff.replace('T', ' ')}:00`.slice(0, 19)
+      : `${newRunEnd} 23:59:59`;
     createRunMutation.mutate({
       start_date: newRunStart,
       end_date: newRunEnd,
+      attendance_cutoff_at: formattedCutoff,
       mode: runCreationMode
     });
   };
@@ -608,8 +627,24 @@ export const PayrollManagement: React.FC = () => {
                           </span>
                         </td>
                         <td>
-                          <span className="wd-badge-success">
-                            {t('payroll.status_paid', 'Đã Chi Trả')}
+                          <span
+                            className={
+                              slip.status === 'PAID'
+                                ? 'wd-badge-success'
+                                : slip.status === 'CANCELLED'
+                                ? 'wd-badge-danger'
+                                : slip.status === 'DRAFT'
+                                ? 'wd-badge-neutral'
+                                : 'wd-badge-warning'
+                            }
+                          >
+                            {slip.status === 'PAID'
+                              ? t('payroll.status_paid', 'Đã Chi Trả')
+                              : slip.status === 'CANCELLED'
+                              ? t('payroll.status_cancelled', 'Đã Hủy')
+                              : slip.status === 'DRAFT'
+                              ? t('payroll.status_draft', 'Bản Nháp')
+                              : t('payroll.status_calculated', 'Đã Tính Lương')}
                           </span>
                         </td>
                         <td className="text-end">
@@ -762,11 +797,23 @@ export const PayrollManagement: React.FC = () => {
                         <td className="fw-bold font-mono text-dark">{formatCurrency(run.total_disbursed)}</td>
                         <td className="text-secondary">{run.executed_at}</td>
                         <td>
-                          <span className={run.status === 'COMPLETED' || run.status === 'APPROVED' ? 'wd-badge-success' : run.status === 'DRAFT' ? 'wd-badge-neutral' : 'wd-badge-warning'}>
+                          <span
+                            className={
+                              run.status === 'COMPLETED' || run.status === 'APPROVED'
+                                ? 'wd-badge-success'
+                                : run.status === 'CANCELLED'
+                                ? 'wd-badge-danger'
+                                : run.status === 'DRAFT'
+                                ? 'wd-badge-neutral'
+                                : 'wd-badge-warning'
+                            }
+                          >
                             {run.status === 'COMPLETED'
                               ? t('payroll.status_completed', 'Hoàn Tất')
                               : run.status === 'APPROVED'
                               ? t('payroll.status_approved', 'Đã Duyệt')
+                              : run.status === 'CANCELLED'
+                              ? t('payroll.status_cancelled', 'Đã Hủy')
                               : run.status === 'DRAFT'
                               ? t('payroll.status_draft', 'Bản Nháp')
                               : t('payroll.status_processing', 'Đang Xử Lý')}
@@ -1116,9 +1163,26 @@ export const PayrollManagement: React.FC = () => {
                   type="date"
                   required
                   value={newRunEnd}
-                  onChange={(e) => setNewRunEnd(e.target.value)}
+                  onChange={(e) => {
+                    setNewRunEnd(e.target.value);
+                    if (e.target.value) setNewRunCutoff(`${e.target.value}T23:59`);
+                  }}
                   className="wd-input w-100"
                 />
+              </Col>
+              <Col xs={12}>
+                <label className="wd-label">
+                  Mốc Chốt Công &amp; Duyệt Tăng Ca (Attendance Cutoff GMT+7)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={newRunCutoff}
+                  onChange={(e) => setNewRunCutoff(e.target.value)}
+                  className="wd-input w-100 font-mono"
+                />
+                <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
+                  Ca đêm hoàn tất hoặc tăng ca được duyệt sau mốc này sẽ tự động kết chuyển sang kỳ kế tiếp.
+                </div>
               </Col>
             </Row>
 

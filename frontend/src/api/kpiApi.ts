@@ -50,7 +50,9 @@ export interface MonthlyKpiRecord {
   kpi_grade: string;
   evaluation_notes?: string;
   evaluated_by?: string;
-  status: 'DRAFT' | 'PENDING' | 'APPROVED';
+  status: 'DRAFT' | 'PENDING' | 'SUBMITTED' | 'APPROVED' | 'REVIEW_STALE';
+  is_stale?: boolean;
+  stale_reason?: string | null;
   created_at?: string;
   updated_at?: string;
 }

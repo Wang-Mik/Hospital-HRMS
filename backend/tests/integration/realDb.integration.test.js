@@ -27,6 +27,8 @@ describe('Layer 2A: Real-DB Integration & Concurrency Tests (localhost:4000 + lo
   const createdHandoverIds = [];
   const createdLeaveIds = [];
   const createdSurgeIds = [];
+  const createdPayrollRunIds = [];
+  const createdKpiIds = [];
   let savedLeaveBalance = null;
 
   const adminToken = signRealToken('SUPER_ADMIN', 'EMP-ADM-001', 'DEP-KHTH');
@@ -49,6 +51,21 @@ describe('Layer 2A: Real-DB Integration & Concurrency Tests (localhost:4000 + lo
 
   afterAll(async () => {
     try {
+      for (const id of createdPayrollRunIds) {
+        await pool.execute(
+          'UPDATE Attendances SET settled_run_id = NULL WHERE settled_run_id = ?',
+          [id]
+        );
+        await pool.execute(
+          'UPDATE Attendances SET overtime_settled_run_id = NULL WHERE overtime_settled_run_id = ?',
+          [id]
+        );
+        await pool.execute('DELETE FROM Pay_Slips WHERE run_id = ?', [id]);
+        await pool.execute('DELETE FROM Payroll_Runs WHERE id = ?', [id]);
+      }
+      for (const id of createdKpiIds) {
+        await pool.execute('DELETE FROM Monthly_KPIs WHERE id = ?', [id]);
+      }
       for (const id of createdHandoverIds) {
         await pool.execute('DELETE FROM Handover_Checklists WHERE handover_id = ?', [id]);
         await pool.execute('DELETE FROM Shift_Handovers WHERE id = ?', [id]);
@@ -349,5 +366,305 @@ describe('Layer 2A: Real-DB Integration & Concurrency Tests (localhost:4000 + lo
     expect(clockStatuses).toEqual([201, 409]);
     const winnerAtt = c1.status === 201 ? c1.body.data.id : c2.body.data.id;
     if (winnerAtt) createdAttendanceIds.push(winnerAtt);
+  });
+
+  it('IT-06 (Concurrency): Parallel cross-department Surge Dispatch contention locks same clinician via SQL UNIQUE + FOR UPDATE (only 1 succeeds)', async () => {
+    await pool.execute(
+      "UPDATE Surge_Dispatches SET status = 'RESOLVED' WHERE department_code IN ('DEP-HSTC', 'DEP-NGOAI') AND status = 'IN_PROGRESS'"
+    );
+
+    const candRes = await request(BASE_URL)
+      .get('/api/surge-dispatches/candidates/DEP-HSTC?alert_level=LEVEL_1_SURGE')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(candRes.status).toBe(200);
+    const chosenStaffId = candRes.body.data.top_candidates?.[0]?.staff_id;
+    expect(chosenStaffId).toBeTruthy();
+
+    await pool.execute(
+      "UPDATE Surge_Dispatches SET status = 'RESOLVED' WHERE selected_staff_id = ? AND status = 'IN_PROGRESS'",
+      [chosenStaffId]
+    );
+
+    const [d1, d2] = await Promise.all([
+      request(BASE_URL)
+        .post('/api/surge-dispatches')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          department_code: 'DEP-HSTC',
+          alert_level: 'LEVEL_1_SURGE',
+          reason: '[IT-TEST-CLEANUP] IT-06 contention dept A',
+          selected_staff_id: chosenStaffId
+        }),
+      request(BASE_URL)
+        .post('/api/surge-dispatches')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          department_code: 'DEP-NGOAI',
+          alert_level: 'LEVEL_1_SURGE',
+          reason: '[IT-TEST-CLEANUP] IT-06 contention dept B',
+          selected_staff_id: chosenStaffId
+        })
+    ]);
+
+    const sorted = [d1.status, d2.status].sort((a, b) => a - b);
+    expect(sorted).toEqual([201, 409]);
+
+    const winner = d1.status === 201 ? d1.body.data.dispatch_id : d2.body.data.dispatch_id;
+    if (winner) {
+      createdSurgeIds.push(winner);
+      await request(BASE_URL)
+        .post(`/api/surge-dispatches/${winner}/resolve`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ resolution_notes: '[IT-TEST-CLEANUP] IT-06 cleanup' });
+    }
+  });
+
+  it('IT-07 (Cross-Module): Half-day FIRST_HALF leave leaves night shift intact; FULL leave cancels morning shift, flags STALE handover & REVIEW_STALE KPI', async () => {
+    // 1. Schedule night shift on 2027-08-10 and apply FIRST_HALF morning leave on same day -> night shift MUST stay SCHEDULED
+    const nightRes = await request(BASE_URL)
+      .post('/api/shifts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        staff_id: 'EMP-DOC-002',
+        department_code: 'DEP-NOI',
+        start_time: '2027-08-10 21:00:00',
+        end_time: '2027-08-11 07:00:00',
+        shift_type: 'NIGHT',
+        allow_unverified_license: true
+      });
+    expect(nightRes.status).toBe(201);
+    const nightShiftId = nightRes.body.data.id;
+    createdShiftIds.push(nightShiftId);
+
+    const halfLeaveRes = await request(BASE_URL)
+      .post('/api/leave')
+      .set('Authorization', `Bearer ${docNoiToken}`)
+      .send({
+        staff_id: 'EMP-DOC-002',
+        start_date: '2027-08-10',
+        end_date: '2027-08-10',
+        day_part: 'FIRST_HALF',
+        leave_type: 'SICK',
+        days_requested: 0.5,
+        reason: '[IT-TEST-CLEANUP] Nghỉ sáng 10/08'
+      });
+    expect(halfLeaveRes.status).toBe(201);
+    createdLeaveIds.push(halfLeaveRes.body.data.id);
+
+    await request(BASE_URL)
+      .patch(`/api/leave/${halfLeaveRes.body.data.id}/status`)
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({ status: 'DEPT_APPROVED' })
+      .expect(200);
+    await request(BASE_URL)
+      .patch(`/api/leave/${halfLeaveRes.body.data.id}/status`)
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({ status: 'APPROVED' })
+      .expect(200);
+
+    const [nightRows] = await pool.query('SELECT status FROM Shifts WHERE id = ?', [nightShiftId]);
+    expect(nightRows[0].status).toBe('SCHEDULED');
+
+    // 2. Schedule morning shift on 2027-08-15 + incomplete Handover + APPROVED Monthly_KPIs row -> FULL leave cancels shift & flags stale
+    const dayRes = await request(BASE_URL)
+      .post('/api/shifts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        staff_id: 'EMP-DOC-002',
+        department_code: 'DEP-NOI',
+        start_time: '2027-08-15 07:00:00',
+        end_time: '2027-08-15 14:00:00',
+        shift_type: 'MORNING',
+        allow_unverified_license: true
+      });
+    expect(dayRes.status).toBe(201);
+    const dayShiftId = dayRes.body.data.id;
+    createdShiftIds.push(dayShiftId);
+
+    const hoRes = await request(BASE_URL)
+      .post('/api/handovers')
+      .set('Authorization', `Bearer ${docNoiToken}`)
+      .send({
+        department_code: 'DEP-NOI',
+        outgoing_shift_id: dayShiftId,
+        logged_by: 'EMP-DOC-002',
+        status: 'PENDING_SIGNATURE',
+        patient_count: 8,
+        critical_notes: '[IT-TEST-CLEANUP] Bàn giao chờ hủy ca'
+      });
+    expect(hoRes.status).toBe(201);
+    const handoverId = hoRes.body.data.id;
+    createdHandoverIds.push(handoverId);
+
+    const kpiId = `it-kpi-${Date.now()}`;
+    createdKpiIds.push(kpiId);
+    await pool.execute(
+      `INSERT INTO Monthly_KPIs (id, staff_id, kpi_month, target_shifts, actual_shifts, status)
+       VALUES (?, 'EMP-DOC-002', '2027-08', 22, 18, 'APPROVED')`,
+      [kpiId]
+    );
+
+    const fullLeaveRes = await request(BASE_URL)
+      .post('/api/leave')
+      .set('Authorization', `Bearer ${docNoiToken}`)
+      .send({
+        staff_id: 'EMP-DOC-002',
+        start_date: '2027-08-15',
+        end_date: '2027-08-15',
+        day_part: 'FULL',
+        leave_type: 'SICK',
+        days_requested: 1,
+        reason: '[IT-TEST-CLEANUP] Nghỉ nguyên ngày 15/08'
+      });
+    expect(fullLeaveRes.status).toBe(201);
+    createdLeaveIds.push(fullLeaveRes.body.data.id);
+
+    await request(BASE_URL)
+      .patch(`/api/leave/${fullLeaveRes.body.data.id}/status`)
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({ status: 'DEPT_APPROVED' })
+      .expect(200);
+    await request(BASE_URL)
+      .patch(`/api/leave/${fullLeaveRes.body.data.id}/status`)
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({ status: 'APPROVED' })
+      .expect(200);
+
+    const [dayRowsAfter] = await pool.query('SELECT status FROM Shifts WHERE id = ?', [dayShiftId]);
+    expect(dayRowsAfter[0].status).toBe('CANCELLED');
+
+    const [hoRowsAfter] = await pool.query('SELECT is_stale, stale_reason FROM Shift_Handovers WHERE id = ?', [handoverId]);
+    expect(Boolean(hoRowsAfter[0].is_stale)).toBe(true);
+
+    const [kpiRowsAfter] = await pool.query('SELECT status, is_stale FROM Monthly_KPIs WHERE id = ?', [kpiId]);
+    expect(kpiRowsAfter[0].status).toBe('REVIEW_STALE');
+    expect(Boolean(kpiRowsAfter[0].is_stale)).toBe(true);
+
+    const staleSignRes = await request(BASE_URL)
+      .post(`/api/handovers/${handoverId}/sign`)
+      .set('Authorization', `Bearer ${docNgoaiToken}`)
+      .send({ acknowledged_by: 'EMP-DOC-003' });
+    expect(staleSignRes.status).toBe(409);
+    expect(staleSignRes.body.message).toMatch(/hủy|lỗi thời|STALE/i);
+  });
+
+  it('IT-08 (Payroll Cutoff & Cancel Release): Defers post-cutoff clockout to next run, settles retroactive OT delta without double-paying base hours, and releases locks on CANCELLED', async () => {
+    // Seed 2 isolated shifts in 2027-09 for EMP-DOC-002 (38h gap >= 24h post-night rest)
+    const sBeforeRes = await request(BASE_URL)
+      .post('/api/shifts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        staff_id: 'EMP-DOC-002',
+        department_code: 'DEP-NOI',
+        start_time: '2027-09-28 21:00:00',
+        end_time: '2027-09-29 07:00:00',
+        shift_type: 'NIGHT',
+        allow_unverified_license: true
+      });
+    expect(sBeforeRes.status).toBe(201);
+    const shBeforeId = sBeforeRes.body.data.id;
+    createdShiftIds.push(shBeforeId);
+
+    const sAfterRes = await request(BASE_URL)
+      .post('/api/shifts')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        staff_id: 'EMP-DOC-002',
+        department_code: 'DEP-NOI',
+        start_time: '2027-09-30 21:00:00',
+        end_time: '2027-10-01 07:00:00',
+        shift_type: 'NIGHT',
+        allow_unverified_license: true
+      });
+    expect(sAfterRes.status).toBe(201);
+    const shAfterId = sAfterRes.body.data.id;
+    createdShiftIds.push(shAfterId);
+
+    const attBeforeId = `it-att-b-${Date.now()}`;
+    const attAfterId = `it-att-a-${Date.now()}`;
+    createdAttendanceIds.push(attBeforeId, attAfterId);
+
+    await pool.execute(
+      `INSERT INTO Attendances (id, staff_id, shift_id, clock_in_time, clock_out_time, attendance_status, overtime_minutes, overrun_approval_status)
+       VALUES (?, 'EMP-DOC-002', ?, '2027-09-28 21:00:00', '2027-09-29 07:00:00', 'PRESENT', 0, 'NOT_APPLICABLE')`,
+      [attBeforeId, shBeforeId]
+    );
+    await pool.execute(
+      `INSERT INTO Attendances (id, staff_id, shift_id, clock_in_time, clock_out_time, attendance_status, overtime_minutes, overrun_approval_status)
+       VALUES (?, 'EMP-DOC-002', ?, '2027-09-30 21:00:00', '2027-10-01 07:00:00', 'PRESENT', 0, 'NOT_APPLICABLE')`,
+      [attAfterId, shAfterId]
+    );
+
+    // Run 1 with cutoff at 2027-09-30 22:00:00 -> captures attBefore, defers attAfter
+    const run1Res = await request(BASE_URL)
+      .post('/api/payroll/runs/generate')
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({
+        start_date: '2027-09-01',
+        end_date: '2027-09-30',
+        attendance_cutoff_at: '2027-09-30 22:00:00',
+        notes: '[IT-TEST-CLEANUP] IT-08 Run 1'
+      });
+    expect(run1Res.status).toBe(201);
+    const run1Id = run1Res.body.data.run?.id || run1Res.body.data.id;
+    createdPayrollRunIds.push(run1Id);
+
+    const [attCheck1] = await pool.query(
+      'SELECT id, settled_run_id, overtime_settled_run_id FROM Attendances WHERE id IN (?, ?)',
+      [attBeforeId, attAfterId]
+    );
+    const rowB1 = attCheck1.find((r) => r.id === attBeforeId);
+    const rowA1 = attCheck1.find((r) => r.id === attAfterId);
+    expect(rowB1.settled_run_id).toBe(run1Id);
+    expect(rowB1.overtime_settled_run_id).toBeNull();
+    expect(rowA1.settled_run_id).toBeNull();
+
+    // Retroactive overrun approved later on attBefore (+120m OT)
+    await pool.execute(
+      `UPDATE Attendances SET attendance_status = 'OVERTIME', overtime_minutes = 120, overrun_approval_status = 'APPROVED' WHERE id = ?`,
+      [attBeforeId]
+    );
+
+    // Run 2 in 2027-10 -> captures attAfter (base + night) AND attBefore (OT delta only!)
+    const run2Res = await request(BASE_URL)
+      .post('/api/payroll/runs/generate')
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({
+        start_date: '2027-10-01',
+        end_date: '2027-10-31',
+        attendance_cutoff_at: '2027-10-31 23:59:59',
+        notes: '[IT-TEST-CLEANUP] IT-08 Run 2'
+      });
+    expect(run2Res.status).toBe(201);
+    const run2Id = run2Res.body.data.run?.id || run2Res.body.data.id;
+    createdPayrollRunIds.push(run2Id);
+
+    const [attCheck2] = await pool.query(
+      'SELECT id, settled_run_id, overtime_settled_run_id FROM Attendances WHERE id IN (?, ?)',
+      [attBeforeId, attAfterId]
+    );
+    const rowB2 = attCheck2.find((r) => r.id === attBeforeId);
+    const rowA2 = attCheck2.find((r) => r.id === attAfterId);
+    expect(rowB2.settled_run_id).toBe(run1Id);
+    expect(rowB2.overtime_settled_run_id).toBe(run2Id);
+    expect(rowA2.settled_run_id).toBe(run2Id);
+
+    // Cancel Run 2 and Run 1 -> must release both settled_run_id & overtime_settled_run_id
+    await request(BASE_URL)
+      .patch(`/api/payroll/runs/${run2Id}/status`)
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({ status: 'CANCELLED', reason: '[IT-TEST-CLEANUP] Release lock 2' })
+      .expect(200);
+    await request(BASE_URL)
+      .patch(`/api/payroll/runs/${run1Id}/status`)
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({ status: 'CANCELLED', reason: '[IT-TEST-CLEANUP] Release lock 1' })
+      .expect(200);
+
+    const [attCheck3] = await pool.query(
+      'SELECT id, settled_run_id, overtime_settled_run_id FROM Attendances WHERE id IN (?, ?)',
+      [attBeforeId, attAfterId]
+    );
+    expect(attCheck3.every((r) => r.settled_run_id === null && r.overtime_settled_run_id === null)).toBe(true);
   });
 });

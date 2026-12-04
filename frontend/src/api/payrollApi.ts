@@ -59,12 +59,20 @@ export const payrollApi = {
     return res.data?.data;
   },
 
-  createRun: async (data: { start_date: string; end_date: string }) => {
+  createRun: async (data: {
+    start_date: string;
+    end_date: string;
+    attendance_cutoff_at?: string;
+  }) => {
     const res = await axiosClient.post('/payroll/runs', data);
     return res.data?.data;
   },
 
-  generateRun: async (data: { start_date: string; end_date: string }) => {
+  generateRun: async (data: {
+    start_date: string;
+    end_date: string;
+    attendance_cutoff_at?: string;
+  }) => {
     const res = await axiosClient.post('/payroll/runs/generate', data);
     return res.data?.data;
   },

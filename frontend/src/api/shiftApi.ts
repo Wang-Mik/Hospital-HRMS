@@ -151,9 +151,49 @@ export const shiftApi = {
       on_call_tier?: string;
       team_code?: string;
     }>;
+    policy_constraints?: {
+      max_night_shifts_per_staff?: number | null;
+      fairness_mode?: 'BALANCED_30D' | 'PROTECT_FATIGUED' | 'MINIMIZE_NIGHT_SPREAD';
+      strict_11h_turnaround?: boolean;
+      avoid_staff_dates?: Array<{ staff_id: string; date: string; shift_type?: string }>;
+      pin_staff_shifts?: Array<{ staff_id: string; date: string; shift_type: string }>;
+    };
+    deliberate_review_meta?: {
+      approved_count: number;
+      modified_count: number;
+      pending_count: number;
+      reviewed_at: string;
+    };
+    expected_shift_count_snapshot?: string | null;
   }) => {
     const res = await axiosClient.post('/shifts/auto-rotate', data);
     return res.data;
+  },
+
+  validateDraft: async (data: {
+    department_code: string;
+    start_date: string;
+    end_date: string;
+    rotation_model?: '3CA_4KIP' | '2CA_3KIP';
+    min_doctors?: number;
+    min_nurses?: number;
+    min_technicians?: number;
+    custom_shifts: any[];
+    policy_constraints?: any;
+    expected_shift_count_snapshot?: string | null;
+  }) => {
+    const res = await axiosClient.post('/shifts/validate-draft', data);
+    return res.data?.data;
+  },
+
+  getScenarioBenchmarks: async () => {
+    const res = await axiosClient.get('/shifts/benchmark/scenarios');
+    return res.data?.data;
+  },
+
+  updateShift: async (id: string, data: Record<string, any>) => {
+    const res = await axiosClient.patch(`/shifts/${id}`, data);
+    return res.data?.data;
   },
 
   delete: async (id: string) => {

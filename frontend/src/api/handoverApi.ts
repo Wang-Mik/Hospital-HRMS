@@ -2,7 +2,7 @@ import axiosClient from './axiosClient';
 
 export type HandoverCategory = 'SHIFT_HANDOVER' | 'DEPT_BRIEFING' | 'HOSPITAL_BRIEFING';
 export type DocType = 'PHYSICAL_BOOK' | 'IMAGE_UPLOAD' | 'DOCUMENT_LINK' | 'TEXT_NOTES';
-export type HandoverStatus = 'DRAFT' | 'PENDING_SIGNATURE' | 'COMPLETED';
+export type HandoverStatus = 'DRAFT' | 'PENDING_SIGNATURE' | 'COMPLETED' | 'CANCELLED';
 
 export interface HandoverFilters {
   logged_by?: string;
@@ -32,6 +32,10 @@ export interface ShiftHandoverRecord {
   summary_metrics?: string | null;
   critical_notes?: string | null;
   status: HandoverStatus;
+  is_stale?: boolean;
+  stale_reason?: string | null;
+  outgoing_shift_status?: string;
+  incoming_shift_status?: string;
   logged_by: string;
   logged_by_name?: string;
   logged_by_role?: string;

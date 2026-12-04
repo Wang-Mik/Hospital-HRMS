@@ -5,6 +5,7 @@ import { ROLE_GROUPS } from '../constants/roles.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import {
   scheduleShiftSchema,
+  updateShiftSchema,
   recordOverrunSchema,
   approveOverrunSchema
 } from '../validations/shiftValidation.js';
@@ -73,6 +74,8 @@ const router = Router();
  *         description: Shift list retrieved successfully
  */
 router.post('/auto-rotate', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_ADMIN_OPERATORS), shiftController.autoRotateTeams);
+router.post('/validate-draft', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_ADMIN_OPERATORS), shiftController.validateDraftRoster);
+router.get('/benchmark/scenarios', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_ADMIN_OPERATORS), shiftController.getScenarioBenchmarks);
 router.post('/batch', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_ADMIN_OPERATORS), shiftController.batchScheduleShifts);
 router.get('/departments/:code/delegate', verifyToken, shiftController.getDepartmentRosterDelegate);
 router.post('/departments/:code/delegate', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_APPROVERS), shiftController.setDepartmentRosterDelegate);
@@ -105,6 +108,7 @@ router.get('/', verifyToken, shiftController.getAllShifts);
  *         description: Shift not found
  */
 router.get('/:id', verifyToken, shiftController.getShiftById);
+router.patch('/:id', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_APPROVERS), validateRequest({ body: updateShiftSchema }), shiftController.updateShift);
 router.delete('/:id', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_APPROVERS), shiftController.deleteShift);
 
 export default router;

@@ -27,6 +27,19 @@ export const submitLeaveSchema = z
         message: 'start_date must be earlier than or equal to end_date.'
       });
     }
+    if (
+      data.day_part &&
+      data.day_part !== 'FULL' &&
+      data.start_date &&
+      data.end_date &&
+      data.start_date !== data.end_date
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['day_part'],
+        message: 'Nghỉ nửa buổi (FIRST_HALF/SECOND_HALF) chỉ áp dụng cho đơn nghỉ trong cùng 1 ngày.'
+      });
+    }
   });
 
 export const updateLeaveStatusSchema = z.object({

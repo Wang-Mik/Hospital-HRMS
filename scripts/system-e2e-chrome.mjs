@@ -195,36 +195,41 @@ async function main() {
       detail: `Redirected to ${afterLoginPath}, HTTP 5xx: ${cdp.http5xx.length}, JS errors: ${cdp.consoleErrors.length}`
     });
 
-    // ST-02: M1 Auto-Rotate 24/7 Preview Studio (all 4 tabs)
+    // ST-02: M1 Auto-Rotate 24/7 Workspace (HR Studio /shifts -> /hr?tab=roster_studio)
     const t2 = performance.now();
     await cdp.goto('/shifts');
     await cdp.waitForText('Hôm nay', 6000);
     const openedCreate = await cdp.clickButtonByText('Tạo');
-    await sleep(600);
+    await sleep(900);
+    const currentAfterCreate = await cdp.evalJs('window.location.pathname + window.location.search');
     const clickedRotateTab = await cdp.clickButtonByText('Xoay Kíp');
-    await sleep(600);
-    const hasMinCrewLabel = await cdp.waitForText('Định biên tối thiểu', 4000);
+    await sleep(700);
+    const hasMinCrewLabel = await cdp.waitForText('Định biên tối thiểu', 5000);
     const clickedPreview = await cdp.clickButtonByText('Xem Trước Lịch Xoay Kíp');
-    await sleep(1400);
-    const hasScorecard = await cdp.waitForText('Độ phủ định biên', 5000);
-    const clickedMatrix = await cdp.clickButtonByText('Ma trận phủ định biên');
+    await sleep(1600);
+    const hasSummaryCards = await cdp.waitForText('Tổng ca dự kiến', 6000);
+    const hasScrollableReview = await cdp.evalJs(`(() => {
+      const el = document.querySelector('[data-testid="deliberate-review-scroll-container"]');
+      return Boolean(el && getComputedStyle(el).overflowY === 'auto');
+    })()`);
+    const clickedMatrix = await cdp.clickButtonByText('Lịch phân bổ theo ca');
     await sleep(400);
-    const clickedWorkload = await cdp.clickButtonByText('Tải trọng & Công bằng');
+    const clickedWorkload = await cdp.clickButtonByText('Phân bổ ca & Giờ trực');
     await sleep(400);
-    const clickedBenchmark = await cdp.clickButtonByText('Đối chứng Benchmark');
-    await sleep(400);
-    const hasBenchTable = await cdp.waitForText('CLINICAL OPTIMIZER', 4000);
+    const clickedBenchmark = await cdp.clickButtonByText('Đối chứng Chiến lược');
+    await sleep(1000);
+    const hasBenchTable = await cdp.waitForText('Phòng Thí Nghiệm 3 Kịch Bản Chuẩn', 6000);
     const st02Pass = Boolean(
       openedCreate && clickedRotateTab && hasMinCrewLabel && clickedPreview &&
-      hasScorecard && clickedMatrix && clickedWorkload && clickedBenchmark && hasBenchTable
+      hasSummaryCards && hasScrollableReview && clickedMatrix && clickedWorkload && clickedBenchmark && hasBenchTable
     );
     report.push({
       id: 'ST-02',
       module: 'M1',
-      title: 'Auto-Rotate 24/7 Interactive Preview Studio (4 Tabs + Benchmark)',
+      title: 'Auto-Rotate 24/7 Workspace (/hr?tab=roster_studio, Scroll Review & 3-Scenario Benchmark)',
       status: st02Pass ? 'PASS' : 'FAIL',
       durationMs: Math.round(performance.now() - t2),
-      detail: `Create=${openedCreate}, RotateTab=${clickedRotateTab}, MinCrew=${hasMinCrewLabel}, Preview=${hasScorecard}, Benchmark=${hasBenchTable}`
+      detail: `Route=${currentAfterCreate}, ScrollReview=${hasScrollableReview}, Preview=${hasSummaryCards}, Benchmark=${hasBenchTable}`
     });
 
     // ST-03: M2 Surge Command Center Modal (Playbooks, Team Builder, SLA Benchmark)
@@ -276,7 +281,7 @@ async function main() {
     // ST-05: Multi-Role RBAC E2E (Log in as regular DOCTOR dr.c)
     const t5 = performance.now();
     await cdp.evalJs('localStorage.clear(); sessionStorage.clear();');
-    await fetch('http://localhost:4000/api/auth/logout', { method: 'POST' }).catch(() => {});
+    await fetch(`${FRONTEND_URL}/api/auth/logout`, { method: 'POST' }).catch(() => {});
     const docPath = await loginViaForm(cdp, DOC_USER, DOC_PASS);
     await cdp.goto('/shifts');
     await sleep(900);

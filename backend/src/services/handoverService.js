@@ -138,11 +138,13 @@ export const handoverService = {
         so.shift_type AS outgoing_shift_type,
         so.start_time AS outgoing_start_time,
         so.end_time AS outgoing_end_time,
+        so.status AS outgoing_shift_status,
         so.on_call_tier AS outgoing_on_call_tier,
         so.team_code AS outgoing_team_code,
         si.shift_type AS incoming_shift_type,
         si.start_time AS incoming_start_time,
-        si.end_time AS incoming_end_time
+        si.end_time AS incoming_end_time,
+        si.status AS incoming_shift_status
       FROM Shift_Handovers h
       LEFT JOIN Departments d ON h.department_code = d.department_code
       LEFT JOIN Employees el ON h.logged_by = el.employee_code
@@ -210,11 +212,13 @@ export const handoverService = {
         so.shift_type AS outgoing_shift_type,
         so.start_time AS outgoing_start_time,
         so.end_time AS outgoing_end_time,
+        so.status AS outgoing_shift_status,
         so.on_call_tier AS outgoing_on_call_tier,
         so.team_code AS outgoing_team_code,
         si.shift_type AS incoming_shift_type,
         si.start_time AS incoming_start_time,
-        si.end_time AS incoming_end_time
+        si.end_time AS incoming_end_time,
+        si.status AS incoming_shift_status
       FROM Shift_Handovers h
       LEFT JOIN Departments d ON h.department_code = d.department_code
       LEFT JOIN Employees el ON h.logged_by = el.employee_code
@@ -254,6 +258,21 @@ export const handoverService = {
     if (existing.status === 'COMPLETED') {
       const err = new Error('Biên bản bàn giao đã hoàn tất ký nhận (COMPLETED) không thể chỉnh sửa.');
       err.statusCode = 409;
+      throw err;
+    }
+
+    if (
+      (existing.status === 'CANCELLED' ||
+        Boolean(existing.is_stale) ||
+        existing.outgoing_shift_status === 'CANCELLED' ||
+        existing.incoming_shift_status === 'CANCELLED') &&
+      updateData.status !== 'CANCELLED'
+    ) {
+      const err = new Error(
+        `Biên bản bàn giao ${id} đang bị đánh dấu hết hiệu lực (STALE) do ca trực liên quan đã hủy hoặc thay đổi: ${existing.stale_reason || 'Cần lập biên bản mới theo ca đã cập nhật.'}`
+      );
+      err.statusCode = 409;
+      err.code = 'HANDOVER_STALE_OR_SHIFT_CANCELLED';
       throw err;
     }
 
@@ -344,6 +363,20 @@ export const handoverService = {
     if (existing.status === 'COMPLETED') {
       const err = new Error('Biên bản bàn giao đã hoàn tất ký nhận trước đó.');
       err.statusCode = 409;
+      throw err;
+    }
+
+    if (
+      existing.status === 'CANCELLED' ||
+      Boolean(existing.is_stale) ||
+      existing.outgoing_shift_status === 'CANCELLED' ||
+      existing.incoming_shift_status === 'CANCELLED'
+    ) {
+      const err = new Error(
+        `Không thể ký nhận biên bản bàn giao ${id}: ca trực liên quan đã bị hủy hoặc biên bản đã lỗi thời (${existing.stale_reason || 'STALE'}).`
+      );
+      err.statusCode = 409;
+      err.code = 'HANDOVER_STALE_OR_SHIFT_CANCELLED';
       throw err;
     }
 

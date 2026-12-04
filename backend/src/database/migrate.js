@@ -9,6 +9,111 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+async function columnExists(connection, dbName, tableName, columnName) {
+  const [rows] = await connection.query(
+    `SELECT COUNT(*) AS cnt
+     FROM information_schema.COLUMNS
+     WHERE LOWER(TABLE_SCHEMA) = LOWER(?) AND LOWER(TABLE_NAME) = LOWER(?) AND LOWER(COLUMN_NAME) = LOWER(?)`,
+    [dbName, tableName, columnName]
+  );
+  return Number(rows[0]?.cnt || 0) > 0;
+}
+
+async function indexExists(connection, dbName, tableName, indexName) {
+  const [rows] = await connection.query(
+    `SELECT COUNT(*) AS cnt
+     FROM information_schema.STATISTICS
+     WHERE LOWER(TABLE_SCHEMA) = LOWER(?) AND LOWER(TABLE_NAME) = LOWER(?) AND LOWER(INDEX_NAME) = LOWER(?)`,
+    [dbName, tableName, indexName]
+  );
+  return Number(rows[0]?.cnt || 0) > 0;
+}
+
+async function ensureColumn(connection, dbName, tableName, columnName, definition) {
+  const exists = await columnExists(connection, dbName, tableName, columnName);
+  if (exists) return false;
+  console.log(`[Migration] Adding column ${tableName}.${columnName}...`);
+  await connection.query(`ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${definition}`);
+  return true;
+}
+
+async function ensureIndex(connection, dbName, tableName, indexName, clause) {
+  const exists = await indexExists(connection, dbName, tableName, indexName);
+  if (exists) return false;
+  console.log(`[Migration] Adding index ${indexName} on ${tableName}...`);
+  await connection.query(`ALTER TABLE \`${tableName}\` ADD ${clause}`);
+  return true;
+}
+
+async function applyIncrementalMigrations(connection, dbName) {
+  // Shifts runtime columns
+  await ensureColumn(connection, dbName, 'Shifts', 'approval_status', "ENUM('DRAFT', 'PENDING_APPROVAL', 'APPROVED') NOT NULL DEFAULT 'APPROVED'");
+  await ensureColumn(connection, dbName, 'Shifts', 'submitted_by', 'VARCHAR(50) NULL');
+  await ensureColumn(connection, dbName, 'Shifts', 'approved_by', 'VARCHAR(50) NULL');
+  await ensureColumn(connection, dbName, 'Shifts', 'approved_at', 'DATETIME NULL');
+  await ensureColumn(connection, dbName, 'Shifts', 'scheduled_end_time', 'DATETIME NULL');
+  await ensureColumn(connection, dbName, 'Shifts', 'is_overrun', 'BOOLEAN NOT NULL DEFAULT FALSE');
+  await ensureColumn(connection, dbName, 'Shifts', 'overrun_minutes', 'INT NOT NULL DEFAULT 0');
+  await ensureColumn(connection, dbName, 'Shifts', 'overrun_reason', 'VARCHAR(100) NULL');
+  await ensureColumn(connection, dbName, 'Shifts', 'clinical_case_ref', 'VARCHAR(100) NULL');
+  await ensureColumn(connection, dbName, 'Shifts', 'overrun_notes', 'TEXT NULL');
+  await ensureColumn(connection, dbName, 'Shifts', 'overrun_approval_status', "ENUM('NOT_APPLICABLE', 'AUTO_APPROVED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'NOT_APPLICABLE'");
+  await ensureColumn(connection, dbName, 'Shifts', 'overrun_approved_by', 'VARCHAR(50) NULL');
+  await ensureColumn(connection, dbName, 'Shifts', 'overrun_approved_at', 'DATETIME NULL');
+  await ensureIndex(connection, dbName, 'Shifts', 'idx_shifts_approval_status', 'KEY `idx_shifts_approval_status` (`approval_status`)');
+  await ensureIndex(connection, dbName, 'Shifts', 'idx_shifts_overrun_status', 'KEY `idx_shifts_overrun_status` (`overrun_approval_status`)');
+
+  // Attendances overrun + payroll cutoff/settlement tracking
+  await ensureColumn(connection, dbName, 'Attendances', 'overrun_reason', 'VARCHAR(100) NULL');
+  await ensureColumn(connection, dbName, 'Attendances', 'clinical_case_ref', 'VARCHAR(100) NULL');
+  await ensureColumn(connection, dbName, 'Attendances', 'overrun_approval_status', "ENUM('NOT_APPLICABLE', 'AUTO_APPROVED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'NOT_APPLICABLE'");
+  await ensureColumn(connection, dbName, 'Attendances', 'overrun_approved_by', 'VARCHAR(50) NULL');
+  await ensureColumn(connection, dbName, 'Attendances', 'overrun_approved_at', 'DATETIME NULL');
+  await ensureColumn(connection, dbName, 'Attendances', 'settled_run_id', 'VARCHAR(36) NULL');
+  await ensureColumn(connection, dbName, 'Attendances', 'overtime_settled_run_id', 'VARCHAR(36) NULL');
+  await ensureIndex(connection, dbName, 'Attendances', 'idx_att_settled_run', 'KEY `idx_att_settled_run` (`settled_run_id`)');
+  await ensureIndex(connection, dbName, 'Attendances', 'idx_att_ot_settled_run', 'KEY `idx_att_ot_settled_run` (`overtime_settled_run_id`)');
+
+  // Pay_Rates increment columns
+  await ensureColumn(connection, dbName, 'Pay_Rates', 'last_salary_increment_date', 'DATE NULL');
+  await ensureColumn(connection, dbName, 'Pay_Rates', 'is_salary_increment_hidden', 'BOOLEAN NOT NULL DEFAULT FALSE');
+
+  // Payroll_Runs cutoff column
+  await ensureColumn(connection, dbName, 'Payroll_Runs', 'attendance_cutoff_at', 'DATETIME NULL');
+
+  // Shift_Handovers & Monthly_KPIs stale markers
+  await ensureColumn(connection, dbName, 'Shift_Handovers', 'is_stale', 'BOOLEAN NOT NULL DEFAULT FALSE');
+  await ensureColumn(connection, dbName, 'Shift_Handovers', 'stale_reason', 'VARCHAR(255) NULL');
+  await ensureColumn(connection, dbName, 'Monthly_KPIs', 'is_stale', 'BOOLEAN NOT NULL DEFAULT FALSE');
+  await ensureColumn(connection, dbName, 'Monthly_KPIs', 'stale_reason', 'VARCHAR(255) NULL');
+
+  // Surge_Dispatches generated unique lock columns (cross-dept exclusivity)
+  await ensureColumn(
+    connection,
+    dbName,
+    'Surge_Dispatches',
+    'active_dept_lock',
+    "VARCHAR(50) GENERATED ALWAYS AS (IF(`status` = 'IN_PROGRESS', `department_code`, NULL)) VIRTUAL"
+  );
+  await ensureColumn(
+    connection,
+    dbName,
+    'Surge_Dispatches',
+    'active_staff_lock',
+    "VARCHAR(50) GENERATED ALWAYS AS (IF(`status` = 'IN_PROGRESS' AND `response_status` NOT IN ('REJECTED', 'UNREACHABLE'), `selected_staff_id`, NULL)) VIRTUAL"
+  );
+  await ensureIndex(connection, dbName, 'Surge_Dispatches', 'uk_surge_active_dept', 'UNIQUE KEY `uk_surge_active_dept` (`active_dept_lock`)');
+  await ensureIndex(connection, dbName, 'Surge_Dispatches', 'uk_surge_active_staff', 'UNIQUE KEY `uk_surge_active_staff` (`active_staff_lock`)');
+
+  // Execute ENUM sync + backfill SQL file
+  const upgradeSqlPath = path.join(__dirname, '../../migrations/20261204_advisor_feedback_upgrades.sql');
+  if (fs.existsSync(upgradeSqlPath)) {
+    const upgradeSql = fs.readFileSync(upgradeSqlPath, 'utf8');
+    console.log('[Migration] Applying 20261204_advisor_feedback_upgrades.sql statements...');
+    await connection.query(upgradeSql);
+  }
+}
+
 async function runMigration() {
   console.log('====================================================');
   console.log(' Running Database Migration...');
@@ -29,15 +134,25 @@ async function runMigration() {
     ...(isCloudSsl ? { ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: false } } : {})
   });
 
+  const incrementalOnly = process.argv.includes('--incremental-only');
+
   try {
-    const schemaPath = path.join(__dirname, '../../schema.sql');
-    let sql = fs.readFileSync(schemaPath, 'utf8');
-    if (dbName !== 'hrm_db') {
-      sql = sql.replace(/`hrm_db`/g, `\`${dbName}\``);
+    if (!incrementalOnly) {
+      const schemaPath = path.join(__dirname, '../../schema.sql');
+      let sql = fs.readFileSync(schemaPath, 'utf8');
+      if (dbName !== 'hrm_db') {
+        sql = sql.replace(/`hrm_db`/g, `\`${dbName}\``);
+      }
+
+      console.log(`[Migration] Executing schema statements on database "${dbName}" (${dbHost})...`);
+      await connection.query(sql);
+    } else {
+      console.log(`[Migration] Running incremental-only upgrade on existing "${dbName}" (${dbHost})...`);
     }
 
-    console.log(`[Migration] Executing schema statements on database "${dbName}" (${dbHost})...`);
-    await connection.query(sql);
+    await connection.query(`USE \`${dbName}\``);
+    await applyIncrementalMigrations(connection, dbName);
+
     console.log('[Migration] Backend database migrated successfully!');
   } catch (error) {
     console.error('[Migration Failed]:', error);

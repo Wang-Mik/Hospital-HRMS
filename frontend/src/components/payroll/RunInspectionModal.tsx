@@ -113,7 +113,9 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               Kiểm Tra & Đối Soát Đợt Quyết Toán Lương
             </Modal.Title>
             <div className="text-muted font-mono" style={{ fontSize: '11px' }}>
-              {run ? `${run.id} (${run.start_date} - ${run.end_date}) | Trạng thái: ${run.status}` : runId}
+              {run
+                ? `${run.id} (${run.start_date} - ${run.end_date})${run.attendance_cutoff_at ? ` | Chốt công: ${String(run.attendance_cutoff_at).slice(0, 16)}` : ''} | Trạng thái: ${run.status}`
+                : runId}
             </div>
           </div>
         </div>
@@ -225,6 +227,21 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
                             <span className={s.import_source === 'ACCOUNTING_IMPORT' ? 'wd-badge-blue' : 'wd-badge-neutral'}>
                               {s.import_source === 'ACCOUNTING_IMPORT' ? 'Kế Toán Nhập' : 'Hệ Thống'}
                             </span>
+                            {Number(s.pending_overtime_hours || 0) > 0 && (
+                              <span className="text-warning fw-semibold font-mono" style={{ fontSize: '10.5px' }}>
+                                OT chờ duyệt: {s.pending_overtime_hours}h
+                              </span>
+                            )}
+                            {Number(s.deferred_post_cutoff_hours || 0) > 0 && (
+                              <span className="text-info fw-semibold font-mono" style={{ fontSize: '10.5px' }}>
+                                Chuyển kỳ sau cutoff: {s.deferred_post_cutoff_hours}h
+                              </span>
+                            )}
+                            {Number(s.retroactive_overtime_hours || 0) > 0 && (
+                              <span className="text-primary fw-semibold font-mono" style={{ fontSize: '10.5px' }}>
+                                OT truy lĩnh: +{s.retroactive_overtime_hours}h
+                              </span>
+                            )}
                             {s.discrepancy_warning && (
                               <span className="text-warning fw-semibold" style={{ fontSize: '11px' }}>
                                 {s.discrepancy_warning}
@@ -286,6 +303,16 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
         </div>
 
         <div className="d-flex flex-wrap gap-2">
+          {canApprove && run && ['DRAFT', 'PROCESSING', 'APPROVED'].includes(run.status) && (
+            <button
+              type="button"
+              className="wd-pill-btn-outline text-danger border-danger"
+              disabled={statusMutation.isPending}
+              onClick={() => statusMutation.mutate('CANCELLED')}
+            >
+              <span>Hủy Đợt &amp; Nhả Chốt Công</span>
+            </button>
+          )}
           {canApprove && run && run.status === 'PROCESSING' && (
             <button
               type="button"

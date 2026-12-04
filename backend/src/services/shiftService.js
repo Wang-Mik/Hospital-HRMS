@@ -1,6 +1,13 @@
 import { randomUUID } from 'crypto';
 import pool from '../db.js';
-import { optimizeClinicalRoster, CLINICAL_LICENSE_ROLES } from './rosterOptimizerService.js';
+import {
+  optimizeClinicalRoster,
+  validateCustomDraftRoster,
+  buildAutoShiftTemplates,
+  CLINICAL_LICENSE_ROLES
+} from './rosterOptimizerService.js';
+import { doesLeaveOverlapShift } from '../utils/leaveOverlap.js';
+import { mapDbConcurrencyError } from '../utils/dbTx.js';
 
 const DEPT_ID_TO_CODE = {
   1: 'DEP-EMERG',
@@ -44,6 +51,22 @@ function offsetDateString(dateStr, days) {
   return `${resY}-${resM}-${resD}`;
 }
 
+function computeRosterSnapshotToken(existingShiftMap, leaveMap, rawStaff) {
+  let shCount = 0;
+  let lastEnd = '';
+  for (const list of existingShiftMap.values()) {
+    shCount += list.length;
+    for (const s of list) {
+      if (s.end_time && s.end_time > lastEnd) lastEnd = s.end_time;
+    }
+  }
+  let lvCount = 0;
+  for (const list of leaveMap.values()) {
+    lvCount += list.length;
+  }
+  return `v1:sh=${shCount}:lv=${lvCount}:st=${rawStaff.length}:last=${lastEnd}`;
+}
+
 export const shiftService = {
   /**
    * Schedule a new shift with conflict overlap detection and consecutive night shift guard
@@ -82,7 +105,11 @@ export const shiftService = {
         (SELECT COUNT(*) FROM Leave_Requests lr 
          WHERE lr.staff_id = e.employee_code 
            AND lr.status IN ('APPROVED', 'DEPT_APPROVED') 
-           AND lr.start_date <= ? AND lr.end_date >= ?) as active_leave_count
+           AND lr.start_date <= ? AND lr.end_date >= ?) as active_leave_count,
+        (SELECT COUNT(*) FROM Surge_Dispatches sd
+         WHERE sd.selected_staff_id = e.employee_code
+           AND sd.status = 'IN_PROGRESS'
+           AND sd.response_status NOT IN ('REJECTED', 'UNREACHABLE')) as active_surge_count
        FROM Employees e 
        WHERE e.employee_code = ? 
        LIMIT 1`,
@@ -100,30 +127,43 @@ export const shiftService = {
 
     let restWarning = null;
 
-    // 1A. Constraint C3: Approved Leave Conflict Detection
+    // 1S. Active Cross-Department Surge Dispatch Lock
+    if (staffMember.active_surge_count !== undefined && Number(staffMember.active_surge_count) > 0) {
+      const err = new Error(
+        `Cán bộ ${staff_id} đang được khóa trong một phiên điều động khẩn cấp (Surge_Dispatches) chưa kết thúc. Không thể xếp chồng thêm ca mới.`
+      );
+      err.statusCode = 409;
+      err.code = 'STAFF_LOCKED_IN_SURGE';
+      throw err;
+    }
+
+    // 1A. Constraint C3: Approved Leave Conflict Detection (half-day aware)
     if (staffMember.active_leave_count !== undefined && Number(staffMember.active_leave_count) > 0) {
       const [leaveRows] = await pool.query(
-        `SELECT leave_type, start_date, end_date, reason 
+        `SELECT leave_type, start_date, end_date, day_part, reason 
          FROM Leave_Requests 
          WHERE staff_id = ? 
            AND status IN ('APPROVED', 'DEPT_APPROVED') 
-           AND start_date <= ? AND end_date >= ? 
-         LIMIT 1`,
+           AND start_date <= ? AND end_date >= ?`,
         [staff_id, shiftDateEnd, shiftDateStart]
       );
-      const lv = leaveRows && leaveRows[0] ? leaveRows[0] : {};
-      const leaveLabels = {
-        ANNUAL: 'Nghỉ phép năm',
-        SICK: 'Nghỉ ốm',
-        MATERNITY: 'Nghỉ thai sản',
-        UNPAID: 'Nghỉ không lương'
-      };
-      const leaveName = leaveLabels[lv.leave_type] || lv.leave_type || 'Nghỉ phép';
-      const err = new Error(`Xung đột lịch nghỉ: Cán bộ y tế ${staff_id} đang trong thời gian ${leaveName} đã được phê duyệt (từ ${lv.start_date} đến ${lv.end_date}). Không thể phân ca trực.`);
-      err.statusCode = 409;
-      err.code = 'STAFF_ON_LEAVE';
-      err.leave_conflict = lv;
-      throw err;
+      const overlappingLeave = (leaveRows || []).find((lv) =>
+        doesLeaveOverlapShift(lv, formattedStart, formattedEnd)
+      );
+      if (overlappingLeave) {
+        const leaveLabels = {
+          ANNUAL: 'Nghỉ phép năm',
+          SICK: 'Nghỉ ốm',
+          MATERNITY: 'Nghỉ thai sản',
+          UNPAID: 'Nghỉ không lương'
+        };
+        const leaveName = leaveLabels[overlappingLeave.leave_type] || overlappingLeave.leave_type || 'Nghỉ phép';
+        const err = new Error(`Xung đột lịch nghỉ: Cán bộ y tế ${staff_id} đang trong thời gian ${leaveName} đã được phê duyệt (từ ${overlappingLeave.start_date} đến ${overlappingLeave.end_date}). Không thể phân ca trực.`);
+        err.statusCode = 409;
+        err.code = 'STAFF_ON_LEAVE';
+        err.leave_conflict = overlappingLeave;
+        throw err;
+      }
     }
 
     // 1B. Constraint C1: Active Medical License (CCHN) Gating for Clinical Positions
@@ -152,7 +192,7 @@ export const shiftService = {
       SELECT id, start_time, end_time, shift_type 
       FROM Shifts 
       WHERE staff_id = ? 
-        AND status IN ('SCHEDULED', 'IN_PROGRESS')
+        AND status IN ('SCHEDULED', 'IN_PROGRESS', 'EMERGENCY_ACTIVE', 'ON_CALL')
         AND (
           (start_time < ? AND end_time > ?)
           OR (end_time >= ? AND start_time <= ?)
@@ -593,7 +633,11 @@ export const shiftService = {
       min_technicians,
       enable_auto_backfill = true,
       include_benchmark = true,
-      custom_shifts = null
+      custom_shifts = null,
+      policy_constraints = null,
+      deliberate_review_meta = null,
+      expected_shift_count_snapshot = null,
+      actor = null
     } = payload;
 
     if (!start_date || !end_date) {
@@ -665,9 +709,17 @@ export const shiftService = {
                 (SELECT COUNT(*) FROM Medical_Licenses ml
                  WHERE ml.employee_id = e.id
                    AND ml.verification_status = 'VERIFIED'
-                   AND ml.expiration_date >= ?) AS verified_license_count
+                   AND ml.expiration_date >= ?) AS verified_license_count,
+                (SELECT MIN(ml2.expiration_date) FROM Medical_Licenses ml2
+                 WHERE ml2.employee_id = e.id
+                   AND ml2.verification_status = 'VERIFIED') AS license_expiration_date,
+                (SELECT COUNT(*) FROM Surge_Dispatches sd
+                 WHERE sd.selected_staff_id = e.employee_code
+                   AND sd.status = 'IN_PROGRESS'
+                   AND sd.response_status NOT IN ('REJECTED', 'UNREACHABLE')) AS active_surge_count
          FROM Employees e
-         WHERE e.employee_code IN (?)`,
+         WHERE e.employee_code IN (?)
+           AND e.status = 'ACTIVE'`,
         [end_date, targetCodes]
       );
       rawStaff = selectedRows || [];
@@ -677,14 +729,27 @@ export const shiftService = {
                 (SELECT COUNT(*) FROM Medical_Licenses ml
                  WHERE ml.employee_id = e.id
                    AND ml.verification_status = 'VERIFIED'
-                   AND ml.expiration_date >= ?) AS verified_license_count
+                   AND ml.expiration_date >= ?) AS verified_license_count,
+                (SELECT MIN(ml2.expiration_date) FROM Medical_Licenses ml2
+                 WHERE ml2.employee_id = e.id
+                   AND ml2.verification_status = 'VERIFIED') AS license_expiration_date,
+                (SELECT COUNT(*) FROM Surge_Dispatches sd
+                 WHERE sd.selected_staff_id = e.employee_code
+                   AND sd.status = 'IN_PROGRESS'
+                   AND sd.response_status NOT IN ('REJECTED', 'UNREACHABLE')) AS active_surge_count
          FROM Employees e
          WHERE e.department_code = ?
-         LIMIT 40`,
+           AND e.status = 'ACTIVE'`,
         [end_date, resolvedDeptCode]
       );
       rawStaff = allDeptRows || [];
     }
+
+    const busySurgeSet = new Set(
+      rawStaff
+        .filter((emp) => emp && Number(emp.active_surge_count || 0) > 0)
+        .map((emp) => emp.employee_code)
+    );
 
     // Check if all clinical staff are unlicensed
     const allCodes = rawStaff.map((e) => e.employee_code).filter(Boolean);
@@ -705,12 +770,12 @@ export const shiftService = {
     const historyStatsMap = new Map();
     const historyStartStr = `${offsetDateString(start_date, -30)} 00:00:00`;
     const boundaryStartStr = `${offsetDateString(start_date, -2)} 00:00:00`;
-    const windowEndBoundary = `${offsetDateString(end_date, 1)} 07:00:00`;
+    const windowEndBoundary = `${offsetDateString(end_date, 2)} 07:00:00`;
 
     if (allCodes.length > 0) {
       try {
         const leaveRes = await pool.query(
-          `SELECT staff_id, leave_type, start_date, end_date
+          `SELECT staff_id, leave_type, start_date, end_date, day_part
            FROM Leave_Requests
            WHERE staff_id IN (?)
              AND status IN ('APPROVED', 'DEPT_APPROVED')
@@ -728,7 +793,12 @@ export const shiftService = {
             ? lv.end_date.toISOString().slice(0, 10)
             : String(lv.end_date || '').slice(0, 10);
           if (!leaveMap.has(lv.staff_id)) leaveMap.set(lv.staff_id, []);
-          leaveMap.get(lv.staff_id).push({ start_date: sDate, end_date: eDate, leave_type: lv.leave_type });
+          leaveMap.get(lv.staff_id).push({
+            start_date: sDate,
+            end_date: eDate,
+            leave_type: lv.leave_type,
+            day_part: lv.day_part || 'FULL'
+          });
         }
       } catch {
         // Ignore in minimal mock test environments
@@ -736,10 +806,10 @@ export const shiftService = {
 
       try {
         const shiftRes = await pool.query(
-          `SELECT id, staff_id, start_time, end_time, shift_type, status
+          `SELECT id, staff_id, start_time, end_time, shift_type, status, is_24h_on_call, department_code
            FROM Shifts
            WHERE staff_id IN (?)
-             AND status IN ('SCHEDULED', 'IN_PROGRESS', 'COMPLETED')
+             AND status IN ('SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'EMERGENCY_ACTIVE', 'ON_CALL')
              AND start_time < ?
              AND end_time > ?`,
           [allCodes, windowEndBoundary, historyStartStr]
@@ -764,13 +834,16 @@ export const shiftService = {
             if (dObj.getDay() === 0 || dObj.getDay() === 6) h.weekend_shifts_30d += 1;
           }
 
-          // Collect boundary (start_date - 2) & overlap window shifts
+          // Collect boundary (start_date - 2 -> end_date + 2) & overlap window shifts
           if (et > boundaryStartStr && sh.status !== 'CANCELLED') {
             if (!existingShiftMap.has(sh.staff_id)) existingShiftMap.set(sh.staff_id, []);
             existingShiftMap.get(sh.staff_id).push({
+              id: sh.id,
               start_time: st,
               end_time: et,
-              shift_type: sh.shift_type || 'MORNING'
+              shift_type: sh.shift_type || 'MORNING',
+              is_24h_on_call: Boolean(sh.is_24h_on_call),
+              department_code: sh.department_code
             });
           }
         }
@@ -778,6 +851,8 @@ export const shiftService = {
         // Ignore in minimal mock test environments
       }
     }
+
+    const currentSnapshotToken = computeRosterSnapshotToken(existingShiftMap, leaveMap, rawStaff);
 
     // 3. Build date sequence
     const dates = [];
@@ -790,54 +865,74 @@ export const shiftService = {
       curr.setDate(curr.getDate() + 1);
     }
 
-    // 4. WYSIWYG Custom Shifts Commit Mode (when user edited Preview and clicked Save)
+    // 4. WYSIWYG Custom / Deliberate Reviewed Shifts Commit Mode
     if (!preview_only && Array.isArray(custom_shifts) && custom_shifts.length > 0) {
-      const unlicensedSet = new Set(unlicensedList.map((u) => u.employee_code));
-      const customInserts = [];
-
-      for (const item of custom_shifts) {
-        const sId = item.staff_id;
-        const st = normalizeDateTime(item.start_time);
-        const et = normalizeDateTime(item.end_time);
-        if (!sId || !st || !et || st >= et) {
-          const err = new Error('Danh sách ca trực tùy chỉnh chứa dữ liệu thời gian hoặc mã nhân viên không hợp lệ.');
-          err.statusCode = 400;
-          throw err;
-        }
-        if (unlicensedSet.has(sId)) {
-          const err = new Error(`Vi phạm Gate C1: Cán bộ ${sId} chưa có Chứng chỉ hành nghề VERIFIED, không thể lưu ca trực.`);
-          err.statusCode = 409;
-          throw err;
-        }
-        const leaves = leaveMap.get(sId) || [];
-        const leaveHit = leaves.find((lv) => lv.start_date <= et.slice(0, 10) && lv.end_date >= st.slice(0, 10));
-        if (leaveHit) {
-          const err = new Error(`Vi phạm Gate C3: Cán bộ ${sId} đang trong kỳ nghỉ phép đã duyệt (${leaveHit.start_date} -> ${leaveHit.end_date}).`);
-          err.statusCode = 409;
-          throw err;
-        }
-        const existing = existingShiftMap.get(sId) || [];
-        const overlapHit = existing.find((sh) => sh.start_time < et && sh.end_time > st);
-        if (overlapHit) {
-          const err = new Error(`Xung đột lịch trực: Cán bộ ${sId} đã có ca trực trùng khung giờ ${st} - ${et}.`);
-          err.statusCode = 409;
-          throw err;
-        }
-
-        customInserts.push([
-          randomUUID(),
-          sId,
-          resolvedDeptCode,
-          st,
-          et,
-          item.shift_type || 'MORNING',
-          item.on_call_tier || 'CLINICAL',
-          item.team_code || 'TEAM_A',
-          0,
-          'SCHEDULED',
-          1
-        ]);
+      if (
+        expected_shift_count_snapshot &&
+        String(expected_shift_count_snapshot) !== currentSnapshotToken
+      ) {
+        const err = new Error(
+          'Dữ liệu lịch trực hoặc đơn nghỉ phép của khoa trên máy chủ vừa thay đổi kể từ lúc tạo bản nháp (STALE_PREVIEW). Vui lòng chạy kiểm toán đồng bộ trước khi phát hành.'
+        );
+        err.statusCode = 409;
+        err.code = 'STALE_PREVIEW';
+        throw err;
       }
+
+      const customMinCrew = (min_doctors !== null || min_nurses !== null || min_technicians !== null)
+        ? {
+            DOCTOR: Number(min_doctors ?? 1),
+            NURSE: Number(min_nurses ?? 2),
+            TECHNICIAN: Number(min_technicians ?? 0)
+          }
+        : null;
+
+      const draftValidation = validateCustomDraftRoster({
+        custom_shifts: custom_shifts.map((cs) => ({
+          ...cs,
+          start_time: normalizeDateTime(cs.start_time),
+          end_time: normalizeDateTime(cs.end_time)
+        })),
+        rawStaff,
+        dates,
+        templates: buildAutoShiftTemplates(rotation_model),
+        leaveMap,
+        existingShiftMap,
+        historyStatsMap,
+        busySurgeSet,
+        resolvedDeptCode,
+        rotationModel: rotation_model,
+        minCrewConfig: customMinCrew,
+        policyConstraints: policy_constraints || {}
+      });
+
+      if (!draftValidation.is_valid) {
+        const firstErr = draftValidation.audit.item_violations[0];
+        const vList = firstErr?.violations || [];
+        const hasC1 = vList.some((v) => v.includes('C1_CCHN'));
+        const gateLabel = hasC1 ? 'Vi phạm Gate C1 (CCHN)' : 'Vi phạm ràng buộc lịch trực';
+        const err = new Error(
+          `${gateLabel}: Bản nháp lịch trực còn ${draftValidation.audit.total_violations} lỗi (${firstErr?.staff_id || ''}: ${vList.join(', ')}). Không thể phát hành.`
+        );
+        err.statusCode = 409;
+        err.code = hasC1 ? 'GATE_C1_VIOLATION' : 'DRAFT_INVARIANT_VIOLATION';
+        err.audit = draftValidation.audit;
+        throw err;
+      }
+
+      const customInserts = draftValidation.shifts.map((item) => [
+        randomUUID(),
+        item.staff_id,
+        resolvedDeptCode,
+        item.start_time,
+        item.end_time,
+        item.shift_type || 'MORNING',
+        item.on_call_tier || 'CLINICAL',
+        item.team_code || 'TEAM_A',
+        0,
+        'SCHEDULED',
+        1
+      ]);
 
       if (customInserts.length > 0) {
         const insertSql = `
@@ -849,6 +944,29 @@ export const shiftService = {
         await pool.query(insertSql, [customInserts]);
       }
 
+      try {
+        await pool.execute(
+          `INSERT INTO Audit_Logs (id, actor_id, actor_name, action, resource_type, resource_id, new_values)
+           VALUES (?, ?, ?, 'AUTO_ROTATE_COMMIT', 'Shifts', ?, ?)`,
+          [
+            randomUUID(),
+            actor?.employee_code || actor?.username || 'ROSTER_COORDINATOR',
+            actor?.name || 'Quản lý Xếp lịch Khoa',
+            resolvedDeptCode,
+            JSON.stringify({
+              start_date,
+              end_date,
+              rotation_model,
+              count: customInserts.length,
+              deliberate_review_meta: deliberate_review_meta || null,
+              policy_constraints: policy_constraints || null
+            })
+          ]
+        );
+      } catch {
+        // Safe audit log fallback
+      }
+
       const modelDesc = is2Ca3Kip ? '2 ca 3 kíp (10h/14h)' : '3 ca 4 kíp (Sáng/Chiều/Đêm)';
       return {
         success: true,
@@ -857,7 +975,9 @@ export const shiftService = {
         rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
         department_code: resolvedDeptCode,
         committed_from_preview: true,
-        message: `Đã lưu thành công ${customInserts.length} ca trực từ bảng xem trước đã hiệu chỉnh (${modelDesc}).`
+        audit: draftValidation.audit,
+        snapshot_token: currentSnapshotToken,
+        message: `Đã phát hành thành công ${customInserts.length} ca trực từ bản nháp đã rà soát (${modelDesc}).`
       };
     }
 
@@ -876,12 +996,15 @@ export const shiftService = {
       rawStaff,
       manualTeams: totalManualAssigned > 0 ? resolvedManualTeams : null,
       dates,
+      teams: teamKeys,
       department_code: resolvedDeptCode,
       rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
       min_crew: minCrewConfig,
       leaveMap,
       existingShiftMap,
       historyStatsMap,
+      busySurgeSet,
+      policy_constraints: policy_constraints || {},
       enable_auto_backfill: Boolean(enable_auto_backfill),
       include_benchmark: Boolean(include_benchmark)
     });
@@ -925,6 +1048,7 @@ export const shiftService = {
         days_scheduled: dates.length,
         rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
         department_code: resolvedDeptCode,
+        snapshot_token: currentSnapshotToken,
         teams: optimized.teams,
         shifts: optimized.shifts,
         eligible_staff: optimized.eligible_staff,
@@ -932,6 +1056,8 @@ export const shiftService = {
         skipped_conflicts: optimized.skipped_conflicts,
         auto_backfills: optimized.auto_backfills,
         uncovered_gaps: optimized.uncovered_gaps,
+        decision_explanations: optimized.decision_explanations,
+        audit: optimized.audit,
         coverage_matrix: optimized.coverage_matrix,
         staff_workload: optimized.staff_workload,
         optimization_metrics: optimized.optimization_metrics,
@@ -970,12 +1096,206 @@ export const shiftService = {
       days_scheduled: dates.length,
       rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
       department_code: resolvedDeptCode,
+      snapshot_token: currentSnapshotToken,
       excluded_unlicensed: optimized.excluded_unlicensed,
       skipped_conflicts: optimized.skipped_conflicts,
       auto_backfills: optimized.auto_backfills,
       uncovered_gaps: optimized.uncovered_gaps,
+      decision_explanations: optimized.decision_explanations,
+      audit: optimized.audit,
       optimization_metrics: optimized.optimization_metrics,
       message: `Đã tự động xoay ${modelDesc} thành công ${validInserts.length} ca trực cho ${dates.length} ngày (Độ phủ ${optimized.optimization_metrics.coverage_rate_pct}%, Vá tự động ${optimized.auto_backfills.length} ca).`
+    };
+  },
+
+  /**
+   * Read-only validation & impact audit for browser-persisted drafts and re-imported Excel CSV rosters.
+   */
+  async validateDraftRoster(payload = {}) {
+    const {
+      department_code,
+      department_id,
+      start_date,
+      end_date,
+      rotation_model = '3CA_4KIP',
+      min_doctors = null,
+      min_nurses = null,
+      min_technicians = null,
+      custom_shifts = [],
+      policy_constraints = {},
+      expected_shift_count_snapshot = null
+    } = payload;
+
+    if (!start_date || !end_date || !Array.isArray(custom_shifts)) {
+      const err = new Error('start_date, end_date và custom_shifts là bắt buộc để kiểm toán nháp.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const resolvedDeptCode = department_code || resolveDeptCode(department_id);
+    const staffCodesFromDraft = Array.from(
+      new Set(custom_shifts.map((s) => s?.staff_id).filter(Boolean))
+    );
+
+    const [deptStaff] = await pool.query(
+      `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
+              (SELECT COUNT(*) FROM Medical_Licenses ml
+               WHERE ml.employee_id = e.id
+                 AND ml.verification_status = 'VERIFIED'
+                 AND ml.expiration_date >= ?) AS verified_license_count,
+              (SELECT MIN(ml2.expiration_date) FROM Medical_Licenses ml2
+               WHERE ml2.employee_id = e.id
+                 AND ml2.verification_status = 'VERIFIED') AS license_expiration_date,
+              (SELECT COUNT(*) FROM Surge_Dispatches sd
+               WHERE sd.selected_staff_id = e.employee_code
+                 AND sd.status = 'IN_PROGRESS'
+                 AND sd.response_status NOT IN ('REJECTED', 'UNREACHABLE')) AS active_surge_count
+       FROM Employees e
+       WHERE (e.department_code = ? OR e.employee_code IN (?))
+         AND e.status = 'ACTIVE'`,
+      [end_date, resolvedDeptCode, staffCodesFromDraft.length > 0 ? staffCodesFromDraft : ['__NONE__']]
+    );
+
+    const rawStaff = deptStaff || [];
+    const allCodes = rawStaff.map((e) => e.employee_code).filter(Boolean);
+    const busySurgeSet = new Set(
+      rawStaff
+        .filter((e) => Number(e.active_surge_count || 0) > 0)
+        .map((e) => e.employee_code)
+    );
+
+    const leaveMap = new Map();
+    const existingShiftMap = new Map();
+    const historyStatsMap = new Map();
+    const historyStartStr = `${offsetDateString(start_date, -30)} 00:00:00`;
+    const boundaryStartStr = `${offsetDateString(start_date, -2)} 00:00:00`;
+    const windowEndBoundary = `${offsetDateString(end_date, 2)} 07:00:00`;
+
+    if (allCodes.length > 0) {
+      try {
+        const leaveRes = await pool.query(
+          `SELECT staff_id, leave_type, start_date, end_date, day_part
+           FROM Leave_Requests
+           WHERE staff_id IN (?)
+             AND status IN ('APPROVED', 'DEPT_APPROVED')
+             AND start_date <= ?
+             AND end_date >= ?`,
+          [allCodes, offsetDateString(end_date, 1), start_date]
+        );
+        const leaveRows = Array.isArray(leaveRes) && Array.isArray(leaveRes[0]) ? leaveRes[0] : [];
+        for (const lv of leaveRows) {
+          if (!lv || !lv.staff_id) continue;
+          const sDate = lv.start_date instanceof Date ? lv.start_date.toISOString().slice(0, 10) : String(lv.start_date || '').slice(0, 10);
+          const eDate = lv.end_date instanceof Date ? lv.end_date.toISOString().slice(0, 10) : String(lv.end_date || '').slice(0, 10);
+          if (!leaveMap.has(lv.staff_id)) leaveMap.set(lv.staff_id, []);
+          leaveMap.get(lv.staff_id).push({
+            start_date: sDate,
+            end_date: eDate,
+            leave_type: lv.leave_type,
+            day_part: lv.day_part || 'FULL'
+          });
+        }
+      } catch {
+        // Minimal mock fallback
+      }
+
+      try {
+        const shiftRes = await pool.query(
+          `SELECT id, staff_id, start_time, end_time, shift_type, status, is_24h_on_call, department_code
+           FROM Shifts
+           WHERE staff_id IN (?)
+             AND status IN ('SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'EMERGENCY_ACTIVE', 'ON_CALL')
+             AND start_time < ?
+             AND end_time > ?`,
+          [allCodes, windowEndBoundary, historyStartStr]
+        );
+        const shiftRows = Array.isArray(shiftRes) && Array.isArray(shiftRes[0]) ? shiftRes[0] : [];
+        for (const sh of shiftRows) {
+          if (!sh || !sh.staff_id) continue;
+          const st = normalizeDateTime(sh.start_time);
+          const et = normalizeDateTime(sh.end_time);
+          if (!st || !et) continue;
+          if (st < `${start_date} 00:00:00`) {
+            if (!historyStatsMap.has(sh.staff_id)) {
+              historyStatsMap.set(sh.staff_id, { night_shifts_30d: 0, weekend_shifts_30d: 0, total_hours_30d: 0 });
+            }
+            const h = historyStatsMap.get(sh.staff_id);
+            const durMs = new Date(et.replace(' ', 'T')).getTime() - new Date(st.replace(' ', 'T')).getTime();
+            if (durMs > 0) h.total_hours_30d += durMs / (1000 * 60 * 60);
+            if (sh.shift_type === 'NIGHT') h.night_shifts_30d += 1;
+            const dObj = new Date(`${st.slice(0, 10)}T00:00:00`);
+            if (dObj.getDay() === 0 || dObj.getDay() === 6) h.weekend_shifts_30d += 1;
+          }
+          if (et > boundaryStartStr && sh.status !== 'CANCELLED') {
+            if (!existingShiftMap.has(sh.staff_id)) existingShiftMap.set(sh.staff_id, []);
+            existingShiftMap.get(sh.staff_id).push({
+              id: sh.id,
+              start_time: st,
+              end_time: et,
+              shift_type: sh.shift_type || 'MORNING',
+              is_24h_on_call: Boolean(sh.is_24h_on_call),
+              department_code: sh.department_code
+            });
+          }
+        }
+      } catch {
+        // Minimal mock fallback
+      }
+    }
+
+    const dates = [];
+    const start = new Date(`${start_date}T00:00:00`);
+    const end = new Date(`${end_date}T23:59:59`);
+    const curr = new Date(start);
+    while (curr <= end) {
+      const y = curr.getFullYear();
+      const m = String(curr.getMonth() + 1).padStart(2, '0');
+      const d = String(curr.getDate()).padStart(2, '0');
+      dates.push(`${y}-${m}-${d}`);
+      curr.setDate(curr.getDate() + 1);
+    }
+
+    const currentSnapshotToken = computeRosterSnapshotToken(existingShiftMap, leaveMap, rawStaff);
+    const isStaleAgainstDb = Boolean(
+      expected_shift_count_snapshot &&
+      String(expected_shift_count_snapshot) !== currentSnapshotToken
+    );
+
+    const hasCustomMinCrew =
+      min_doctors !== null || min_nurses !== null || min_technicians !== null;
+    const minCrewConfig = hasCustomMinCrew
+      ? {
+          DOCTOR: Number(min_doctors ?? 0),
+          NURSE: Number(min_nurses ?? 0),
+          TECHNICIAN: Number(min_technicians ?? 0)
+        }
+      : null;
+
+    const validated = validateCustomDraftRoster({
+      custom_shifts: custom_shifts.map((cs) => ({
+        ...cs,
+        start_time: normalizeDateTime(cs.start_time),
+        end_time: normalizeDateTime(cs.end_time)
+      })),
+      rawStaff,
+      dates,
+      templates: buildAutoShiftTemplates(rotation_model),
+      leaveMap,
+      existingShiftMap,
+      historyStatsMap,
+      busySurgeSet,
+      resolvedDeptCode,
+      rotationModel: rotation_model,
+      minCrewConfig,
+      policyConstraints: policy_constraints || {}
+    });
+
+    return {
+      success: true,
+      department_code: resolvedDeptCode,
+      snapshot_token: currentSnapshotToken,
+      is_stale_against_db: isStaleAgainstDb,
+      ...validated
     };
   },
 
@@ -1100,29 +1420,249 @@ export const shiftService = {
   },
 
   /**
+   * Update an existing shift and cascade stale flags to uncompleted handovers & Monthly_KPIs.
+   * Rejects edits on COMPLETED shifts already settled into a payroll run.
+   */
+  async updateShift(id, data = {}, actor = {}) {
+    let connection = pool;
+    let isDedicated = false;
+    if (typeof pool.getConnection === 'function') {
+      try {
+        const conn = await pool.getConnection();
+        if (conn && typeof conn.threadId === 'number') {
+          connection = conn;
+          isDedicated = true;
+        } else if (conn && typeof conn.release === 'function') {
+          conn.release();
+        }
+      } catch {
+        connection = pool;
+      }
+    }
+
+    try {
+      if (isDedicated && typeof connection.beginTransaction === 'function') {
+        await connection.beginTransaction();
+      }
+
+      const [shiftRows] = await connection.query(
+        `SELECT s.*,
+          (SELECT a.settled_run_id FROM Attendances a WHERE a.shift_id = s.id AND a.settled_run_id IS NOT NULL LIMIT 1) AS settled_run_id
+         FROM Shifts s
+         WHERE s.id = ?
+         LIMIT 1
+         ${isDedicated ? 'FOR UPDATE' : ''}`,
+        [id]
+      );
+      if (!shiftRows || shiftRows.length === 0) {
+        const err = new Error(`Ca trực với ID "${id}" không tồn tại.`);
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const existing = shiftRows[0];
+      if (existing.status === 'COMPLETED' && existing.settled_run_id) {
+        const err = new Error(
+          `Ca trực "${id}" đã hoàn tất và chốt vào kỳ lương ${existing.settled_run_id}, không thể chỉnh sửa.`
+        );
+        err.statusCode = 409;
+        err.code = 'SHIFT_ALREADY_PAYROLLED';
+        throw err;
+      }
+
+      const nextStaffId = data.staff_id || existing.staff_id;
+      const nextDeptCode = data.department_code || resolveDeptCode(data.department_id, existing.department_code);
+      const nextStart = data.start_time ? normalizeDateTime(data.start_time) : normalizeDateTime(existing.start_time);
+      const nextEnd = data.end_time ? normalizeDateTime(data.end_time) : normalizeDateTime(existing.end_time);
+      const nextShiftType = data.shift_type || existing.shift_type;
+      const nextOnCallTier = data.on_call_tier || existing.on_call_tier;
+      const nextTeamCode = data.team_code || existing.team_code;
+      const nextIs24h = data.is_24h_on_call !== undefined ? Boolean(data.is_24h_on_call) : Boolean(existing.is_24h_on_call);
+      const nextStatus = data.status || existing.status;
+      const nextRequiresHandover = data.requires_handover !== undefined ? Boolean(data.requires_handover) : Boolean(existing.requires_handover);
+
+      if (nextStart >= nextEnd) {
+        const err = new Error('start_time must be earlier than end_time');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const staffOrTimeChanged =
+        nextStaffId !== existing.staff_id ||
+        nextStart !== normalizeDateTime(existing.start_time) ||
+        nextEnd !== normalizeDateTime(existing.end_time) ||
+        (nextStatus === 'CANCELLED' && existing.status !== 'CANCELLED');
+
+      if (nextStatus !== 'CANCELLED' && (nextStaffId !== existing.staff_id || nextStart !== normalizeDateTime(existing.start_time) || nextEnd !== normalizeDateTime(existing.end_time))) {
+        const [leaves] = await connection.query(
+          `SELECT leave_type, start_date, end_date, day_part FROM Leave_Requests
+           WHERE staff_id = ? AND status IN ('APPROVED', 'DEPT_APPROVED')
+             AND start_date <= ? AND end_date >= ?`,
+          [nextStaffId, nextEnd.slice(0, 10), nextStart.slice(0, 10)]
+        );
+        const conflictLv = (leaves || []).find((lv) => doesLeaveOverlapShift(lv, nextStart, nextEnd));
+        if (conflictLv) {
+          const err = new Error(`Nhân sự ${nextStaffId} đã có đơn nghỉ phép được duyệt trùng khung giờ ca trực.`);
+          err.statusCode = 409;
+          err.code = 'STAFF_ON_LEAVE';
+          throw err;
+        }
+
+        const [overlaps] = await connection.query(
+          `SELECT id, start_time, end_time FROM Shifts
+           WHERE id != ? AND staff_id = ?
+             AND status IN ('SCHEDULED', 'IN_PROGRESS', 'EMERGENCY_ACTIVE', 'ON_CALL')
+             AND start_time < ? AND end_time > ?`,
+          [id, nextStaffId, nextEnd, nextStart]
+        );
+        if (overlaps && overlaps.length > 0) {
+          const err = new Error(`Nhân sự ${nextStaffId} bị trùng lịch với ca ${overlaps[0].id}.`);
+          err.statusCode = 409;
+          err.code = 'SHIFT_CONFLICT';
+          throw err;
+        }
+      }
+
+      await connection.execute(
+        `UPDATE Shifts SET
+           staff_id = ?,
+           department_code = ?,
+           start_time = ?,
+           end_time = ?,
+           scheduled_end_time = COALESCE(scheduled_end_time, ?),
+           shift_type = ?,
+           on_call_tier = ?,
+           team_code = ?,
+           is_24h_on_call = ?,
+           status = ?,
+           requires_handover = ?,
+           updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [
+          nextStaffId,
+          nextDeptCode,
+          nextStart,
+          nextEnd,
+          nextEnd,
+          nextShiftType,
+          nextOnCallTier,
+          nextTeamCode,
+          nextIs24h,
+          nextStatus,
+          nextRequiresHandover,
+          id
+        ]
+      );
+
+      if (staffOrTimeChanged) {
+        const staleMsg =
+          nextStatus === 'CANCELLED'
+            ? `Ca trực ${id} đã bị hủy bởi ${actor?.employee_code || 'quản lý'}.`
+            : `Ca trực ${id} vừa được điều chỉnh nhân sự hoặc khung giờ.`;
+
+        await connection.execute(
+          `UPDATE Shift_Handovers
+           SET is_stale = TRUE,
+               stale_reason = ?
+           WHERE (outgoing_shift_id = ? OR incoming_shift_id = ?)
+             AND status != 'COMPLETED'`,
+          [staleMsg, id, id]
+        );
+
+        const impactedStaff = Array.from(new Set([existing.staff_id, nextStaffId].filter(Boolean)));
+        const impactedMonths = Array.from(
+          new Set([normalizeDateTime(existing.start_time).slice(0, 7), nextStart.slice(0, 7)].filter(Boolean))
+        );
+        for (const sid of impactedStaff) {
+          for (const kpiMonth of impactedMonths) {
+            await connection.execute(
+              `UPDATE Monthly_KPIs
+               SET is_stale = TRUE,
+                   status = 'REVIEW_STALE',
+                   stale_reason = ?
+               WHERE staff_id = ? AND kpi_month = ?`,
+              [staleMsg, sid, kpiMonth]
+            );
+          }
+        }
+      }
+
+      if (isDedicated && typeof connection.commit === 'function') {
+        await connection.commit();
+      }
+
+      return await this.getShiftById(id);
+    } catch (error) {
+      if (isDedicated && typeof connection.rollback === 'function') {
+        await connection.rollback().catch(() => {});
+      }
+      throw mapDbConcurrencyError(error);
+    } finally {
+      if (isDedicated && typeof connection.release === 'function') {
+        connection.release();
+      }
+    }
+  },
+
+  /**
    * Delete or cancel shift by ID.
    * If clinical handovers or attendances exist, safely soft-deletes (status = 'CANCELLED')
-   * to preserve patient safety audit trail and legal medical records.
+   * and cascades stale markers to uncompleted handovers & Monthly_KPIs.
    */
   async deleteShift(id) {
     const auditRes = await pool.query(
       `SELECT 
         (SELECT COUNT(*) FROM Shift_Handovers WHERE outgoing_shift_id = ? OR incoming_shift_id = ?) as handover_count,
-        (SELECT COUNT(*) FROM Attendances WHERE shift_id = ?) as attendance_count`,
-      [id, id, id]
+        (SELECT COUNT(*) FROM Attendances WHERE shift_id = ?) as attendance_count,
+        (SELECT staff_id FROM Shifts WHERE id = ? LIMIT 1) as staff_id,
+        (SELECT DATE_FORMAT(start_time, '%Y-%m') FROM Shifts WHERE id = ? LIMIT 1) as shift_month,
+        (SELECT settled_run_id FROM Attendances WHERE shift_id = ? AND settled_run_id IS NOT NULL LIMIT 1) as settled_run_id`,
+      [id, id, id, id, id, id]
     );
     const auditRows = (auditRes && Array.isArray(auditRes[0])) ? auditRes[0] : (Array.isArray(auditRes) ? auditRes : []);
+    const meta = auditRows && auditRows[0] ? auditRows[0] : {};
 
-    const hasLogs = auditRows && auditRows[0] && (auditRows[0].handover_count > 0 || auditRows[0].attendance_count > 0);
+    if (meta.settled_run_id) {
+      const err = new Error(`Ca trực "${id}" đã được chấm công và chốt lương trong kỳ ${meta.settled_run_id}, không thể xóa.`);
+      err.statusCode = 409;
+      err.code = 'SHIFT_ALREADY_PAYROLLED';
+      throw err;
+    }
+
+    const hasLogs = meta.handover_count > 0 || meta.attendance_count > 0;
+    let changed = false;
     if (hasLogs) {
       const updateRes = await pool.query('UPDATE Shifts SET status = "CANCELLED" WHERE id = ?', [id]);
       const updateObj = (updateRes && Array.isArray(updateRes)) ? updateRes[0] : updateRes;
-      return updateObj ? updateObj.affectedRows > 0 : true;
+      changed = updateObj ? updateObj.affectedRows > 0 : true;
+    } else {
+      const deleteRes = await pool.query('DELETE FROM Shifts WHERE id = ?', [id]);
+      const deleteObj = (deleteRes && Array.isArray(deleteRes)) ? deleteRes[0] : deleteRes;
+      changed = deleteObj ? deleteObj.affectedRows > 0 : true;
     }
 
-    const deleteRes = await pool.query('DELETE FROM Shifts WHERE id = ?', [id]);
-    const deleteObj = (deleteRes && Array.isArray(deleteRes)) ? deleteRes[0] : deleteRes;
-    return deleteObj ? deleteObj.affectedRows > 0 : true;
+    // Cascade stale review flags cleanly (ignores minimal test mocks gracefully)
+    try {
+      const staleReason = `Ca trực ${id} đã bị hủy hoặc xóa.`;
+      await pool.execute(
+        `UPDATE Shift_Handovers
+         SET is_stale = TRUE, stale_reason = ?
+         WHERE (outgoing_shift_id = ? OR incoming_shift_id = ?) AND status != 'COMPLETED'`,
+        [staleReason, id, id]
+      );
+      if (meta.staff_id && meta.shift_month) {
+        await pool.execute(
+          `UPDATE Monthly_KPIs
+           SET is_stale = TRUE, status = 'REVIEW_STALE', stale_reason = ?
+           WHERE staff_id = ? AND kpi_month = ?`,
+          [staleReason, meta.staff_id, meta.shift_month]
+        );
+      }
+    } catch {
+      // Safe fallback in minimal Jest mock environments
+    }
+
+    return changed;
   },
 
   /**
@@ -1679,7 +2219,10 @@ export const shiftService = {
       }
 
       const [shiftRows] = await connection.query(
-        'SELECT * FROM Shifts WHERE id = ? FOR UPDATE',
+        `SELECT s.*,
+          (SELECT a.overtime_settled_run_id FROM Attendances a WHERE a.shift_id = s.id AND a.overtime_settled_run_id IS NOT NULL LIMIT 1) AS overtime_settled_run_id
+         FROM Shifts s
+         WHERE s.id = ? FOR UPDATE`,
         [shiftId]
       );
 
@@ -1690,8 +2233,22 @@ export const shiftService = {
       }
 
       const shift = shiftRows[0];
+      if (shift.overtime_settled_run_id) {
+        const err = new Error(
+          `Giờ vượt trực của ca "${shiftId}" đã được quyết toán vào kỳ lương ${shift.overtime_settled_run_id}, không thể đảo ngược trạng thái.`
+        );
+        err.statusCode = 409;
+        err.code = 'OVERTIME_ALREADY_SETTLED';
+        throw err;
+      }
+
       const finalDecision = decision === 'REJECTED' ? 'REJECTED' : 'APPROVED';
-      const finalMinutes = adjusted_minutes !== null ? Number(adjusted_minutes) : Number(shift.overrun_minutes || 0);
+      const finalMinutes =
+        finalDecision === 'REJECTED'
+          ? 0
+          : adjusted_minutes !== null
+            ? Number(adjusted_minutes)
+            : Number(shift.overrun_minutes || 0);
       const approverId = actor?.employee_code || actor?.id || 'HEAD_OF_DEPT';
 
       // 1. Cập nhật Shifts
@@ -1707,16 +2264,36 @@ export const shiftService = {
         [finalDecision, approverId, finalMinutes, approverId, notes || 'Đã xác nhận giờ vượt trực chuyên môn', shiftId]
       );
 
-      // 2. Cập nhật Attendances tương ứng
+      // 2. Cập nhật Attendances tương ứng (gỡ status OVERTIME nếu REJECTED)
       await connection.execute(
         `UPDATE Attendances SET 
            overrun_approval_status = ?,
            overrun_approved_by = ?,
            overrun_approved_at = CURRENT_TIMESTAMP,
-           overtime_minutes = ?
+           overtime_minutes = ?,
+           attendance_status = CASE
+             WHEN ? = 'REJECTED' AND attendance_status = 'OVERTIME' THEN 'PRESENT'
+             ELSE attendance_status
+           END
          WHERE shift_id = ?`,
-        [finalDecision, approverId, finalMinutes, shiftId]
+        [finalDecision, approverId, finalMinutes, finalDecision, shiftId]
       );
+
+      // Mark Monthly_KPIs as stale if overrun hours changed after KPI evaluation
+      try {
+        const kpiMonth = shift.start_time ? normalizeDateTime(shift.start_time).slice(0, 7) : null;
+        if (shift.staff_id && kpiMonth) {
+          await connection.execute(
+            `UPDATE Monthly_KPIs
+             SET is_stale = TRUE, status = 'REVIEW_STALE',
+                 stale_reason = ?
+             WHERE staff_id = ? AND kpi_month = ?`,
+            [`Giờ vượt trực của ca ${shiftId} vừa được cập nhật (${finalDecision}).`, shift.staff_id, kpiMonth]
+          );
+        }
+      } catch {
+        // Safe in mocked unit tests
+      }
 
       // 3. Log Audit
       try {
@@ -1866,7 +2443,32 @@ export const shiftService = {
    */
   async approveDepartmentShifts(payload, actor = {}) {
     const { department_code, shift_ids, date_range } = payload;
-    let sql = `UPDATE Shifts SET approval_status = 'APPROVED', approved_by = ?, approved_at = NOW() WHERE approval_status = 'PENDING_APPROVAL'`;
+    let sql = `
+      UPDATE Shifts
+      SET approval_status = 'APPROVED', approved_by = ?, approved_at = NOW()
+      WHERE approval_status = 'PENDING_APPROVAL'
+        AND NOT EXISTS (
+          SELECT 1 FROM Leave_Requests lr
+          WHERE lr.staff_id = Shifts.staff_id
+            AND lr.status IN ('APPROVED', 'DEPT_APPROVED')
+            AND Shifts.start_time < TIMESTAMP(
+              lr.end_date,
+              CASE lr.day_part
+                WHEN 'FIRST_HALF' THEN '12:30:00'
+                WHEN 'SECOND_HALF' THEN '21:00:00'
+                ELSE '23:59:59'
+              END
+            )
+            AND Shifts.end_time > TIMESTAMP(
+              lr.start_date,
+              CASE lr.day_part
+                WHEN 'FIRST_HALF' THEN '07:00:00'
+                WHEN 'SECOND_HALF' THEN '13:30:00'
+                ELSE '00:00:00'
+              END
+            )
+        )
+    `;
     const params = [actor.employee_code || 'EMP-DOC-001'];
 
     if (department_code && department_code !== 'ALL') {
@@ -1883,6 +2485,29 @@ export const shiftService = {
     }
 
     const [res] = await pool.query(sql, params);
+    if (res && res.affectedRows === 0 && Array.isArray(shift_ids) && shift_ids.length > 0) {
+      try {
+        const [conflicted] = await pool.query(
+          `SELECT s.id, s.staff_id FROM Shifts s
+           JOIN Leave_Requests lr ON lr.staff_id = s.staff_id AND lr.status IN ('APPROVED', 'DEPT_APPROVED')
+           WHERE s.id IN (?)
+             AND s.start_time < TIMESTAMP(lr.end_date, CASE lr.day_part WHEN 'FIRST_HALF' THEN '12:30:00' WHEN 'SECOND_HALF' THEN '21:00:00' ELSE '23:59:59' END)
+             AND s.end_time > TIMESTAMP(lr.start_date, CASE lr.day_part WHEN 'FIRST_HALF' THEN '07:00:00' WHEN 'SECOND_HALF' THEN '13:30:00' ELSE '00:00:00' END)
+           LIMIT 1`,
+          [shift_ids]
+        );
+        if (conflicted && conflicted.length > 0) {
+          const err = new Error(
+            `Không thể duyệt ca ${conflicted[0].id}: nhân sự ${conflicted[0].staff_id} đã có đơn nghỉ phép được duyệt trùng khung giờ.`
+          );
+          err.statusCode = 409;
+          err.code = 'SHIFT_CONFLICTS_WITH_APPROVED_LEAVE';
+          throw err;
+        }
+      } catch (conflictErr) {
+        if (conflictErr && conflictErr.statusCode === 409) throw conflictErr;
+      }
+    }
 
     try {
       const { randomUUID } = await import('crypto');

@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS `Employees` (
   `work_location` VARCHAR(150) NOT NULL DEFAULT 'Cơ sở 1 - Khu Lâm sàng Trung tâm A',
   `office_location` VARCHAR(100) NOT NULL DEFAULT 'Phòng Trực A-302, Tầng 3',
   `department_code` VARCHAR(50) NULL,
-  `role` ENUM('SUPER_ADMIN', 'HOSPITAL_DIRECTOR', 'VICE_DIRECTOR', 'HEAD_OF_GENERAL_PLANNING', 'HEAD_OF_NURSING', 'HEAD_OF_HR', 'HR_MANAGER', 'HR_STAFF', 'DEPARTMENT_HEAD', 'DOCTOR', 'CHIEF_NURSE', 'NURSE', 'ADMIN_STAFF', 'IT_ADMIN', 'TECHNICIAN', 'STAFF') NOT NULL DEFAULT 'STAFF',
+  `role` ENUM('SUPER_ADMIN', 'HOSPITAL_DIRECTOR', 'VICE_DIRECTOR', 'HEAD_OF_GENERAL_PLANNING', 'HEAD_OF_NURSING', 'HEAD_OF_HR', 'HR_MANAGER', 'HR_STAFF', 'ACCOUNTANT', 'DEPARTMENT_HEAD', 'DOCTOR', 'CHIEF_NURSE', 'NURSE', 'ADMIN_STAFF', 'IT_ADMIN', 'TECHNICIAN', 'STAFF') NOT NULL DEFAULT 'STAFF',
   `specialty` VARCHAR(100) NULL,
   `hire_date` DATE NULL,
   `status` ENUM('ACTIVE', 'INACTIVE', 'SUSPENDED', 'ON_LEAVE') NOT NULL DEFAULT 'ACTIVE',
@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS `Shifts` (
   `is_24h_on_call` BOOLEAN NOT NULL DEFAULT FALSE,
   `status` ENUM(
     'SCHEDULED',
+    'PENDING_APPROVAL',
     'IN_PROGRESS',
     'COMPLETED',
     'CANCELLED',
@@ -211,6 +212,19 @@ CREATE TABLE IF NOT EXISTS `Shifts` (
     'RESTING_POST_NIGHT'
   ) NOT NULL DEFAULT 'SCHEDULED',
   `requires_handover` BOOLEAN NOT NULL DEFAULT TRUE,
+  `approval_status` ENUM('DRAFT', 'PENDING_APPROVAL', 'APPROVED') NOT NULL DEFAULT 'APPROVED',
+  `submitted_by` VARCHAR(50) NULL,
+  `approved_by` VARCHAR(50) NULL,
+  `approved_at` DATETIME NULL,
+  `scheduled_end_time` DATETIME NULL,
+  `is_overrun` BOOLEAN NOT NULL DEFAULT FALSE,
+  `overrun_minutes` INT NOT NULL DEFAULT 0,
+  `overrun_reason` VARCHAR(100) NULL,
+  `clinical_case_ref` VARCHAR(100) NULL,
+  `overrun_notes` TEXT NULL,
+  `overrun_approval_status` ENUM('NOT_APPLICABLE', 'AUTO_APPROVED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'NOT_APPLICABLE',
+  `overrun_approved_by` VARCHAR(50) NULL,
+  `overrun_approved_at` DATETIME NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -218,6 +232,8 @@ CREATE TABLE IF NOT EXISTS `Shifts` (
   KEY `idx_shifts_dept` (`department_code`),
   KEY `idx_shifts_time` (`start_time`, `end_time`),
   KEY `idx_shifts_status` (`status`),
+  KEY `idx_shifts_approval_status` (`approval_status`),
+  KEY `idx_shifts_overrun_status` (`overrun_approval_status`),
   KEY `idx_shifts_type` (`shift_type`),
   KEY `idx_shifts_tier` (`on_call_tier`),
   KEY `idx_shifts_team` (`team_code`),
@@ -260,6 +276,13 @@ CREATE TABLE IF NOT EXISTS `Attendances` (
   ) NOT NULL DEFAULT 'PRESENT',
   `overtime_minutes` INT NOT NULL DEFAULT 0,
   `handover_notes` TEXT NULL,
+  `overrun_reason` VARCHAR(100) NULL,
+  `clinical_case_ref` VARCHAR(100) NULL,
+  `overrun_approval_status` ENUM('NOT_APPLICABLE', 'AUTO_APPROVED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'NOT_APPLICABLE',
+  `overrun_approved_by` VARCHAR(50) NULL,
+  `overrun_approved_at` DATETIME NULL,
+  `settled_run_id` VARCHAR(36) NULL,
+  `overtime_settled_run_id` VARCHAR(36) NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -267,6 +290,8 @@ CREATE TABLE IF NOT EXISTS `Attendances` (
   KEY `idx_attendances_staff` (`staff_id`),
   KEY `idx_attendances_clock_in` (`clock_in_time`),
   KEY `idx_attendances_status` (`attendance_status`),
+  KEY `idx_att_settled_run` (`settled_run_id`),
+  KEY `idx_att_ot_settled_run` (`overtime_settled_run_id`),
   CONSTRAINT `fk_attendances_shift`
     FOREIGN KEY (`shift_id`)
     REFERENCES `Shifts` (`id`)
@@ -349,8 +374,10 @@ CREATE TABLE IF NOT EXISTS `Leave_Balances` (
 -- ------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `Pay_Rates` (
   `staff_id` VARCHAR(50) NOT NULL,
-  `base_hourly_rate` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+  `base_hourly_rate` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
   `tax_tier` VARCHAR(50) NOT NULL DEFAULT 'TIER_1',
+  `last_salary_increment_date` DATE NULL,
+  `is_salary_increment_hidden` BOOLEAN NOT NULL DEFAULT FALSE,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`staff_id`),
@@ -375,6 +402,7 @@ CREATE TABLE IF NOT EXISTS `Payroll_Runs` (
     'COMPLETED',
     'CANCELLED'
   ) NOT NULL DEFAULT 'DRAFT',
+  `attendance_cutoff_at` DATETIME NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -735,8 +763,11 @@ CREATE TABLE IF NOT EXISTS `Shift_Handovers` (
   `status` ENUM(
     'DRAFT',
     'PENDING_SIGNATURE',
-    'COMPLETED'
+    'COMPLETED',
+    'CANCELLED'
   ) NOT NULL DEFAULT 'COMPLETED',
+  `is_stale` BOOLEAN NOT NULL DEFAULT FALSE,
+  `stale_reason` VARCHAR(255) NULL,
   `logged_by` VARCHAR(50) NOT NULL,
   `acknowledged_by` VARCHAR(50) NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1020,7 +1051,9 @@ CREATE TABLE IF NOT EXISTS `Monthly_KPIs` (
   `kpi_grade` ENUM('GRADE_A', 'GRADE_B', 'GRADE_C', 'GRADE_D') NOT NULL DEFAULT 'GRADE_A',
   `evaluation_notes` TEXT NULL,
   `evaluated_by` VARCHAR(50) NULL,
-  `status` ENUM('DRAFT', 'SUBMITTED', 'APPROVED') NOT NULL DEFAULT 'APPROVED',
+  `status` ENUM('DRAFT', 'SUBMITTED', 'APPROVED', 'REVIEW_STALE') NOT NULL DEFAULT 'APPROVED',
+  `is_stale` BOOLEAN NOT NULL DEFAULT FALSE,
+  `stale_reason` VARCHAR(255) NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -1126,9 +1159,17 @@ CREATE TABLE IF NOT EXISTS `Surge_Dispatches` (
   `resolved_at` DATETIME NULL,
   `resolved_by` VARCHAR(50) NULL,
   `resolution_notes` TEXT NULL,
+  `active_dept_lock` VARCHAR(50) GENERATED ALWAYS AS (
+    IF(`status` = 'IN_PROGRESS', `department_code`, NULL)
+  ) VIRTUAL,
+  `active_staff_lock` VARCHAR(50) GENERATED ALWAYS AS (
+    IF(`status` = 'IN_PROGRESS' AND `response_status` NOT IN ('REJECTED', 'UNREACHABLE'), `selected_staff_id`, NULL)
+  ) VIRTUAL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_surge_active_dept` (`active_dept_lock`),
+  UNIQUE KEY `uk_surge_active_staff` (`active_staff_lock`),
   KEY `idx_surge_dept_status` (`department_code`, `status`),
   KEY `idx_surge_staff` (`selected_staff_id`),
   KEY `idx_surge_created` (`created_at`),

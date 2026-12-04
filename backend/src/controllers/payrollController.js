@@ -6,7 +6,7 @@ export const payrollController = {
    * POST /api/payroll/runs
    */
   async createPayrollRun(req, res) {
-    const { start_date, end_date, status = 'DRAFT' } = req.body;
+    const { start_date, end_date, status = 'DRAFT', attendance_cutoff_at = null } = req.body;
 
     if (!start_date || !end_date) {
       return res.status(400).json({
@@ -41,7 +41,12 @@ export const payrollController = {
     }
 
     try {
-      const data = await payrollService.createPayrollRun({ start_date, end_date, status });
+      const data = await payrollService.createPayrollRun({
+        start_date,
+        end_date,
+        status,
+        attendance_cutoff_at
+      });
       return res.status(201).json({
         success: true,
         message: 'Payroll run initiated successfully',
@@ -507,7 +512,7 @@ export const payrollController = {
    * POST /api/payroll/runs/generate
    */
   async generatePayrollRun(req, res) {
-    const { start_date, end_date } = req.body;
+    const { start_date, end_date, attendance_cutoff_at = null } = req.body;
 
     if (!start_date || !end_date) {
       return res.status(400).json({
@@ -517,7 +522,11 @@ export const payrollController = {
     }
 
     try {
-      const run = await payrollService.generatePayrollRunForPeriod(start_date, end_date);
+      const run = await payrollService.generatePayrollRunForPeriod(
+        start_date,
+        end_date,
+        attendance_cutoff_at
+      );
       return res.status(201).json({
         success: true,
         message: 'Payroll run and pay slips generated successfully.',

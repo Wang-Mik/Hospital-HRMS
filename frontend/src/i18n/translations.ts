@@ -2050,7 +2050,7 @@ export const translations = {
     // 2-step leave workflow
     'admin.status_submitted_pending': 'Đã nộp đơn (Chờ Trưởng khoa duyệt)',
     'admin.status_dept_approved': 'Trưởng khoa đã duyệt (Chờ HR xác nhận)',
-    'admin.status_hr_approved': 'Đã duyệt hoàn tất (Đã trừ quỹ phép)',
+    'admin.status_hr_approved': 'Đã duyệt',
     'admin.filter_dept_approved': 'Chờ HR Xác Nhận',
     'admin.btn_hr_confirm': 'Xác Nhận Hồ Sơ Viện',
     'admin.btn_dept_approve': 'Trưởng Khoa Phê Duyệt',
@@ -4112,7 +4112,7 @@ export const translations = {
     // 2-step leave workflow
     'admin.status_submitted_pending': 'Submitted (Pending Dept Head Review)',
     'admin.status_dept_approved': 'Dept Head Approved (Pending HR Confirmation)',
-    'admin.status_hr_approved': 'Officially Confirmed (Quota Deducted)',
+    'admin.status_hr_approved': 'Confirmed',
     'admin.filter_dept_approved': 'Pending HR Confirmation',
     'admin.btn_hr_confirm': 'Confirm Hospital File',
     'admin.btn_dept_approve': 'Dept Head Approve',

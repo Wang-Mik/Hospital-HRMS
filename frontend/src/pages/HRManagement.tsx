@@ -15,6 +15,7 @@ import {
   Building2,
   CreditCard,
   Calendar,
+  CalendarDays,
   Clock,
   Award,
   Plus,
@@ -47,6 +48,7 @@ import { kpiApi, MonthlyKpiRecord, IncidentCauseType } from '../api/kpiApi';
 import { useTranslation } from '../i18n/useTranslation';
 import { formatClinicalName } from '../utils/clinicalTitle';
 import { ConfirmModal, ConfirmDetailItem } from '../components/common/ConfirmModal';
+import { RosterStudioWorkspace } from '../components/RosterStudioWorkspace';
 import { useAuthStore } from '../store/authStore';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 
@@ -62,6 +64,7 @@ export const HRManagement: React.FC = () => {
     | 'contracts'
     | 'insurances'
     | 'licensing'
+    | 'roster_studio'
     | 'shifts_handover'
     | 'leaves'
     | 'monthly_kpis'
@@ -71,6 +74,7 @@ export const HRManagement: React.FC = () => {
     'contracts',
     'insurances',
     'licensing',
+    'roster_studio',
     'shifts_handover',
     'leaves',
     'monthly_kpis',
@@ -664,10 +668,10 @@ export const HRManagement: React.FC = () => {
         </Alert>
       )}
 
-      {/* HR Command Ribbon - 5 Live KPIs */}
+      {/* HR Command Ribbon - 4 Live KPIs */}
       <Row className="g-3 mb-4">
         {/* KPI 1: Staff */}
-        <Col xs={12} sm={6} lg={2} className="col-lg-2-4">
+        <Col xs={12} sm={6} lg={3}>
           <div className="wd-card p-3.5 h-100 border-start border-4 border-primary">
             <div className="d-flex align-items-center justify-content-between mb-2">
               <span className="text-muted small fw-semibold">{t('hr_portal.kpi_total_staff', 'Tổng Cán Bộ Y Tế')}</span>
@@ -692,7 +696,7 @@ export const HRManagement: React.FC = () => {
         </Col>
 
         {/* KPI 2: Pending Leaves */}
-        <Col xs={12} sm={6} lg={2} className="col-lg-2-4">
+        <Col xs={12} sm={6} lg={3}>
           <div className={`wd-card p-3.5 h-100 border-start border-4 ${kpis.pending_leaves > 0 ? 'border-warning' : 'border-secondary'}`}>
             <div className="d-flex align-items-center justify-content-between mb-2">
               <span className="text-muted small fw-semibold">{t('hr_portal.kpi_pending_leaves', 'Phép Chờ HR Duyệt')}</span>
@@ -712,7 +716,7 @@ export const HRManagement: React.FC = () => {
         </Col>
 
         {/* KPI 3: Licenses Expiry */}
-        <Col xs={12} sm={6} lg={2} className="col-lg-2-4">
+        <Col xs={12} sm={6} lg={3}>
           <div className={`wd-card p-3.5 h-100 border-start border-4 ${kpis.expiring_licenses_30d > 0 ? 'border-danger' : 'border-success'}`}>
             <div className="d-flex align-items-center justify-content-between mb-2">
               <span className="text-muted small fw-semibold">{t('hr_portal.kpi_cchn_expiring', 'CCHN Sắp Hết Hạn')}</span>
@@ -731,24 +735,8 @@ export const HRManagement: React.FC = () => {
           </div>
         </Col>
 
-        {/* KPI 4: Total Payroll Disbursed */}
-        <Col xs={12} sm={6} lg={2} className="col-lg-2-4">
-          <div className="wd-card p-3.5 h-100 border-start border-4 border-success">
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <span className="text-muted small fw-semibold">{t('hr_portal.kpi_total_disbursed', 'Quỹ Lương Đã Chi Trả')}</span>
-              <div className="p-1.5 rounded-2 bg-success bg-opacity-10 text-success">
-                <CreditCard size={16} />
-              </div>
-            </div>
-            <div className="h4 fw-bold text-success my-1 font-mono" style={{ fontSize: '18px' }}>
-              {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(kpis.total_disbursed_vnd))}
-            </div>
-            <div className="small text-muted mt-2">{t('admin.kpi_net_cumulative', 'Tổng tích lũy thực nhận')}</div>
-          </div>
-        </Col>
-
-        {/* KPI 5: Active Shifts & Handovers */}
-        <Col xs={12} sm={6} lg={2} className="col-lg-2-4">
+        {/* KPI 4: Active Shifts & Handovers */}
+        <Col xs={12} sm={6} lg={3}>
           <div className="wd-card p-3.5 h-100 border-start border-4 border-info">
             <div className="d-flex align-items-center justify-content-between mb-2">
               <span className="text-muted small fw-semibold">{t('hr_portal.kpi_active_shifts', 'Ca Trực & Giao Ca')}</span>
@@ -800,6 +788,15 @@ export const HRManagement: React.FC = () => {
           >
             <Award size={15} className="me-2" />
             {t('hr_portal.tab_licensing', 'Tuân Thủ CCHN')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{licenses.length}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`wd-tab-btn ${activeTab === 'roster_studio' ? 'active' : ''}`}
+            onClick={() => handleTabChange('roster_studio')}
+          >
+            <CalendarDays size={15} className="me-2" />
+            <span>{t('hr_portal.tab_roster_studio', 'Tạo Ca & Xếp Kíp 24/7')}</span>
           </button>
 
           <button
@@ -1210,24 +1207,41 @@ export const HRManagement: React.FC = () => {
         </div>
       )}
 
+      {/* TAB: ROSTER STUDIO (FULL-PAGE SHIFT CREATION & 24/7 AUTO-ROTATE) */}
+      {activeTab === 'roster_studio' && (
+        <div className="mb-4">
+          <RosterStudioWorkspace />
+        </div>
+      )}
+
       {/* TAB 3: SHIFTS & HANDOVERS */}
       {activeTab === 'shifts_handover' && (
         <div className="d-flex flex-column gap-4">
           <div className="wd-card p-3">
-            <div className="d-flex align-items-center justify-content-between mb-3">
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
               <div>
                 <h2 className="h5 fw-bold mb-1">{t('admin.shifts_schedule_title', 'Lịch Phân Ca Trực Khám Chữa Bệnh')}</h2>
                 <p className="text-muted small mb-0">
                   {t('admin.shifts_schedule_desc', 'Lập lịch trực y bác sĩ, phân bổ kíp trực khoa Cấp cứu, Hồi sức và các khoa phòng.')}
                 </p>
               </div>
-              <Link
-                to="/shifts"
-                className="wd-pill-btn-primary d-flex align-items-center gap-1.5 text-decoration-none"
-              >
-                <Calendar size={15} />
-                <span>{t('admin.btn_assign_shift', 'Mở Lịch Phân Ca & Trực')} -&gt;</span>
-              </Link>
+              <div className="d-flex align-items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('roster_studio')}
+                  className="btn btn-sm btn-primary text-white d-inline-flex align-items-center gap-1.5"
+                >
+                  <Plus size={15} />
+                  <span>Tạo Ca & Xếp Kíp 24/7</span>
+                </button>
+                <Link
+                  to="/shifts"
+                  className="wd-pill-btn-primary d-flex align-items-center gap-1.5 text-decoration-none"
+                >
+                  <Calendar size={15} />
+                  <span>{t('admin.btn_assign_shift', 'Mở Lịch Phân Ca & Trực')} -&gt;</span>
+                </Link>
+              </div>
             </div>
 
             <div className="table-responsive">
@@ -1999,6 +2013,13 @@ export const HRManagement: React.FC = () => {
                         <td>
                           <div className="h6 fw-bold font-mono mb-1 text-dark">{finalScore} / 100</div>
                           {getGradeBadge(cleanGrade)}
+                          {(kpi.is_stale || kpi.status === 'REVIEW_STALE') && (
+                            <div className="mt-1">
+                              <Badge bg="warning" text="dark" className="px-2 py-1">
+                                Cần Rà Soát Lại (Stale)
+                              </Badge>
+                            </div>
+                          )}
                         </td>
                         <td className="text-end">
                           <button
