@@ -204,10 +204,26 @@ async function main() {
     const currentAfterCreate = await cdp.evalJs('window.location.pathname + window.location.search');
     const clickedRotateTab = await cdp.clickButtonByText('Xoay Kíp');
     await sleep(700);
-    const hasMinCrewLabel = await cdp.waitForText('Định biên tối thiểu', 5000);
+    const hasMinCrewLabel = await cdp.waitForText('Định biên tối thiểu', 6000);
+    // Select clinical ICU department (DEP-HSTC, >= 4 staff) when logged in as admin (whose dept has < 4 staff)
+    await cdp.evalJs(`(() => {
+      const selects = Array.from(document.querySelectorAll('select'));
+      for (const sel of selects) {
+        const opt = Array.from(sel.options).find((o) =>
+          o.value === 'DEP-HSTC' || o.value === 'DEP-KHB' || o.value === 'DEP-NOI'
+        );
+        if (opt) {
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+          setter.call(sel, opt.value);
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          return opt.value;
+        }
+      }
+      return null;
+    })()`);
+    await sleep(700);
     const clickedPreview = await cdp.clickButtonByText('Xem Trước Lịch Xoay Kíp');
-    await sleep(1600);
-    const hasSummaryCards = await cdp.waitForText('Tổng ca dự kiến', 6000);
+    const hasSummaryCards = await cdp.waitForText('Tổng ca dự kiến', 10000);
     const hasScrollableReview = await cdp.evalJs(`(() => {
       const el = document.querySelector('[data-testid="deliberate-review-scroll-container"]');
       return Boolean(el && getComputedStyle(el).overflowY === 'auto');

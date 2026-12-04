@@ -81,6 +81,14 @@ async function applyIncrementalMigrations(connection, dbName) {
   // Payroll_Runs cutoff column
   await ensureColumn(connection, dbName, 'Payroll_Runs', 'attendance_cutoff_at', 'DATETIME NULL');
 
+  // Pay_Slips KPI bonus, deductions, import source & notes (sync older deployed schemas)
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'kpi_bonus', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'social_insurance', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'tax_deductions', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'other_deductions', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'import_source', "ENUM('SYSTEM_AUTO', 'ACCOUNTING_IMPORT', 'MANUAL') NOT NULL DEFAULT 'SYSTEM_AUTO'");
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'notes', 'VARCHAR(500) NULL');
+
   // Shift_Handovers & Monthly_KPIs stale markers
   await ensureColumn(connection, dbName, 'Shift_Handovers', 'is_stale', 'BOOLEAN NOT NULL DEFAULT FALSE');
   await ensureColumn(connection, dbName, 'Shift_Handovers', 'stale_reason', 'VARCHAR(255) NULL');
