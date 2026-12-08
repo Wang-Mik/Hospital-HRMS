@@ -11,6 +11,8 @@ export default {
   collectCoverageFrom: [
     'src/**/*.js',
     '!src/index.js',
-    '!src/migrate.js'
+    '!src/database/**',
+    '!src/migrations/**',
+    '!src/seeds/**'
   ]
 };

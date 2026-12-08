@@ -508,4 +508,123 @@ describe('Backend Payroll Routes & Controller Tests', () => {
       expect(res.body.success).toBe(true);
     });
   });
+
+  describe('Accounting Export, Bank Disbursement, Batch Import & Pay Rates CRUD', () => {
+    const signUser = (payload) => {
+      const secret = process.env.JWT_SECRET || 'test-jwt-secret-key-at-least-32-chars-long';
+      return jwt.sign(payload, secret, { expiresIn: '1h' });
+    };
+
+    it('exports run timesheets and bank disbursement summary with 404 guard', async () => {
+      const hrToken = signUser({ role: 'HR_MANAGER', employee_code: 'EMP-HR-001', username: 'hr.mgr' });
+
+      pool.query.mockResolvedValueOnce([[]]);
+      const nfExport = await request(app)
+        .get('/api/payroll/runs/run-404/export-timesheets')
+        .set('Authorization', `Bearer ${hrToken}`);
+      expect(nfExport.status).toBe(404);
+
+      pool.query
+        .mockResolvedValueOnce([[{ id: 'run-oct', start_date: '2026-10-01', end_date: '2026-10-31', status: 'DRAFT' }]])
+        .mockResolvedValueOnce([[{ staff_id: 'EMP-DOC-001', base_hours: 160 }]]);
+      const okExport = await request(app)
+        .get('/api/payroll/runs/run-oct/export-timesheets')
+        .set('Authorization', `Bearer ${hrToken}`);
+      expect(okExport.status).toBe(200);
+      expect(okExport.body.data.count).toBe(1);
+
+      pool.query
+        .mockResolvedValueOnce([[{ id: 'run-oct', start_date: '2026-10-01', end_date: '2026-10-31', status: 'APPROVED' }]])
+        .mockResolvedValueOnce([[
+          { payslip_id: 'ps-1', staff_id: 'EMP-DOC-001', staff_name: 'A Nguyen', net_pay: '18500000', payslip_status: 'CALCULATED' },
+          { payslip_id: 'ps-2', staff_id: 'EMP-NUR-001', staff_name: 'B Le', net_pay: '12000000', payslip_status: 'CALCULATED' }
+        ]])
+        .mockResolvedValueOnce([[{ staff_id: 'EMP-DOC-001', bank_name: 'Vietcombank', account_number: '0071001234', is_primary: 1 }]]);
+      const disb = await request(app)
+        .get('/api/payroll/runs/run-oct/bank-disbursement')
+        .set('Authorization', `Bearer ${hrToken}`);
+      expect(disb.status).toBe(200);
+      expect(disb.body.data.summary.ready_count).toBe(1);
+      expect(disb.body.data.summary.missing_bank_count).toBe(1);
+      expect(disb.body.data.summary.total_amount).toBe(30500000);
+    });
+
+    it('validates batch import duplicates/immutable runs/invalid staff (400/404/409) and imports slips (200)', async () => {
+      const accToken = signUser({ role: 'ACCOUNTANT', employee_code: 'EMP-ACC-001', username: 'acc.tckt' });
+
+      const dupBatch = await request(app)
+        .post('/api/payroll/runs/run-oct/import-slips')
+        .set('Authorization', `Bearer ${accToken}`)
+        .send({
+          slips: [
+            { staff_id: 'EMP-DOC-001', base_pay: 10000000, net_pay: 10000000 },
+            { staff_id: 'EMP-DOC-001', base_pay: 12000000, net_pay: 12000000 }
+          ]
+        });
+      expect(dupBatch.status).toBe(400);
+
+      pool.query.mockResolvedValueOnce([[]]);
+      const nf = await request(app)
+        .post('/api/payroll/runs/run-missing/import-slips')
+        .set('Authorization', `Bearer ${accToken}`)
+        .send({ slips: [{ staff_id: 'EMP-DOC-001', base_pay: 10000000, net_pay: 10000000 }] });
+      expect(nf.status).toBe(404);
+
+      pool.query.mockResolvedValueOnce([[{ id: 'run-locked', status: 'COMPLETED' }]]);
+      const locked = await request(app)
+        .post('/api/payroll/runs/run-locked/import-slips')
+        .set('Authorization', `Bearer ${accToken}`)
+        .send({ slips: [{ staff_id: 'EMP-DOC-001', base_pay: 10000000, net_pay: 10000000 }] });
+      expect(locked.status).toBe(409);
+
+      pool.query
+        .mockResolvedValueOnce([[{ id: 'run-oct', status: 'DRAFT', start_date: '2026-10-01', end_date: '2026-10-31' }]])
+        .mockResolvedValueOnce([[]]);
+      const badStaff = await request(app)
+        .post('/api/payroll/runs/run-oct/import-slips')
+        .set('Authorization', `Bearer ${accToken}`)
+        .send({ slips: [{ staff_id: 'EMP-NONEXIST', base_pay: 10000000, net_pay: 10000000 }] });
+      expect(badStaff.status).toBe(400);
+
+      pool.query
+        .mockResolvedValueOnce([[{ id: 'run-oct', status: 'DRAFT', start_date: '2026-10-01', end_date: '2026-10-31' }]])
+        .mockResolvedValueOnce([[{ employee_code: 'EMP-DOC-001' }]])
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[{ id: 'run-oct', status: 'PROCESSING', start_date: '2026-10-01', end_date: '2026-10-31' }]]);
+      pool.execute.mockResolvedValue([{ affectedRows: 1 }]);
+      const okImport = await request(app)
+        .post('/api/payroll/runs/run-oct/import-slips')
+        .set('Authorization', `Bearer ${accToken}`)
+        .send({
+          mode: 'REPLACE_RUN_SLIPS',
+          source_filename: 'bang_luong_t10.csv',
+          slips: [{ staff_id: 'EMP-DOC-001', base_pay: 15000000, net_pay: 14500000 }]
+        });
+      expect(okImport.status).toBe(201);
+      expect(okImport.body.data.imported_count).toBe(1);
+    });
+
+    it('reads all pay rates, single rate (200/null), and updates pay rate', async () => {
+      const hrToken = signUser({ role: 'HR_MANAGER', employee_code: 'EMP-HR-001', username: 'hr.mgr' });
+
+      pool.query.mockResolvedValueOnce([[{ employee_code: 'EMP-DOC-001', base_hourly_rate: 150000 }]]);
+      const allRates = await request(app).get('/api/payroll/rates').set('Authorization', `Bearer ${hrToken}`);
+      expect(allRates.status).toBe(200);
+      expect(allRates.body.count).toBe(1);
+
+      pool.query.mockResolvedValueOnce([[]]);
+      const nfRate = await request(app).get('/api/payroll/rates/EMP-404').set('Authorization', `Bearer ${hrToken}`);
+      expect(nfRate.status).toBe(200);
+      expect(nfRate.body.data).toBeNull();
+
+      pool.execute.mockResolvedValueOnce([{ affectedRows: 1 }]);
+      pool.query.mockResolvedValueOnce([[{ staff_id: 'EMP-DOC-001', base_hourly_rate: 185000, tax_tier: 'TIER_2' }]]);
+      const updRate = await request(app)
+        .put('/api/payroll/rates/EMP-DOC-001')
+        .set('Authorization', `Bearer ${hrToken}`)
+        .send({ base_hourly_rate: 185000, tax_tier: 'TIER_2' });
+      expect(updRate.status).toBe(200);
+      expect(updRate.body.data.base_hourly_rate).toBe(185000);
+    });
+  });
 });

@@ -2,6 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, BarChart3 } from 'lucide-react';
 import { shiftApi } from '../api/shiftApi';
+import { useTranslation } from '../i18n/useTranslation';
 
 interface ScenarioBenchmarkLabProps {
   liveBenchmark: any;
@@ -14,6 +15,7 @@ export const ScenarioBenchmarkLab: React.FC<ScenarioBenchmarkLabProps> = ({
   startDate,
   endDate
 }) => {
+  const { t } = useTranslation();
   const {
     data: threeScenarios,
     isFetching,
@@ -38,7 +40,7 @@ export const ScenarioBenchmarkLab: React.FC<ScenarioBenchmarkLabProps> = ({
             <span className="fw-semibold text-dark d-inline-flex align-items-center gap-1.5">
               <BarChart3 size={14} className="text-primary" />
               <span>
-                Đối chứng thuật toán S0..S3 trên dữ liệu thực tế của khoa ({startDate} -&gt; {endDate})
+                {t('benchmark.live_title')} ({startDate} -&gt; {endDate})
               </span>
             </span>
           </div>
@@ -47,21 +49,21 @@ export const ScenarioBenchmarkLab: React.FC<ScenarioBenchmarkLabProps> = ({
             <table className="table table-sm align-middle mb-0" style={{ fontSize: '11.5px' }}>
               <thead className="table-light">
                 <tr>
-                  <th>CHIẾN LƯỢC LẬP LỊCH (CÙNG RÀNG BUỘC C1--C5)</th>
-                  <th className="text-center">SỐ CA XẾP</th>
-                  <th className="text-center">KHOẢNG TRỐNG</th>
-                  <th className="text-center">BIÊN ĐỘ ĐÊM (MAX-MIN)</th>
-                  <th className="text-center">VI PHẠM C1--C5</th>
+                  <th>{t('benchmark.col_strategy')}</th>
+                  <th className="text-center">{t('benchmark.col_filled')}</th>
+                  <th className="text-center">{t('benchmark.col_gaps')}</th>
+                  <th className="text-center">{t('benchmark.col_night_spread')}</th>
+                  <th className="text-center">{t('benchmark.col_violations')}</th>
                 </tr>
               </thead>
               <tbody className="font-mono">
                 <tr className="table-secondary">
                   <td className="font-sans">
-                    S0: Xếp tay thủ công (Chi phí tra cứu ma trận)
+                    {t('benchmark.s0_label')}
                   </td>
                   <td className="text-center text-muted" colSpan={3}>
-                    Cần {liveStrategies.s0_manual_effort?.manual_cell_checks_required || 0} lượt kiểm tra tay (~
-                    {liveStrategies.s0_manual_effort?.estimated_minutes || 0} phút)
+                    {t('benchmark.s0_effort_prefix')} {liveStrategies.s0_manual_effort?.manual_cell_checks_required || 0} {t('benchmark.s0_effort_mid')}
+                    {liveStrategies.s0_manual_effort?.estimated_minutes || 0} {t('benchmark.s0_effort_suffix')}
                   </td>
                   <td className="text-center text-muted">-</td>
                 </tr>
@@ -90,10 +92,10 @@ export const ScenarioBenchmarkLab: React.FC<ScenarioBenchmarkLabProps> = ({
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
           <div>
             <div className="fw-semibold text-dark" style={{ fontSize: '12.5px' }}>
-              Phòng Thí Nghiệm 3 Kịch Bản Chuẩn (Đủ Nhân Sự / Thiếu Chuyên Môn / Cạnh Tranh Cao)
+              {t('benchmark.lab_title')}
             </div>
             <div className="text-muted" style={{ fontSize: '11px' }}>
-              Thực thi trực tiếp bộ giải Dynamic MRV + LCV + Ejection Repair + 2-Opt Swap đối chứng với S1 và S2.
+              {t('benchmark.lab_desc')}
             </div>
           </div>
           <button
@@ -104,7 +106,7 @@ export const ScenarioBenchmarkLab: React.FC<ScenarioBenchmarkLabProps> = ({
             onClick={() => refetch()}
           >
             <RefreshCw size={11} />
-            <span>{isFetching ? 'Đang chạy...' : 'Chạy Lại 3 Kịch Bản'}</span>
+            <span>{isFetching ? t('benchmark.running_btn') : t('benchmark.rerun_btn')}</span>
           </button>
         </div>
 
@@ -124,11 +126,11 @@ export const ScenarioBenchmarkLab: React.FC<ScenarioBenchmarkLabProps> = ({
                   <table className="table table-sm mb-0 bg-white" style={{ fontSize: '11px' }}>
                     <thead>
                       <tr>
-                        <th>Chiến lược</th>
-                        <th className="text-center">Số ca xếp</th>
-                        <th className="text-center">Thiếu ca</th>
-                        <th className="text-center">Biên độ đêm</th>
-                        <th className="text-center">Vi phạm</th>
+                        <th>{t('benchmark.tbl_strategy')}</th>
+                        <th className="text-center">{t('benchmark.tbl_filled')}</th>
+                        <th className="text-center">{t('benchmark.tbl_gaps')}</th>
+                        <th className="text-center">{t('benchmark.tbl_night')}</th>
+                        <th className="text-center">{t('benchmark.tbl_violations')}</th>
                       </tr>
                     </thead>
                     <tbody className="font-mono">

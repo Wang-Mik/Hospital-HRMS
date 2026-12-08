@@ -71,10 +71,7 @@ export const MainLayout: React.FC = () => {
                   </div>
 
                   <p className="text-muted mb-0" style={{ fontSize: '12px', lineHeight: 1.55 }}>
-                    {t(
-                      'common.hospital_tagline',
-                      'Hệ Thống Quản Lý Nhân Sự & Quy Trình Khám Chữa Bệnh Chuẩn Y Tế'
-                    )}
+                    {t('common.hospital_tagline')}
                   </p>
                 </div>
 

@@ -1,8 +1,11 @@
+import type { Language } from '../i18n/useLanguageStore';
+
 export type ShiftCategoryKey = 'OFFICE' | 'CA1' | 'CA2' | 'CA3' | 'OVERTIME' | 'LEADERSHIP';
 
 export interface ShiftCategoryMeta {
   key: ShiftCategoryKey;
   label: string;
+  labelEn: string;
   timeRange: string;
   color: string;
   defaultStart: string;
@@ -15,6 +18,7 @@ export const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   OFFICE: {
     key: 'OFFICE',
     label: 'Hành Chính',
+    labelEn: 'Admin Hours',
     timeRange: '07:30 - 16:30',
     color: '#1a73e8',
     defaultStart: '07:30',
@@ -24,6 +28,7 @@ export const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   CA1: {
     key: 'CA1',
     label: 'Ca 1: Sáng',
+    labelEn: 'Shift 1: Morning',
     timeRange: '07:00 - 14:00',
     color: '#f9ab00',
     defaultStart: '07:00',
@@ -33,6 +38,7 @@ export const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   CA2: {
     key: 'CA2',
     label: 'Ca 2: Chiều',
+    labelEn: 'Shift 2: Afternoon',
     timeRange: '14:00 - 21:00',
     color: '#137333',
     defaultStart: '14:00',
@@ -42,6 +48,7 @@ export const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   CA3: {
     key: 'CA3',
     label: 'Ca 3: Trực Đêm',
+    labelEn: 'Shift 3: Night Duty',
     timeRange: '21:00 - 07:00',
     color: '#7c3aed',
     defaultStart: '21:00',
@@ -51,6 +58,7 @@ export const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   OVERTIME: {
     key: 'OVERTIME',
     label: 'Ngoài Giờ',
+    labelEn: 'Overtime',
     timeRange: '16:30 - 20:00',
     color: '#e37400',
     defaultStart: '16:30',
@@ -60,6 +68,7 @@ export const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   LEADERSHIP: {
     key: 'LEADERSHIP',
     label: 'Trực Lãnh Đạo Viện',
+    labelEn: 'Executive On-Call',
     timeRange: '16:30 - 07:30',
     color: '#d93025',
     defaultStart: '16:30',
@@ -69,19 +78,64 @@ export const SHIFT_CATEGORIES: Record<ShiftCategoryKey, ShiftCategoryMeta> = {
   }
 };
 
+export function getShiftCategoryLabel(cat: ShiftCategoryKey, lang: Language = 'vi'): string {
+  const meta = SHIFT_CATEGORIES[cat];
+  if (!meta) return '';
+  return lang === 'en' ? meta.labelEn : meta.label;
+}
+
 /**
- * Returns role-aware Vietnamese shift labels aligned with clinical hospital operations.
+ * Returns role-aware localized shift labels aligned with clinical hospital operations.
  */
 export function getRoleAwareShiftLabel(
   cat: ShiftCategoryKey,
   role?: string,
-  deptCode?: string
+  deptCode?: string,
+  lang: Language = 'vi'
 ): string {
   const isDoctor = role === 'DOCTOR' || role === 'DEPARTMENT_HEAD';
   const isNurse = role === 'NURSE';
   const isTech = role === 'TECHNICIAN';
   const isPharm = deptCode === 'DEP-DUOC' || role === 'STAFF';
   const isHRorAdmin = role === 'HR_MANAGER' || role === 'SUPER_ADMIN' || deptCode === 'DEP-KHTH';
+
+  if (lang === 'en') {
+    switch (cat) {
+      case 'OFFICE':
+        if (isDoctor) return 'Outpatient Clinical Hours';
+        if (isNurse) return 'Nursing Admin Hours';
+        if (isTech) return 'Paraclinical Technical Hours';
+        if (isPharm) return 'Insurance Pharmacy Dispensing';
+        if (isHRorAdmin) return 'Hospital Administration';
+        return 'Regular Admin Hours';
+      case 'CA1':
+        if (isDoctor) return 'Shift 1: Morning (Clinical Rounds)';
+        if (isNurse) return 'Shift 1: Morning (Ward Care)';
+        if (isTech) return 'Shift 1: Morning (Imaging/Lab)';
+        return 'Shift 1: Morning';
+      case 'CA2':
+        if (isDoctor) return 'Shift 2: Afternoon (Clinical Rounds)';
+        if (isNurse) return 'Shift 2: Afternoon (Patient Monitoring)';
+        if (isTech) return 'Shift 2: Afternoon (Imaging/Lab)';
+        return 'Shift 2: Afternoon';
+      case 'CA3':
+        if (isDoctor) return 'Shift 3: Clinical Night Duty';
+        if (isNurse) return 'Shift 3: Nursing Night Duty';
+        if (isTech) return 'Shift 3: 24/7 Lab/Imaging Night Duty';
+        return 'Shift 3: Night Duty';
+      case 'OVERTIME':
+        if (isDoctor) return 'After-Hours Clinic';
+        if (isNurse) return 'Reinforced Nursing Overtime';
+        if (isTech) return 'Overtime Diagnostics';
+        if (isPharm) return 'Pharmacy Warehouse Standby';
+        if (isHRorAdmin) return 'After-Hours Operations';
+        return 'Overtime Shift';
+      case 'LEADERSHIP':
+        return 'Executive On-Call';
+      default:
+        return 'Duty Shift';
+    }
+  }
 
   switch (cat) {
     case 'OFFICE':

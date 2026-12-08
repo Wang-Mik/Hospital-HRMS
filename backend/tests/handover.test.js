@@ -235,4 +235,106 @@ describe('Backend Shift Handover Routes & Controller Tests', () => {
       expect(res.body.success).toBe(false);
     });
   });
+
+  describe('Extended Handover Filters, Draft Updates, Stale Guards & Checklists CRUD', () => {
+    it('supports full filter query params on GET /api/handovers and handles 500 catch', async () => {
+      pool.query.mockResolvedValueOnce([[{ id: 'h-flt', department_code: 'DEP-HSTC', doc_type: 'DIGITAL_LINK' }]]);
+      const ok = await request(app).get(
+        '/api/handovers?outgoing_shift_id=s1&incoming_shift_id=s2&department_code=DEP-HSTC&handover_category=SHIFT_HANDOVER&doc_type=DIGITAL_LINK&logged_by=EMP-DOC-001&acknowledged_by=EMP-DOC-002&status=PENDING_SIGNATURE&date=2026-10-01'
+      );
+      expect(ok.status).toBe(200);
+      expect(ok.body.count).toBe(1);
+
+      pool.query.mockRejectedValueOnce(new Error('Query failure'));
+      const err = await request(app).get('/api/handovers');
+      expect(err.status).toBe(500);
+    });
+
+    it('updates editable DRAFT handover fields, rejects stale handover updates (409), and returns 404 on unknown ID', async () => {
+      pool.query.mockResolvedValueOnce([[]]);
+      const notFound = await request(app).patch('/api/handovers/missing-id').send({ critical_notes: 'x' });
+      expect(notFound.status).toBe(404);
+
+      pool.query
+        .mockResolvedValueOnce([[{ id: 'h-stale', status: 'PENDING_SIGNATURE', is_stale: 1, stale_reason: 'Leave approved' }]])
+        .mockResolvedValueOnce([[]]);
+      const stale = await request(app).patch('/api/handovers/h-stale').send({ critical_notes: 'Edit stale' });
+      expect(stale.status).toBe(409);
+
+      const draftRow = { id: 'h-draft', status: 'DRAFT', logged_by: 'EMP-DOC-001', is_stale: 0 };
+      const updatedRow = { ...draftRow, status: 'PENDING_SIGNATURE', critical_notes: 'All stable' };
+      pool.query
+        .mockResolvedValueOnce([[draftRow]])
+        .mockResolvedValueOnce([[]])
+        .mockResolvedValueOnce([[updatedRow]])
+        .mockResolvedValueOnce([[]]);
+      pool.execute.mockResolvedValueOnce([{ affectedRows: 1 }]);
+
+      const ok = await request(app)
+        .patch('/api/handovers/h-draft')
+        .send({
+          outgoing_shift_id: 's1',
+          incoming_shift_id: 's2',
+          department_code: 'DEP-HSTC',
+          handover_category: 'SHIFT_HANDOVER',
+          doc_type: 'PHYSICAL_BOOK',
+          file_url: 'https://files.local/h1.pdf',
+          external_link: 'https://his.local/log/1',
+          physical_book_name: 'Sổ trực ICU Q4',
+          physical_book_page: '18',
+          physical_storage_location: 'Tủ trực tầng 2',
+          summary_metrics: { total_patients: 14, critical: 2 },
+          critical_notes: 'All stable',
+          status: 'PENDING_SIGNATURE',
+          logged_by: 'EMP-DOC-001',
+          acknowledged_by: 'EMP-DOC-002'
+        });
+      expect(ok.status).toBe(200);
+      expect(ok.body.data.status).toBe('PENDING_SIGNATURE');
+    });
+
+    it('rejects signing already COMPLETED or STALE handovers (409) and handles 404', async () => {
+      pool.query.mockResolvedValueOnce([[]]);
+      const nf = await request(app).post('/api/handovers/missing/sign').send({ acknowledged_by: 'EMP-DOC-002' });
+      expect(nf.status).toBe(404);
+
+      pool.query
+        .mockResolvedValueOnce([[{ id: 'h-done', status: 'COMPLETED', logged_by: 'EMP-DOC-001' }]])
+        .mockResolvedValueOnce([[]]);
+      const doneRes = await request(app).post('/api/handovers/h-done/sign').send({ acknowledged_by: 'EMP-DOC-002' });
+      expect(doneRes.status).toBe(409);
+
+      pool.query
+        .mockResolvedValueOnce([[{ id: 'h-st', status: 'PENDING_SIGNATURE', is_stale: 1, logged_by: 'EMP-DOC-001' }]])
+        .mockResolvedValueOnce([[]]);
+      const stRes = await request(app).post('/api/handovers/h-st/sign').send({ acknowledged_by: 'EMP-DOC-002' });
+      expect(stRes.status).toBe(409);
+    });
+
+    it('updates and deletes checklist items cleanly (200 & 404)', async () => {
+      pool.query
+        .mockResolvedValueOnce([[{ id: 'chk-1', item_description: 'Old', is_verified: 0 }]])
+        .mockResolvedValueOnce([[{ id: 'chk-1', item_description: 'Updated item', is_verified: 1 }]]);
+      pool.execute.mockResolvedValueOnce([{ affectedRows: 1 }]);
+      const upd = await request(app)
+        .patch('/api/handovers/checklists/chk-1')
+        .send({ item_description: 'Updated item', is_verified: true });
+      expect(upd.status).toBe(200);
+      expect(upd.body.data.is_verified).toBe(true);
+
+      pool.query.mockResolvedValueOnce([[]]);
+      const updMissing = await request(app)
+        .patch('/api/handovers/checklists/chk-missing')
+        .send({ is_verified: true });
+      expect(updMissing.status).toBe(404);
+
+      pool.execute.mockResolvedValueOnce([{ affectedRows: 1 }]);
+      const delOk = await request(app).delete('/api/handovers/checklists/chk-1');
+      expect(delOk.status).toBe(200);
+
+      pool.execute.mockResolvedValueOnce([{ affectedRows: 0 }]);
+      const delMissing = await request(app).delete('/api/handovers/checklists/chk-missing');
+      expect(delMissing.status).toBe(404);
+    });
+  });
 });

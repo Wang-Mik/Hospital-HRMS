@@ -128,7 +128,7 @@ export const TimeOffLeaves: React.FC = () => {
       setTimeout(() => setSuccessMsg(null), 4000);
     },
     onError: (err: any) => {
-      setSuccessMsg(`Lỗi: ${err.response?.data?.message || err.message}`);
+      setSuccessMsg(`${t('common.error')}: ${err.response?.data?.message || err.message}`);
     }
   });
 
@@ -554,14 +554,14 @@ export const TimeOffLeaves: React.FC = () => {
             <div>
               <h2 className="h6 fw-bold text-dark d-flex align-items-center gap-2 mb-1">
                 <Calendar size={18} className="text-primary" />
-                <span>{t('admin.dept_leave_approval_title', 'Xét Duyệt Đơn Nghỉ Phép Khoa')} ({user?.department_code || 'Khoa Lâm Sàng'})</span>
+                <span>{t('admin.dept_leave_approval_title')} ({user?.department_code || t('departments.clinical_dept')})</span>
               </h2>
               <p className="text-muted small mb-0">
-                {t('admin.dept_leave_approval_subtitle', 'Trưởng khoa xét duyệt đơn nghỉ phép của nhân sự thuộc khoa phòng mình quản lý.')}
+                {t('admin.dept_leave_approval_subtitle')}
               </p>
             </div>
             <span className="badge rounded-pill bg-primary bg-opacity-10 text-primary py-1.5 px-3 font-monospace">
-              {deptLeaves.filter((r: any) => r.status === 'PENDING').length} đơn chờ duyệt
+              {deptLeaves.filter((r: any) => r.status === 'PENDING').length} {t('timeoff.dept_pending_badge')}
             </span>
           </div>
 
@@ -569,23 +569,23 @@ export const TimeOffLeaves: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>Cán Bộ</th>
-                  <th>Loại Phép</th>
-                  <th>Thời Gian Nghỉ</th>
-                  <th>Số Ngày</th>
-                  <th>Lý Do</th>
-                  <th>Trạng Thái</th>
-                  <th className="text-end">Thao Tác</th>
+                  <th>{t('timeoff.col_staff')}</th>
+                  <th>{t('timeoff.col_leave_type')}</th>
+                  <th>{t('timeoff.col_dates')}</th>
+                  <th>{t('timeoff.col_days')}</th>
+                  <th>{t('timeoff.col_reason')}</th>
+                  <th>{t('timeoff.col_status')}</th>
+                  <th className="text-end">{t('timeoff.col_actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {isDeptLeavesLoading ? (
                   <tr>
-                    <td colSpan={7} className="text-center py-3 text-muted">Đang tải danh sách đơn nghỉ của khoa...</td>
+                    <td colSpan={7} className="text-center py-3 text-muted">{t('timeoff.dept_loading')}</td>
                   </tr>
                 ) : deptLeaves.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="text-center py-3 text-muted">Khoa chưa có đơn xin nghỉ phép nào.</td>
+                    <td colSpan={7} className="text-center py-3 text-muted">{t('timeoff.dept_empty')}</td>
                   </tr>
                 ) : (
                   deptLeaves.map((lr: any) => (
@@ -602,7 +602,7 @@ export const TimeOffLeaves: React.FC = () => {
                         {lr.end_date && lr.end_date !== lr.start_date && ` - ${lr.end_date?.slice(0, 10)}`}
                       </td>
                       <td>
-                        <strong>{lr.days_requested || (lr.day_part !== 'FULL' ? '0.5' : '1.0')} ngày</strong>
+                        <strong>{lr.days_requested || (lr.day_part !== 'FULL' ? '0.5' : '1.0')} {t('timeoff.days_unit')}</strong>
                       </td>
                       <td style={{ maxWidth: '180px' }} className="text-truncate small" title={lr.reason}>
                         {lr.reason || '-'}
@@ -611,13 +611,13 @@ export const TimeOffLeaves: React.FC = () => {
                         {(() => {
                           switch (lr.status) {
                             case 'PENDING':
-                              return <span className="badge bg-warning text-dark">Đã nộp (Chờ duyệt)</span>;
+                              return <span className="badge bg-warning text-dark">{t('timeoff.badge_submitted')}</span>;
                             case 'DEPT_APPROVED':
-                              return <span className="badge bg-info text-white">Đã duyệt (Chờ HR)</span>;
+                              return <span className="badge bg-info text-white">{t('timeoff.badge_dept_approved')}</span>;
                             case 'APPROVED':
-                              return <span className="badge bg-success text-white">Đã hoàn tất</span>;
+                              return <span className="badge bg-success text-white">{t('timeoff.badge_completed')}</span>;
                             case 'REJECTED':
-                              return <span className="badge bg-danger text-white">Từ chối</span>;
+                              return <span className="badge bg-danger text-white">{t('timeoff.badge_rejected')}</span>;
                             default:
                               return <span className="badge bg-secondary">{lr.status}</span>;
                           }
@@ -632,7 +632,7 @@ export const TimeOffLeaves: React.FC = () => {
                               disabled={deptLeaveActionMutation.isPending}
                               onClick={() => deptLeaveActionMutation.mutate({ id: lr.id, status: 'DEPT_APPROVED' })}
                             >
-                              Duyệt Đơn
+                              {t('timeoff.btn_approve')}
                             </button>
                             <button
                               type="button"
@@ -640,11 +640,11 @@ export const TimeOffLeaves: React.FC = () => {
                               disabled={deptLeaveActionMutation.isPending}
                               onClick={() => deptLeaveActionMutation.mutate({ id: lr.id, status: 'REJECTED' })}
                             >
-                              Từ Chối
+                              {t('timeoff.btn_reject')}
                             </button>
                           </div>
                         ) : (
-                          <span className="text-muted small">Đã xử lý</span>
+                          <span className="text-muted small">{t('timeoff.processed_lbl')}</span>
                         )}
                       </td>
                     </tr>

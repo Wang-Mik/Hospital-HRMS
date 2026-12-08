@@ -223,13 +223,13 @@ export const PayrollManagement: React.FC = () => {
       setIssueMessage('');
       setIssueFeedback({
         type: 'success',
-        text: `Đã gửi phản ánh sai sót tới ${res?.notified_count || 1} cán bộ HR & Kế toán để đối soát.`
+        text: `${t('payroll.issue_sent_prefix')} ${res?.notified_count || 1} ${t('payroll.issue_sent_suffix')}`
       });
     },
     onError: (err: any) => {
       setIssueFeedback({
         type: 'danger',
-        text: err.response?.data?.message || err.message || 'Không thể gửi phản ánh sai sót.'
+        text: err.response?.data?.message || err.message || t('payroll.issue_err')
       });
     }
   });
@@ -367,7 +367,7 @@ export const PayrollManagement: React.FC = () => {
   };
 
   const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('vi-VN', {
+    return new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-US', {
       style: 'currency',
       currency: 'VND'
     }).format(val || 0);
@@ -703,7 +703,7 @@ export const PayrollManagement: React.FC = () => {
                 {elections.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-5 text-muted">
-                      {t('payroll.no_elections', 'Chưa có tài khoản nhận lương nào được liên kết. Vui lòng bấm "Thêm Tài Khoản Mới" để thiết lập.')}
+                      {t('payroll.no_elections')}
                     </td>
                   </tr>
                 ) : (
@@ -824,12 +824,12 @@ export const PayrollManagement: React.FC = () => {
                             <button
                               type="button"
                               className="wd-pill-btn-outline"
-                              title="Xuất bảng tổng hợp công, ca đêm, vượt trực và KPI gửi Kế toán"
+                              title={t('payroll.export_ts_title')}
                               onClick={async () => {
                                 try {
                                   const exportData = await payrollApi.exportTimesheets(run.id);
                                   exportTimesheetsToCsv(exportData);
-                                  setActionAlert(`Đã xuất bảng công trực & KPI kỳ ${run.period_label} gửi Phòng Kế toán.`);
+                                  setActionAlert(`${t('payroll.export_ts_ok_prefix')} ${run.period_label} ${t('payroll.export_ts_ok_suffix')}`);
                                 } catch (err: any) {
                                   setActionAlert(`${t('common.error', 'Lỗi')}: ${err.response?.data?.message || err.message}`);
                                 }
@@ -999,7 +999,7 @@ export const PayrollManagement: React.FC = () => {
 
             {selectedSlip.notes && (
               <div className="p-2.5 rounded-2 border mb-3 small text-muted" style={{ backgroundColor: '#f8fafc', borderColor: 'var(--wd-border)' }}>
-                <strong>Ghi chú Kế toán / HR:</strong> {selectedSlip.notes}
+                <strong>{t('payroll.notes_heading')}</strong> {selectedSlip.notes}
               </div>
             )}
 
@@ -1026,13 +1026,13 @@ export const PayrollManagement: React.FC = () => {
 
             {showIssueForm && (
               <div className="mt-3 p-3 rounded-2 border no-print" style={{ backgroundColor: '#fffbeb', borderColor: '#fde68a' }}>
-                <label className="wd-label mb-1">Mô tả chi tiết sai sót cần Kế toán / HR đối soát</label>
+                <label className="wd-label mb-1">{t('payroll.issue_desc_label')}</label>
                 <textarea
                   rows={3}
                   className="wd-input w-100 mb-2"
                   value={issueMessage}
                   onChange={(e) => setIssueMessage(e.target.value)}
-                  placeholder="Ví dụ: Thiếu 4 giờ trực đêm ngày 15/11 hoặc sai hệ số phụ cấp phẫu thuật..."
+                  placeholder={t('payroll.issue_placeholder')}
                 />
                 <div className="d-flex justify-content-end gap-2">
                   <button
@@ -1043,7 +1043,7 @@ export const PayrollManagement: React.FC = () => {
                       setIssueMessage('');
                     }}
                   >
-                    Hủy
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="button"
@@ -1057,7 +1057,7 @@ export const PayrollManagement: React.FC = () => {
                       });
                     }}
                   >
-                    {reportIssueMutation.isPending ? 'Đang gửi...' : 'Gửi Yêu Cầu Đối Soát'}
+                    {reportIssueMutation.isPending ? t('payroll.sending_btn') : t('payroll.send_issue_btn')}
                   </button>
                 </div>
               </div>
@@ -1122,9 +1122,9 @@ export const PayrollManagement: React.FC = () => {
                     className="mt-1"
                   />
                   <div>
-                    <div className="fw-semibold text-dark small">Tạo kỳ lương Nháp để Kế toán tính & nhập bảng lương (Khuyên dùng)</div>
+                    <div className="fw-semibold text-dark small">{t('payroll.mode_draft_title')}</div>
                     <div className="text-muted" style={{ fontSize: '12px' }}>
-                      Tạo đợt quyết toán trống (DRAFT) để xuất CSV công/trực/KPI cho Phòng TCKT tính lương, thuế TNCN, BHXH rồi nhập ngược file từ Kế toán vào.
+                      {t('payroll.mode_draft_desc')}
                     </div>
                   </div>
                 </label>
@@ -1137,9 +1137,9 @@ export const PayrollManagement: React.FC = () => {
                     className="mt-1"
                   />
                   <div>
-                    <div className="fw-semibold text-dark small">Hệ thống tự động tổng hợp tạm tính từ Bảng công & KPI</div>
+                    <div className="fw-semibold text-dark small">{t('payroll.mode_auto_title')}</div>
                     <div className="text-muted" style={{ fontSize: '12px' }}>
-                      Tự động quét giờ công thực tế, ca đêm, vượt trực và đơn giá Pay_Rates để sinh sẵn phiếu lương tạm tính.
+                      {t('payroll.mode_auto_desc')}
                     </div>
                   </div>
                 </label>
@@ -1172,7 +1172,7 @@ export const PayrollManagement: React.FC = () => {
               </Col>
               <Col xs={12}>
                 <label className="wd-label">
-                  Mốc Chốt Công &amp; Duyệt Tăng Ca (Attendance Cutoff GMT+7)
+                  {t('payroll.cutoff_label')}
                 </label>
                 <input
                   type="datetime-local"
@@ -1181,14 +1181,14 @@ export const PayrollManagement: React.FC = () => {
                   className="wd-input w-100 font-mono"
                 />
                 <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                  Ca đêm hoàn tất hoặc tăng ca được duyệt sau mốc này sẽ tự động kết chuyển sang kỳ kế tiếp.
+                  {t('payroll.cutoff_hint')}
                 </div>
               </Col>
             </Row>
 
             <div className="p-3 rounded-2 small text-muted border" style={{ backgroundColor: '#f9fafb', borderColor: 'var(--wd-border)' }}>
               {runCreationMode === 'DRAFT'
-                ? 'Sau khi tạo kỳ nháp, nhấn nút Kiểm tra / Đối soát hoặc Xuất Bảng Công để gửi số liệu cho Phòng Kế toán.'
+                ? t('payroll.draft_footer_note')
                 : t('payroll.run_calculation_note', 'Hệ thống sẽ tự động tổng hợp toàn bộ dữ liệu chấm công, ca trực đêm, giờ vượt trực và KPI cho toàn bộ cán bộ y tế.')}
             </div>
           </Modal.Body>

@@ -38,6 +38,7 @@ import { departmentApi, Department } from '../api/departmentApi';
 import { useAuthStore } from '../store/authStore';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 import { useTranslation } from '../i18n/useTranslation';
+import type { Language } from '../i18n/useLanguageStore';
 import { getClinicalTitlePrefix, formatClinicalName } from '../utils/clinicalTitle';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { SurgeDispatchModal } from '../components/SurgeDispatchModal';
@@ -130,7 +131,14 @@ function getShiftSegmentsForDay(
   shifts: ShiftItem[],
   colDateStr: string,
   staffRole?: string,
-  staffDept?: string
+  staffDept?: string,
+  lang: Language = 'vi',
+  labels?: {
+    untilTomorrow: string;
+    nextMorningNote: string;
+    contSuffix: string;
+    fromLastNightNote: string;
+  }
 ): ShiftSegment[] {
   const segments: ShiftSegment[] = [];
 
@@ -138,7 +146,7 @@ function getShiftSegmentsForDay(
     const startDate = (s.start_time || '').slice(0, 10);
     const endDate = (s.end_time || '').slice(0, 10);
     const cat = classifyShift(s);
-    const roleAwareLabel = getRoleAwareShiftLabel(cat, s.role || staffRole, s.department_code || staffDept);
+    const roleAwareLabel = getRoleAwareShiftLabel(cat, s.role || staffRole, s.department_code || staffDept, lang);
 
     const startH = Number(s.start_time.slice(11, 13));
     const startM = Number(s.start_time.slice(14, 16));
@@ -186,9 +194,9 @@ function getShiftSegmentsForDay(
           heightPx,
           isContinuationFromYesterday: false,
           isContinuingToTomorrow: true,
-          displayTitle: `${roleAwareLabel} (Đến sáng mai)`,
+          displayTitle: `${roleAwareLabel} (${labels?.untilTomorrow || 'Until tomorrow morning'})`,
           displayTime: `${s.start_time.slice(11, 16)} - ${s.end_time.slice(11, 16)}`,
-          badgeNote: 'Tiếp tục sáng hôm sau'
+          badgeNote: labels?.nextMorningNote || 'Continues next morning'
         });
       }
 
@@ -207,9 +215,9 @@ function getShiftSegmentsForDay(
           heightPx,
           isContinuationFromYesterday: true,
           isContinuingToTomorrow: false,
-          displayTitle: `${roleAwareLabel} (tiếp)`,
+          displayTitle: `${roleAwareLabel} (${labels?.contSuffix || 'cont.'})`,
           displayTime: `00:00 - ${s.end_time.slice(11, 16)}`,
-          badgeNote: 'Từ ca đêm hôm qua'
+          badgeNote: labels?.fromLastNightNote || 'From last night shift'
         });
       }
     }
@@ -220,6 +228,15 @@ function getShiftSegmentsForDay(
 
 export const ShiftRostering: React.FC = () => {
   const { t, lang } = useTranslation();
+  const segmentLabels = useMemo(
+    () => ({
+      untilTomorrow: t('shifts.cal_until_tomorrow'),
+      nextMorningNote: t('shifts.cal_next_morning_note'),
+      contSuffix: t('shifts.cal_cont_suffix'),
+      fromLastNightNote: t('shifts.cal_from_last_night_note')
+    }),
+    [t]
+  );
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
@@ -340,28 +357,35 @@ export const ShiftRostering: React.FC = () => {
     if (found) return found;
     return {
       employee_code: selectedStaffId,
-      first_name: 'Văn B',
-      last_name: 'Nguyễn',
+      first_name: lang === 'en' ? 'Van B' : 'V\u0103n B',
+      last_name: lang === 'en' ? 'Nguyen' : 'Nguy\u1ec5n',
       role: 'DEPARTMENT_HEAD',
       department_code: 'DEP-HSTC',
-      specialty: 'Hồi Sức Cấp Cứu'
+      specialty: t('shifts.cal_default_specialty')
     };
-  }, [employees, selectedStaffId]);
+  }, [employees, selectedStaffId, lang, t]);
 
   const isHead = selectedStaff.role === 'DEPARTMENT_HEAD';
   const isDoctor = selectedStaff.role === 'DOCTOR' || isHead;
   const isNurse = selectedStaff.role === 'NURSE' || selectedStaff.role === 'CHIEF_NURSE';
-  const staffTitle = isHead ? 'Trưởng Khoa' : isDoctor ? 'Bác Sĩ' : isNurse ? 'Điều Dưỡng' : selectedStaff.role;
+  const staffTitle = isHead
+    ? t('shifts.cal_role_head')
+    : isDoctor
+    ? t('shifts.cal_role_doctor')
+    : isNurse
+    ? t('shifts.cal_role_nurse')
+    : selectedStaff.role;
   const resolvedStaffPrefix = getClinicalTitlePrefix(
     selectedStaff.role,
     (selectedStaff as any).highest_degree_level,
-    (selectedStaff as any).clinical_title_prefix
+    (selectedStaff as any).clinical_title_prefix,
+    lang
   );
   const staffPrefix = resolvedStaffPrefix ? `${resolvedStaffPrefix} ` : '';
   const initials = `${(selectedStaff.last_name || '').slice(0, 1)}${(selectedStaff.first_name || '').slice(0, 1)}`.toUpperCase() || 'BS';
 
   const deptObj = serverDepartments.find((d) => d.department_code === selectedStaff.department_code);
-  const deptName = deptObj?.name || selectedStaff.department_code || 'Khoa Khám Bệnh';
+  const deptName = deptObj?.name || selectedStaff.department_code || t('shifts.cal_default_dept');
 
   // State for inspecting an employee profile (Chức danh, Tên, Thư, Điện thoại)
   const [inspectedStaffCode, setInspectedStaffCode] = useState<string | null>(null);
@@ -440,14 +464,18 @@ export const ShiftRostering: React.FC = () => {
       const first = currentWeekDays[0];
       const last = currentWeekDays[6];
       if (first.monthNum === last.monthNum) {
-        return lang === 'en' ? `October ${y}` : `Tháng ${m} năm ${y}`;
+        return lang === 'en'
+          ? new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+          : `${t('shifts.cal_month_prefix')} ${m} / ${y}`;
       }
       return lang === 'en'
-        ? `${first.monthNum}/${first.year} - ${last.monthNum}/${last.year}`
-        : `Tháng ${first.monthNum} - Tháng ${last.monthNum} năm ${y}`;
+        ? `${new Date(first.year, first.monthNum - 1, 1).toLocaleDateString('en-US', { month: 'short' })} ${first.year} - ${new Date(last.year, last.monthNum - 1, 1).toLocaleDateString('en-US', { month: 'short' })} ${last.year}`
+        : `${t('shifts.cal_month_prefix')} ${first.monthNum} - ${t('shifts.cal_month_prefix')} ${last.monthNum} / ${y}`;
     }
-    return lang === 'en' ? `October ${y}` : `Tháng ${m} năm ${y}`;
-  }, [activeDate, viewMode, currentWeekDays, lang]);
+    return lang === 'en'
+      ? new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+      : `${t('shifts.cal_month_prefix')} ${m} / ${y}`;
+  }, [activeDate, viewMode, currentWeekDays, lang, t]);
 
   // Filter personal shifts: strictly selectedStaffId + enabledCategories
   const personalShifts = useMemo(() => {
@@ -539,7 +567,14 @@ export const ShiftRostering: React.FC = () => {
       const dStr = formatDateYMD(d);
 
       // Collect shifts that either start today or end today (overnight continuation)
-      const daySegments = getShiftSegmentsForDay(personalShifts, dStr, selectedStaff.role, selectedStaff.department_code);
+      const daySegments = getShiftSegmentsForDay(
+        personalShifts,
+        dStr,
+        selectedStaff.role,
+        selectedStaff.department_code,
+        lang,
+        segmentLabels
+      );
 
       currentWeek.push({
         date: d,
@@ -556,7 +591,7 @@ export const ShiftRostering: React.FC = () => {
       }
     }
     return weeks;
-  }, [activeDate, todayStr, personalShifts]);
+  }, [activeDate, todayStr, personalShifts, selectedStaff.role, selectedStaff.department_code, lang, segmentLabels]);
 
   // Agenda View Grouped Shifts
   const agendaGroupedShifts = useMemo(() => {
@@ -571,18 +606,24 @@ export const ShiftRostering: React.FC = () => {
     return sortedDates.map((dateStr) => {
       const d = parseDateYMD(dateStr);
       const isToday = dateStr === todayStr;
-      const dowVi = ['Chủ Nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][d.getDay()];
+      const dowLabel = lang === 'en'
+        ? d.toLocaleDateString('en-US', { weekday: 'long' })
+        : d.toLocaleDateString('vi-VN', { weekday: 'long' });
+      const monthLabel = lang === 'en'
+        ? d.toLocaleDateString('en-US', { month: 'short' })
+        : `${t('shifts.cal_month_prefix')} ${d.getMonth() + 1}`;
       return {
         dateStr,
         date: d,
         dayNum: d.getDate(),
         monthNum: d.getMonth() + 1,
-        dowVi,
+        dowLabel,
+        monthLabel,
         isToday,
         shifts: map[dateStr]
       };
     });
-  }, [personalShifts, todayStr]);
+  }, [personalShifts, todayStr, lang, t]);
 
   // Handlers for Navigation
   const handleTodayClick = () => {
@@ -627,7 +668,7 @@ export const ShiftRostering: React.FC = () => {
   // Delete shift handler (Reserved for HR/Admin)
   const handleDeleteShift = async () => {
     if (!selectedShiftDetail) return;
-    if (!window.confirm('Bạn có chắc chắn muốn xóa/hủy ca công tác này khỏi lịch?')) return;
+    if (!window.confirm(t('shifts.cal_confirm_delete'))) return;
 
     try {
       setIsDeleting(true);
@@ -635,7 +676,7 @@ export const ShiftRostering: React.FC = () => {
       await queryClient.invalidateQueries({ queryKey: ['shifts'] });
       setSelectedShiftDetail(null);
     } catch (err: any) {
-      alert('Không thể xóa ca trực: ' + (err.response?.data?.message || err.message));
+      alert(`${t('shifts.cal_err_delete')} ` + (err.response?.data?.message || err.message));
     } finally {
       setIsDeleting(false);
     }
@@ -655,9 +696,9 @@ export const ShiftRostering: React.FC = () => {
       await refetchDelegate();
       setIsDelegateModalOpen(false);
       setDelegationNotes('');
-      alert('Đã chỉ định Thư ký khoa lập lịch thành công!');
+      alert(t('shifts.cal_delegate_saved'));
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message || 'Lỗi khi chỉ định thư ký khoa');
+      alert(err.response?.data?.message || err.message || t('shifts.cal_delegate_err'));
     } finally {
       setIsSavingDelegate(false);
     }
@@ -670,9 +711,9 @@ export const ShiftRostering: React.FC = () => {
         department_code: userDeptCode
       });
       await queryClient.invalidateQueries({ queryKey: ['shifts'] });
-      alert('Đã phê duyệt toàn bộ ca trực của khoa thành công!');
+      alert(t('shifts.cal_approve_all_ok'));
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message || 'Lỗi khi phê duyệt ca trực');
+      alert(err.response?.data?.message || err.message || t('shifts.cal_approve_err'));
     } finally {
       setIsApprovingPending(false);
     }
@@ -686,9 +727,9 @@ export const ShiftRostering: React.FC = () => {
       });
       await queryClient.invalidateQueries({ queryKey: ['shifts'] });
       setSelectedShiftDetail((prev) => (prev ? { ...prev, approval_status: 'APPROVED' } : null));
-      alert('Đã phê duyệt ca trực này thành công!');
+      alert(t('shifts.cal_approve_one_ok'));
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message || 'Lỗi khi phê duyệt ca trực');
+      alert(err.response?.data?.message || err.message || t('shifts.cal_approve_err'));
     }
   };
 
@@ -698,7 +739,8 @@ export const ShiftRostering: React.FC = () => {
   const [fillGapShiftType, setFillGapShiftType] = useState<string>('CA1');
   const [fillGapRole, setFillGapRole] = useState<string>('ALL');
   const [fillGapDate, setFillGapDate] = useState<string>(todayStr);
-  const [fillGapReason, setFillGapReason] = useState<string>('Quá tải cấp cứu đột xuất lúc giao ca');
+  const [fillGapReasonCustom, setFillGapReasonCustom] = useState<string | null>(null);
+  const fillGapReason = fillGapReasonCustom ?? t('shifts.cal_fg_default_reason');
   const [isDispatching, setIsDispatching] = useState<boolean>(false);
   const [dispatchSuccessMsg, setDispatchSuccessMsg] = useState<string | null>(null);
   const [dispatchErrorMsg, setDispatchErrorMsg] = useState<string | null>(null);
@@ -706,7 +748,8 @@ export const ShiftRostering: React.FC = () => {
   // Shift Overrun State (inside shift detail modal)
   const [isOverrunExpanded, setIsOverrunExpanded] = useState<boolean>(false);
   const [overrunMinutes, setOverrunMinutes] = useState<number>(60);
-  const [overrunReason, setOverrunReason] = useState<string>('Cấp cứu người bệnh nặng kéo dài sau giờ trực');
+  const [overrunReasonCustom, setOverrunReasonCustom] = useState<string | null>(null);
+  const overrunReason = overrunReasonCustom ?? t('shifts.cal_ovr_default_reason');
   const [overrunCaseRef, setOverrunCaseRef] = useState<string>('');
   const [isSubmittingOverrun, setIsSubmittingOverrun] = useState<boolean>(false);
   const [overrunSuccessMsg, setOverrunSuccessMsg] = useState<string | null>(null);
@@ -732,7 +775,7 @@ export const ShiftRostering: React.FC = () => {
       await queryClient.invalidateQueries({ queryKey: ['shifts'] });
       await refetchPendingOverruns();
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message || 'Lỗi khi phê duyệt giờ vượt trực');
+      alert(err.response?.data?.message || err.message || t('shifts.cal_overrun_err_approve'));
     } finally {
       setApprovingShiftId(null);
     }
@@ -790,9 +833,9 @@ export const ShiftRostering: React.FC = () => {
       });
       await queryClient.invalidateQueries({ queryKey: ['shifts'] });
       await refetchCandidates();
-      setDispatchSuccessMsg(res.message || `Đã điều động khẩn cấp thành công cán bộ ${substituteCode}!`);
+      setDispatchSuccessMsg(res.message || `${t('shifts.cal_dispatch_ok')} ${substituteCode}!`);
     } catch (err: any) {
-      setDispatchErrorMsg(err.response?.data?.message || err.message || 'Không thể điều động nhân sự bù ca');
+      setDispatchErrorMsg(err.response?.data?.message || err.message || t('shifts.cal_dispatch_err'));
     } finally {
       setIsDispatching(false);
     }
@@ -813,7 +856,7 @@ export const ShiftRostering: React.FC = () => {
       });
       await queryClient.invalidateQueries({ queryKey: ['shifts'] });
       await refetchPendingOverruns();
-      setOverrunSuccessMsg(res.message || `Đã ghi nhận kéo dài ca thêm ${overrunMinutes} phút!`);
+      setOverrunSuccessMsg(res.message || `${t('shifts.cal_overrun_ok_prefix')} ${overrunMinutes} ${t('shifts.cal_overrun_min_unit')}!`);
       if (res.data?.end_time) {
         setSelectedShiftDetail((prev) => (prev ? { ...prev, end_time: res.data.end_time, is_overrun: true, overrun_minutes: overrunMinutes, overrun_approval_status: res.data?.overrun_approval_status } : null));
       }
@@ -821,7 +864,7 @@ export const ShiftRostering: React.FC = () => {
         setCircadianWarningInfo(res.data.circadian_warning);
       }
     } catch (err: any) {
-      setOverrunErrorMsg(err.response?.data?.message || err.message || 'Không thể ghi nhận kéo dài ca');
+      setOverrunErrorMsg(err.response?.data?.message || err.message || t('shifts.cal_overrun_err'));
     } finally {
       setIsSubmittingOverrun(false);
     }
@@ -837,7 +880,7 @@ export const ShiftRostering: React.FC = () => {
             type="button"
             className="gcal-icon-btn"
             onClick={() => setIsSidebarOpen((prev) => !prev)}
-            title="Ẩn / Hiện menu chính"
+            title={t('shifts.cal_toggle_sidebar')}
             aria-label="Toggle sidebar"
           >
             <Menu size={20} />
@@ -848,7 +891,7 @@ export const ShiftRostering: React.FC = () => {
               <div className="gcal-cal-top" />
               <div className="gcal-cal-number">{todayDate.getDate()}</div>
             </div>
-            <span className="gcal-brand-title">Lịch Công Tác</span>
+            <span className="gcal-brand-title">{t('shifts.cal_brand_title')}</span>
           </div>
 
           <button
@@ -856,7 +899,7 @@ export const ShiftRostering: React.FC = () => {
             className="gcal-today-btn"
             onClick={handleTodayClick}
           >
-            Hôm nay
+            {t('shifts.cal_today_btn')}
           </button>
 
           <div className="gcal-nav-group">
@@ -864,7 +907,7 @@ export const ShiftRostering: React.FC = () => {
               type="button"
               className="gcal-icon-btn gcal-icon-btn-sm"
               onClick={handlePrev}
-              title="Kỳ trước"
+              title={t('shifts.cal_prev_title')}
               aria-label="Previous"
             >
               <ChevronLeft size={20} />
@@ -873,7 +916,7 @@ export const ShiftRostering: React.FC = () => {
               type="button"
               className="gcal-icon-btn gcal-icon-btn-sm"
               onClick={handleNext}
-              title="Kỳ tiếp"
+              title={t('shifts.cal_next_title')}
               aria-label="Next"
             >
               <ChevronRight size={20} />
@@ -887,49 +930,52 @@ export const ShiftRostering: React.FC = () => {
         <div className="gcal-topbar-right">
           {/* Staff Switcher Dropdown */}
           <select
-            aria-label="Chọn cán bộ y tế"
+            aria-label={t('shifts.cal_select_staff_aria')}
             value={selectedStaffId}
             onChange={(e) => setSelectedStaffId(e.target.value)}
             className="gcal-select"
             style={{ maxWidth: '240px' }}
           >
-            <optgroup label="Bác Sĩ & Trưởng Khoa">
+            <optgroup label={t('shifts.cal_group_doctors')}>
               {employees
                 .filter((e) => e.role === 'DOCTOR' || e.role === 'DEPARTMENT_HEAD')
                 .map((emp) => (
                   <option key={emp.employee_code} value={emp.employee_code}>
-                    {formatClinicalName(`${emp.last_name} ${emp.first_name}`, {
+                    {formatClinicalName(lang === 'vi' ? `${emp.last_name} ${emp.first_name}` : `${emp.first_name} ${emp.last_name}`, {
                       prefix: (emp as any).clinical_title_prefix,
                       role: emp.role,
-                      degreeLevel: (emp as any).highest_degree_level
+                      degreeLevel: (emp as any).highest_degree_level,
+                      lang
                     })}{' '}
                     ({emp.employee_code})
                   </option>
                 ))}
             </optgroup>
-            <optgroup label="Điều Dưỡng Viên">
+            <optgroup label={t('shifts.cal_group_nurses')}>
               {employees
                 .filter((e) => e.role === 'NURSE' || e.role === 'CHIEF_NURSE')
                 .map((emp) => (
                   <option key={emp.employee_code} value={emp.employee_code}>
-                    {formatClinicalName(`${emp.last_name} ${emp.first_name}`, {
+                    {formatClinicalName(lang === 'vi' ? `${emp.last_name} ${emp.first_name}` : `${emp.first_name} ${emp.last_name}`, {
                       prefix: (emp as any).clinical_title_prefix,
                       role: emp.role,
-                      degreeLevel: (emp as any).highest_degree_level
+                      degreeLevel: (emp as any).highest_degree_level,
+                      lang
                     })}{' '}
                     ({emp.employee_code})
                   </option>
                 ))}
             </optgroup>
-            <optgroup label="Cán Bộ Y Tế Khác">
+            <optgroup label={t('shifts.cal_group_others')}>
               {employees
                 .filter((e) => e.role !== 'DOCTOR' && e.role !== 'DEPARTMENT_HEAD' && e.role !== 'NURSE' && e.role !== 'CHIEF_NURSE')
                 .map((emp) => (
                   <option key={emp.employee_code} value={emp.employee_code}>
-                    {formatClinicalName(`${emp.last_name} ${emp.first_name}`, {
+                    {formatClinicalName(lang === 'vi' ? `${emp.last_name} ${emp.first_name}` : `${emp.first_name} ${emp.last_name}`, {
                       prefix: (emp as any).clinical_title_prefix,
                       role: emp.role,
-                      degreeLevel: (emp as any).highest_degree_level
+                      degreeLevel: (emp as any).highest_degree_level,
+                      lang
                     })}{' '}
                     ({emp.employee_code})
                   </option>
@@ -944,21 +990,21 @@ export const ShiftRostering: React.FC = () => {
               className={`gcal-view-btn ${viewMode === 'WEEK' ? 'active' : ''}`}
               onClick={() => setViewMode('WEEK')}
             >
-              Tuần
+              {t('shifts.cal_view_week')}
             </button>
             <button
               type="button"
               className={`gcal-view-btn ${viewMode === 'MONTH' ? 'active' : ''}`}
               onClick={() => setViewMode('MONTH')}
             >
-              Tháng
+              {t('shifts.cal_view_month')}
             </button>
             <button
               type="button"
               className={`gcal-view-btn ${viewMode === 'AGENDA' ? 'active' : ''}`}
               onClick={() => setViewMode('AGENDA')}
             >
-              Lịch biểu
+              {t('shifts.cal_view_agenda')}
             </button>
           </div>
         </div>
@@ -982,7 +1028,7 @@ export const ShiftRostering: React.FC = () => {
                       setIsCreateModalOpen(true);
                     }
                   }}
-                  title={isHrOperations ? 'Mở tab Tạo Ca & Xếp Kíp trong HR' : 'Thêm ca làm việc hoặc trực'}
+                  title={isHrOperations ? t('shifts.cal_fab_hr_title') : t('shifts.cal_fab_add_title')}
                 >
                   <div
                     className="rounded-circle d-flex align-items-center justify-content-center text-white"
@@ -990,7 +1036,7 @@ export const ShiftRostering: React.FC = () => {
                   >
                     <Plus size={18} strokeWidth={2.8} />
                   </div>
-                  <span>{isWardSecretary ? 'Thư Ký Lập Ca' : 'Tạo Ca'}</span>
+                  <span>{isWardSecretary ? t('shifts.cal_fab_secretary') : t('shifts.cal_fab_create')}</span>
                 </button>
               )}
               {isDeptHead && (
@@ -1003,10 +1049,10 @@ export const ShiftRostering: React.FC = () => {
                     setIsDelegateModalOpen(true);
                   }}
                   style={{ fontSize: '12.5px', fontWeight: 600 }}
-                  title="Chỉ định nhân viên / điều dưỡng làm thư ký lập lịch cho khoa"
+                  title={t('shifts.cal_delegate_title')}
                 >
                   <Users size={15} />
-                  <span>Chỉ Định Thư Ký Khoa</span>
+                  <span>{t('shifts.cal_delegate_btn')}</span>
                 </button>
               )}
               <button
@@ -1014,10 +1060,10 @@ export const ShiftRostering: React.FC = () => {
                 className="btn btn-sm btn-danger text-white d-flex align-items-center justify-content-center gap-2 py-2 px-3 rounded-pill shadow-xs"
                 onClick={() => setIsSurgeModalOpen(true)}
                 style={{ fontSize: '12.5px', fontWeight: 600 }}
-                title="Hệ Thống Điều Động Tăng Cường & Bù Đắp Nhân Lực (QĐ 1895 & QĐ 73/2011)"
+                title={t('shifts.cal_surge_title')}
               >
                 <ShieldAlert size={15} className="text-warning" />
-                <span>Điều Động Tăng Cường</span>
+                <span>{t('shifts.cal_surge_btn')}</span>
               </button>
             </div>
           )}
@@ -1026,7 +1072,7 @@ export const ShiftRostering: React.FC = () => {
             <div className="p-2 mb-2 rounded border bg-light text-muted" style={{ fontSize: '11px' }}>
               <div className="fw-bold text-dark d-flex align-items-center gap-1 mb-0.5">
                 <ShieldCheck size={12} className="text-primary" />
-                <span>Thư ký khoa {userDeptCode}:</span>
+                <span>{t('shifts.cal_secretary_badge')} {userDeptCode}:</span>
               </div>
               <div className="fw-semibold text-dark">{activeDelegate.last_name} {activeDelegate.first_name}</div>
               <div className="font-mono">{activeDelegate.delegated_staff_id} | {activeDelegate.role}</div>
@@ -1038,8 +1084,8 @@ export const ShiftRostering: React.FC = () => {
             <div className="gcal-mini-cal-header">
               <span className="gcal-mini-cal-title">
                 {lang === 'en'
-                  ? `October ${miniCalMonth.getFullYear()}`
-                  : `Tháng ${miniCalMonth.getMonth() + 1} năm ${miniCalMonth.getFullYear()}`}
+                  ? miniCalMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+                  : `${t('shifts.cal_month_prefix')} ${miniCalMonth.getMonth() + 1} / ${miniCalMonth.getFullYear()}`}
               </span>
               <div className="d-flex align-items-center gap-1">
                 <button
@@ -1050,7 +1096,7 @@ export const ShiftRostering: React.FC = () => {
                       new Date(miniCalMonth.getFullYear(), miniCalMonth.getMonth() - 1, 1)
                     )
                   }
-                  title="Tháng trước"
+                  title={t('shifts.cal_prev_month_title')}
                 >
                   <ChevronLeft size={16} />
                 </button>
@@ -1062,7 +1108,7 @@ export const ShiftRostering: React.FC = () => {
                       new Date(miniCalMonth.getFullYear(), miniCalMonth.getMonth() + 1, 1)
                     )
                   }
-                  title="Tháng sau"
+                  title={t('shifts.cal_next_month_title')}
                 >
                   <ChevronRight size={16} />
                 </button>
@@ -1070,7 +1116,7 @@ export const ShiftRostering: React.FC = () => {
             </div>
 
             <div className="gcal-mini-cal-grid">
-              {['H', 'B', 'T', 'N', 'S', 'B', 'C'].map((dow, idx) => (
+              {(lang === 'en' ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'] : ['H', 'B', 'T', 'N', 'S', 'B', 'C']).map((dow, idx) => (
                 <div key={idx} className="gcal-mini-cal-dow">
                   {dow}
                 </div>
@@ -1123,9 +1169,9 @@ export const ShiftRostering: React.FC = () => {
           {/* "LỊCH CỦA TÔI" (SHIFT CATEGORIES CHECKBOX FILTER) */}
           <div>
             <div className="gcal-calendar-list-title">
-              <span>Lịch Của Tôi</span>
+              <span>{t('shifts.cal_my_calendar')}</span>
               <span className="badge bg-light text-muted border font-mono" style={{ fontSize: '10px' }}>
-                {personalShifts.length} ca
+                {personalShifts.length} {t('shifts.cal_shift_unit')}
               </span>
             </div>
 
@@ -1151,7 +1197,7 @@ export const ShiftRostering: React.FC = () => {
                     </div>
                     <div className="d-flex flex-column" style={{ lineHeight: 1.2 }}>
                       <span className="fw-medium text-dark" style={{ fontSize: '12.5px' }}>
-                        {getRoleAwareShiftLabel(catKey, selectedStaff.role, selectedStaff.department_code)}
+                        {getRoleAwareShiftLabel(catKey, selectedStaff.role, selectedStaff.department_code, lang)}
                       </span>
                       <span className="text-muted font-mono" style={{ fontSize: '10.5px' }}>
                         {meta.timeRange}
@@ -1165,18 +1211,18 @@ export const ShiftRostering: React.FC = () => {
 
           {/* PERSONAL WEEKLY SUMMARY STATS */}
           <div className="p-2.5 rounded-2 bg-light border mt-auto" style={{ fontSize: '11.5px' }}>
-            <div className="fw-bold text-dark mb-1">Thống Kê Tuần Này</div>
+            <div className="fw-bold text-dark mb-1">{t('shifts.cal_weekly_stats')}</div>
             <div className="d-flex justify-content-between text-muted mb-0.5">
-              <span>Tổng ca phân bổ:</span>
-              <strong className="text-dark font-mono">{personalWeekShifts.length} ca</strong>
+              <span>{t('shifts.cal_weekly_total_shifts')}</span>
+              <strong className="text-dark font-mono">{personalWeekShifts.length} {t('shifts.cal_shift_unit')}</strong>
             </div>
             <div className="d-flex justify-content-between text-muted mb-0.5">
-              <span>Tổng giờ làm việc:</span>
-              <strong className="text-dark font-mono">{weeklyHoursCount} giờ</strong>
+              <span>{t('shifts.cal_weekly_total_hours')}</span>
+              <strong className="text-dark font-mono">{weeklyHoursCount} {t('shifts.cal_hours_unit')}</strong>
             </div>
             <div className="d-flex justify-content-between text-muted">
-              <span>Ca trực đêm:</span>
-              <strong className="text-purple font-mono">{nightShiftsCount} ca</strong>
+              <span>{t('shifts.cal_weekly_night_shifts')}</span>
+              <strong className="text-purple font-mono">{nightShiftsCount} {t('shifts.cal_shift_unit')}</strong>
             </div>
           </div>
         </aside>
@@ -1203,7 +1249,7 @@ export const ShiftRostering: React.FC = () => {
               <div className="d-flex align-items-center gap-2">
                 <Clock size={16} className="text-warning flex-shrink-0" />
                 <span style={{ fontSize: '13px' }}>
-                  Có <strong>{pendingOverrunsList.length}</strong> ca vượt trực cấp cứu (&gt; 30 phút) đang chờ Trưởng khoa xác nhận chi trả chế độ.
+                  {t('shifts.cal_overrun_banner_p1')} <strong>{pendingOverrunsList.length}</strong> {t('shifts.cal_overrun_banner_p2')}
                 </span>
               </div>
               <button
@@ -1213,7 +1259,7 @@ export const ShiftRostering: React.FC = () => {
                 onClick={() => setIsPendingOverrunsModalOpen(true)}
               >
                 <Clock size={13} />
-                Duyệt Giờ Vượt Trực ({pendingOverrunsList.length})
+                {t('shifts.cal_overrun_banner_btn')} ({pendingOverrunsList.length})
               </button>
             </div>
           )}
@@ -1224,7 +1270,7 @@ export const ShiftRostering: React.FC = () => {
               <div className="d-flex align-items-center gap-2">
                 <AlertTriangle size={16} className="text-warning flex-shrink-0" />
                 <span style={{ fontSize: '13px' }}>
-                  Khoa có <strong>{pendingShifts.length}</strong> ca trực do Thư ký lập đang chờ Trưởng khoa phê duyệt.
+                  {t('shifts.cal_ward_banner_p1')} <strong>{pendingShifts.length}</strong> {t('shifts.cal_ward_banner_p2')}
                 </span>
               </div>
               <button
@@ -1235,7 +1281,7 @@ export const ShiftRostering: React.FC = () => {
                 disabled={isApprovingPending}
               >
                 {isApprovingPending ? <RotateCw size={14} className="spin" /> : <Check size={14} />}
-                <span>{isApprovingPending ? 'Đang duyệt...' : 'Phê Duyệt Toàn Bộ'}</span>
+                <span>{isApprovingPending ? t('shifts.cal_approving_btn') : t('shifts.cal_approve_all_btn')}</span>
               </button>
             </div>
           )}
@@ -1276,7 +1322,14 @@ export const ShiftRostering: React.FC = () => {
                   <div className="gcal-days-grid">
                     {currentWeekDays.map((col) => {
                       // Get all shift segments active on this day column (including overnight portions)
-                      const daySegments = getShiftSegmentsForDay(personalShifts, col.dateStr, selectedStaff.role, selectedStaff.department_code);
+                      const daySegments = getShiftSegmentsForDay(
+                        personalShifts,
+                        col.dateStr,
+                        selectedStaff.role,
+                        selectedStaff.department_code,
+                        lang,
+                        segmentLabels
+                      );
 
                       return (
                         <div key={col.dateStr} className="gcal-day-column">
@@ -1320,13 +1373,8 @@ export const ShiftRostering: React.FC = () => {
                                 <div className="gcal-event-title d-flex align-items-center gap-1">
                                   {segment.isContinuationFromYesterday && <CornerDownRight size={11} className="flex-shrink-0" />}
                                   <span className="text-truncate">{segment.displayTitle}</span>
-                                {shift.approval_status === 'PENDING_APPROVAL' && (
-                                  <span className="badge bg-warning text-dark px-1 py-0 ms-auto" style={{ fontSize: '8px', fontWeight: 700 }}>Chờ duyệt</span>
-                                )}
                                   {shift.approval_status === 'PENDING_APPROVAL' && (
-                                    <span className="badge bg-warning text-dark px-1 py-0 ms-auto" style={{ fontSize: '9px', fontWeight: 700 }}>
-                                      Chờ duyệt
-                                    </span>
+                                    <span className="badge bg-warning text-dark px-1 py-0 ms-auto" style={{ fontSize: '8px', fontWeight: 700 }}>{t('shifts.cal_pending_badge')}</span>
                                   )}
                                 </div>
                                 <div className="gcal-event-time">
@@ -1345,15 +1393,14 @@ export const ShiftRostering: React.FC = () => {
                                 {segment.heightPx > 80 && shift.requires_handover && (
                                   <div className="gcal-event-meta d-flex align-items-center gap-1 mt-auto">
                                     <FileText size={10} />
-                                    <span>Giao ca bắt buộc</span>
+                                    <span>{t('shifts.cal_handover_req')}</span>
                                   </div>
                                 )}
                               </div>
                             );
                           })}
 
-                          {/* NOTE: If no shifts on this day, grid slot remains completely empty and clean. 
-                              0 cards saying "Nghỉ Ngơi", matching authentic Google Calendar behavior! */}
+                          {/* Empty slots remain clean without filler labels matching Google Calendar */}
                         </div>
                       );
                     })}
@@ -1370,7 +1417,7 @@ export const ShiftRostering: React.FC = () => {
               <div className="gcal-month-header-row">
                 {(lang === 'en'
                   ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-                  : ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ Nhật']
+                  : [`Th\u1ee9 2`, `Th\u1ee9 3`, `Th\u1ee9 4`, `Th\u1ee9 5`, `Th\u1ee9 6`, `Th\u1ee9 7`, `Ch\u1ee7 Nh\u1eadt`]
                 ).map((dow, idx) => (
                   <div key={idx} className="gcal-month-header-cell">
                     {dow}
@@ -1428,14 +1475,14 @@ export const ShiftRostering: React.FC = () => {
                                 )}
                                 <span className="text-truncate">{segment.displayTitle}</span>
                                 {shift.approval_status === 'PENDING_APPROVAL' && (
-                                  <span className="badge bg-warning text-dark px-1 py-0 ms-auto" style={{ fontSize: '8px', fontWeight: 700 }}>Chờ duyệt</span>
+                                  <span className="badge bg-warning text-dark px-1 py-0 ms-auto" style={{ fontSize: '8px', fontWeight: 700 }}>{t('shifts.cal_pending_badge')}</span>
                                 )}
                               </div>
                             );
                           })}
                           {cell.segments.length > 3 && (
                             <div className="text-muted fw-bold px-1" style={{ fontSize: '10px' }}>
-                              +{cell.segments.length - 3} mục khác
+                              +{cell.segments.length - 3} {t('shifts.cal_more_items')}
                             </div>
                           )}
                         </div>
@@ -1460,14 +1507,14 @@ export const ShiftRostering: React.FC = () => {
                       </div>
                       <div>
                         <div className="fw-bold text-dark" style={{ fontSize: '13px' }}>
-                          {group.dowVi}
+                          {group.dowLabel}
                         </div>
                         <div className="text-muted" style={{ fontSize: '11px' }}>
-                          Tháng {group.monthNum}
+                          {group.monthLabel}
                         </div>
                         {group.isToday && (
                           <span className="badge bg-primary-subtle text-primary mt-1" style={{ fontSize: '9px' }}>
-                            Hôm nay
+                            {t('shifts.cal_today_btn')}
                           </span>
                         )}
                       </div>
@@ -1498,18 +1545,18 @@ export const ShiftRostering: React.FC = () => {
                               />
                               <div>
                                 <div className="fw-bold text-dark fs-6 d-flex align-items-center gap-2">
-                                  <span>{getRoleAwareShiftLabel(cat, shift.role || selectedStaff.role, shift.department_code || selectedStaff.department_code)}</span>
+                                  <span>{getRoleAwareShiftLabel(cat, shift.role || selectedStaff.role, shift.department_code || selectedStaff.department_code, lang)}</span>
                                   <span className="badge bg-light text-dark border font-mono d-inline-flex align-items-center gap-1" style={{ fontSize: '11px' }}>
                                     <span>{shift.start_time.slice(11, 16)} - {shift.end_time.slice(11, 16)}</span>
                                     {isOvernight && (
                                       <span className="d-inline-flex align-items-center gap-0.5 text-muted">
-                                        (<ArrowRight size={10} /> Hôm sau)
+                                        (<ArrowRight size={10} /> {t('shifts.cal_next_day')})
                                       </span>
                                     )}
                                   </span>
                                 </div>
                                 <div className="text-muted small mt-0.5">
-                                  {deptName} | Phân bổ: {staffPrefix}{selectedStaff.last_name} {selectedStaff.first_name}
+                                  {deptName} | {t('shifts.cal_assigned_prefix')} {staffPrefix}{lang === 'vi' ? `${selectedStaff.last_name} ${selectedStaff.first_name}` : `${selectedStaff.first_name} ${selectedStaff.last_name}`}
                                 </div>
                               </div>
                             </div>
@@ -1518,7 +1565,7 @@ export const ShiftRostering: React.FC = () => {
                               {shift.requires_handover && (
                                 <span className="badge bg-success-subtle text-success border border-success-subtle small d-inline-flex align-items-center gap-1">
                                   <Check size={11} />
-                                  <span>Sổ giao ca</span>
+                                  <span>{t('shifts.cal_handover_book')}</span>
                                 </span>
                               )}
                               <button
@@ -1526,7 +1573,7 @@ export const ShiftRostering: React.FC = () => {
                                 className="btn btn-sm btn-outline-secondary px-2.5 py-1"
                                 style={{ fontSize: '12px' }}
                               >
-                                Chi Tiết
+                                {t('shifts.cal_details_btn')}
                               </button>
                             </div>
                           </div>
@@ -1538,7 +1585,7 @@ export const ShiftRostering: React.FC = () => {
               ) : (
                 <div className="text-center py-5 text-muted">
                   <CalendarIcon size={32} className="opacity-25 mb-2" />
-                  <div>Không có lịch công tác nào phù hợp với bộ lọc hiện tại.</div>
+                  <div>{t('shifts.cal_no_agenda')}</div>
                 </div>
               )}
             </div>
@@ -1579,7 +1626,7 @@ export const ShiftRostering: React.FC = () => {
                     className="rounded-circle"
                     style={{ width: '12px', height: '12px', backgroundColor: meta.color }}
                   />
-                  <span>{getRoleAwareShiftLabel(cat, selectedShiftDetail.role || selectedStaff.role, selectedShiftDetail.department_code || selectedStaff.department_code)}</span>
+                  <span>{getRoleAwareShiftLabel(cat, selectedShiftDetail.role || selectedStaff.role, selectedShiftDetail.department_code || selectedStaff.department_code, lang)}</span>
                 </Modal.Title>
               </Modal.Header>
 
@@ -1594,7 +1641,7 @@ export const ShiftRostering: React.FC = () => {
                         {isOvernight && (
                           <span className="d-inline-flex align-items-center gap-1 text-muted">
                             <ArrowRight size={13} />
-                            <span>{selectedShiftDetail.end_time.slice(0, 10)} (Qua đêm)</span>
+                            <span>{selectedShiftDetail.end_time.slice(0, 10)} {t('shifts.cal_overnight_tag')}</span>
                           </span>
                         )}
                       </div>
@@ -1618,11 +1665,11 @@ export const ShiftRostering: React.FC = () => {
                           style={{ fontSize: '12px' }}
                           onClick={() => setInspectedStaffCode(selectedShiftDetail.staff_id)}
                         >
-                          {t('shifts.view_profile', 'Xem thông tin')}
+                          {t('shifts.view_profile')}
                         </button>
                       </div>
                       <div className="text-muted" style={{ fontSize: '12px' }}>
-                        {staffTitle} | Mã: <span className="font-mono">{selectedShiftDetail.staff_id}</span>
+                        {staffTitle} | {t('shifts.cal_code_prefix')} <span className="font-mono">{selectedShiftDetail.staff_id}</span>
                       </div>
                     </div>
                   </div>
@@ -1633,7 +1680,7 @@ export const ShiftRostering: React.FC = () => {
                     <div>
                       <div className="fw-semibold text-dark">{deptName}</div>
                       <div className="text-muted" style={{ fontSize: '12px' }}>
-                        Khoa phòng lâm sàng được phân bổ
+                        {t('shifts.cal_assigned_dept_sub')}
                       </div>
                     </div>
                   </div>
@@ -1644,32 +1691,32 @@ export const ShiftRostering: React.FC = () => {
                     <div>
                       <div className="fw-semibold text-dark">
                         {selectedShiftDetail.requires_handover
-                          ? 'Bắt buộc ký sổ bàn giao ca trực'
-                          : 'Không yêu cầu ký sổ giao ca'}
+                          ? t('shifts.cal_handover_required_full')
+                          : t('shifts.cal_handover_optional_full')}
                       </div>
                       <div className="text-muted" style={{ fontSize: '12px' }}>
-                        Quy chế an toàn người bệnh & hồ sơ bệnh án
+                        {t('shifts.cal_handover_policy_sub')}
                       </div>
                     </div>
                   </div>
 
-                  {/* Colleagues in same shift team (Strictly same department - "chỉ thấy cùng khoa") */}
+                  {/* Colleagues in same shift team (Strictly same department) */}
                   <div className="border-top pt-3 mt-1">
                     <div className="d-flex align-items-center justify-content-between mb-2">
                       <div className="d-flex align-items-center gap-2">
                         <Users size={16} className="text-secondary" />
                         <span className="fw-semibold text-dark" style={{ fontSize: '13px' }}>
-                          {t('shifts.colleagues_title', 'Đồng Nghiệp Trong Kíp Trực (Cùng Khoa)')}
+                          {t('shifts.colleagues_title')}
                         </span>
                       </div>
                       <span className="badge bg-light text-secondary border font-mono" style={{ fontSize: '11px' }}>
-                        {teamColleagues.length} {t('shifts.colleagues_count', 'cán bộ cùng khoa')}
+                        {teamColleagues.length} {t('shifts.colleagues_count')}
                       </span>
                     </div>
 
                     {teamColleagues.length === 0 ? (
                       <div className="p-2.5 rounded-2 text-muted fst-italic border bg-light text-center" style={{ fontSize: '12px' }}>
-                        {t('shifts.no_colleagues', 'Chưa có cán bộ cùng khoa khác trong kíp trực này.')}
+                        {t('shifts.no_colleagues')}
                       </div>
                     ) : (
                       <div className="d-flex flex-column gap-2" style={{ maxHeight: '180px', overflowY: 'auto' }}>
@@ -1681,7 +1728,8 @@ export const ShiftRostering: React.FC = () => {
                           const resolvedPfx = getClinicalTitlePrefix(
                             colRole,
                             (emp as any)?.highest_degree_level,
-                            (emp as any)?.clinical_title_prefix
+                            (emp as any)?.clinical_title_prefix,
+                            lang
                           );
                           const pfx = resolvedPfx ? `${resolvedPfx} ` : '';
                           const name = emp
@@ -1693,13 +1741,13 @@ export const ShiftRostering: React.FC = () => {
                             ? `${(emp.last_name || '').slice(0, 1)}${(emp.first_name || '').slice(0, 1)}`.toUpperCase()
                             : colleague.staff_name.slice(0, 2).toUpperCase();
                           const roleLabel = colRole === 'DEPARTMENT_HEAD'
-                            ? 'Trưởng Khoa'
+                            ? t('shifts.cal_role_head')
                             : colRole === 'DOCTOR'
-                            ? 'Bác Sĩ'
+                            ? t('shifts.cal_role_doctor')
                             : colRole === 'NURSE'
-                            ? 'Điều Dưỡng'
+                            ? t('shifts.cal_role_nurse')
                             : colRole === 'TECHNICIAN'
-                            ? 'Kỹ Thuật Viên'
+                            ? t('shifts.cal_role_tech')
                             : colRole;
 
                           return (
@@ -1756,11 +1804,11 @@ export const ShiftRostering: React.FC = () => {
                       <div className="d-flex align-items-center gap-2">
                         <Clock size={16} className="text-warning" />
                         <span className="fw-semibold text-dark" style={{ fontSize: '13px' }}>
-                          {t('shifts.overrun_title', 'Kéo Dài Ca / Quá Tải Cấp Cứu (Overrun)')}
+                          {t('shifts.overrun_title')}
                         </span>
                         {selectedShiftDetail?.is_overrun && (
                           <span className="badge bg-warning text-dark font-mono" style={{ fontSize: '11px' }}>
-                            +{selectedShiftDetail.overrun_minutes}m ({selectedShiftDetail.overrun_approval_status === 'APPROVED' ? 'Đã duyệt' : selectedShiftDetail.overrun_approval_status === 'AUTO_APPROVED' ? 'Tự động duyệt' : 'Chờ duyệt'})
+                            +{selectedShiftDetail.overrun_minutes}m ({selectedShiftDetail.overrun_approval_status === 'APPROVED' ? t('shifts.cal_ovr_approved') : selectedShiftDetail.overrun_approval_status === 'AUTO_APPROVED' ? t('shifts.cal_ovr_auto') : t('shifts.cal_ovr_pending')})
                           </span>
                         )}
                       </div>
@@ -1770,7 +1818,7 @@ export const ShiftRostering: React.FC = () => {
                         style={{ fontSize: '11px', borderRadius: '12px' }}
                         onClick={() => setIsOverrunExpanded((prev) => !prev)}
                       >
-                        {isOverrunExpanded ? 'Thu gọn' : '+ Kéo dài ca'}
+                        {isOverrunExpanded ? t('shifts.cal_ovr_collapse') : t('shifts.cal_ovr_expand')}
                       </button>
                     </div>
 
@@ -1806,7 +1854,7 @@ export const ShiftRostering: React.FC = () => {
                                 setIsFillGapModalOpen(true);
                               }}
                             >
-                              + Kích Hoạt Tìm Người Trực Thay (Fill-Gap)
+                              {t('shifts.cal_ovr_fillgap_btn')}
                             </button>
                           </div>
                         )}
@@ -1814,15 +1862,15 @@ export const ShiftRostering: React.FC = () => {
                         <div className="mb-2">
                           <div className="d-flex justify-content-between align-items-center mb-1">
                             <label className="form-label text-muted small mb-0">
-                              {t('shifts.overrun_minutes_label', 'Thời gian kéo dài thêm (phút):')}
+                              {t('shifts.overrun_minutes_label')}
                             </label>
                             <span
                               className={`badge ${overrunMinutes <= 30 ? 'bg-success-subtle text-success border border-success' : 'bg-warning-subtle text-warning-emphasis border border-warning'}`}
                               style={{ fontSize: '10.5px' }}
                             >
                               {overrunMinutes <= 30
-                                ? t('shifts.overrun_auto_approved', 'Tự động phê duyệt (<= 30 phút)')
-                                : t('shifts.overrun_pending', 'Chờ Trưởng khoa duyệt (> 30 phút)')}
+                                ? t('shifts.overrun_auto_approved')
+                                : t('shifts.overrun_pending')}
                             </span>
                           </div>
                           <div className="d-flex gap-1 mb-1.5 flex-wrap">
@@ -1834,7 +1882,7 @@ export const ShiftRostering: React.FC = () => {
                                 style={{ fontSize: '11px' }}
                                 onClick={() => setOverrunMinutes(m)}
                               >
-                                +{m} phút
+                                +{m} {t('shifts.cal_overrun_min_unit')}
                               </button>
                             ))}
                           </div>
@@ -1852,22 +1900,22 @@ export const ShiftRostering: React.FC = () => {
 
                         <div className="mb-2">
                           <label className="form-label text-muted small mb-1">
-                            {t('shifts.overrun_reason_label', 'Lý do chuyên môn lâm sàng:')}
+                            {t('shifts.overrun_reason_label')}
                           </label>
                           <div className="d-flex gap-1 mb-1.5 flex-wrap">
                             {[
-                              { key: 'CPR', label: 'CPR Ngừng Tuần Hoàn', full: 'Cấp cứu CPR / Ngừng tuần hoàn hô hấp' },
-                              { key: 'SURGERY', label: 'Phẫu Thuật Kéo Dài', full: 'Phẫu thuật cấp cứu kéo dài ngoài giờ' },
-                              { key: 'CRITICAL', label: 'Bệnh Nhân Nguy Kịch', full: 'Bệnh nhân nặng nguy kịch đột xuất' },
-                              { key: 'SBAR', label: 'Bàn Giao SBAR', full: 'Bàn giao buồng bệnh Bedside SBAR cho ca sau' },
-                              { key: 'MASS', label: 'Cấp Cứu Thảm Họa', full: 'Cấp cứu thảm họa / Tai nạn liên hoàn' }
+                              { key: 'CPR', label: t('shifts.cal_ovr_preset_cpr'), full: t('shifts.cal_ovr_preset_cpr_full') },
+                              { key: 'SURGERY', label: t('shifts.cal_ovr_preset_surgery'), full: t('shifts.cal_ovr_preset_surgery_full') },
+                              { key: 'CRITICAL', label: t('shifts.cal_ovr_preset_critical'), full: t('shifts.cal_ovr_preset_critical_full') },
+                              { key: 'SBAR', label: t('shifts.cal_ovr_preset_sbar'), full: t('shifts.cal_ovr_preset_sbar_full') },
+                              { key: 'MASS', label: t('shifts.cal_ovr_preset_mass'), full: t('shifts.cal_ovr_preset_mass_full') }
                             ].map((r) => (
                               <button
                                 key={r.key}
                                 type="button"
-                                className={`btn btn-xs ${overrunReason.includes(r.label) || overrunReason.includes(r.key) ? 'btn-secondary text-white' : 'btn-outline-secondary'} py-0.5 px-1.5`}
+                                className={`btn btn-xs ${overrunReason === r.full || overrunReason.includes(r.label) || overrunReason.includes(r.key) ? 'btn-secondary text-white' : 'btn-outline-secondary'} py-0.5 px-1.5`}
                                 style={{ fontSize: '10.5px' }}
-                                onClick={() => setOverrunReason(r.full)}
+                                onClick={() => setOverrunReasonCustom(r.full)}
                               >
                                 {r.label}
                               </button>
@@ -1877,22 +1925,22 @@ export const ShiftRostering: React.FC = () => {
                             type="text"
                             className="form-control form-control-sm"
                             value={overrunReason}
-                            onChange={(e) => setOverrunReason(e.target.value)}
-                            placeholder="Nhập chi tiết diễn biến cấp cứu..."
+                            onChange={(e) => setOverrunReasonCustom(e.target.value)}
+                            placeholder={t('shifts.cal_ovr_notes_ph')}
                             style={{ fontSize: '12px' }}
                           />
                         </div>
 
                         <div className="mb-2">
                           <label className="form-label text-muted small mb-1">
-                            {t('shifts.overrun_case_ref_label', 'Mã Bệnh Án / Phiếu Mổ (Đối chiếu BHYT):')}
+                            {t('shifts.overrun_case_ref_label')}
                           </label>
                           <input
                             type="text"
                             className="form-control form-control-sm font-mono"
                             value={overrunCaseRef}
                             onChange={(e) => setOverrunCaseRef(e.target.value)}
-                            placeholder={t('shifts.overrun_case_ref_placeholder', 'VD: BA-2026-0812 hoặc PT-ICU-04')}
+                            placeholder={t('shifts.overrun_case_ref_placeholder')}
                             style={{ fontSize: '12px' }}
                           />
                         </div>
@@ -1905,7 +1953,7 @@ export const ShiftRostering: React.FC = () => {
                             disabled={isSubmittingOverrun}
                             onClick={handleRecordOverrun}
                           >
-                            {isSubmittingOverrun ? 'Đang lưu...' : 'Xác Nhận Kéo Dài Ca'}
+                            {isSubmittingOverrun ? t('common.saving') : t('shifts.cal_ovr_submit_btn')}
                           </button>
                         </div>
                       </div>
@@ -1914,7 +1962,7 @@ export const ShiftRostering: React.FC = () => {
                       <div className="alert alert-warning py-2 px-2.5 mt-3 mb-0 rounded-2 d-flex align-items-center justify-content-between" style={{ fontSize: '12px' }}>
                         <div className="d-flex align-items-center gap-1.5">
                           <AlertTriangle size={14} className="text-warning flex-shrink-0" />
-                          <span>Ca trực do Thư ký khoa lập, đang chờ Trưởng khoa phê duyệt.</span>
+                          <span>{t('shifts.cal_ward_pending_note')}</span>
                         </div>
                         {(isDeptHead || isHR) && (
                           <button
@@ -1924,7 +1972,7 @@ export const ShiftRostering: React.FC = () => {
                             onClick={() => selectedShiftDetail && handleApproveSingleShift(selectedShiftDetail.id)}
                           >
                             <Check size={12} />
-                            <span>Phê Duyệt Ngay</span>
+                            <span>{t('shifts.cal_approve_now_btn')}</span>
                           </button>
                         )}
                       </div>
@@ -1943,7 +1991,7 @@ export const ShiftRostering: React.FC = () => {
                     disabled={isDeleting}
                   >
                     <Trash2 size={14} />
-                    <span>{isDeleting ? 'Đang xóa...' : 'Hủy Ca Này'}</span>
+                    <span>{isDeleting ? t('shifts.cal_deleting_btn') : t('shifts.cal_delete_shift_btn')}</span>
                   </button>
                 ) : (
                   <span />
@@ -1956,7 +2004,7 @@ export const ShiftRostering: React.FC = () => {
                       className="btn btn-sm btn-outline-primary px-3"
                       onClick={() => setSelectedShiftDetail(null)}
                     >
-                      Chấm Công
+                      {t('shifts.cal_clock_in_link')}
                     </Link>
                   )}
                   <button
@@ -1964,7 +2012,7 @@ export const ShiftRostering: React.FC = () => {
                     className="btn btn-sm btn-primary text-white px-3"
                     onClick={() => setSelectedShiftDetail(null)}
                   >
-                    Đóng
+                    {t('common.close')}
                   </button>
                 </div>
               </Modal.Footer>
@@ -1988,21 +2036,22 @@ export const ShiftRostering: React.FC = () => {
           const isNurse = role === 'NURSE';
           const isTech = role === 'TECHNICIAN';
           const titleLabel = isHead
-            ? 'Trưởng Khoa'
+            ? t('shifts.cal_role_head')
             : isDoctor
-            ? 'Bác Sĩ'
+            ? t('shifts.cal_role_doctor')
             : isNurse
-            ? 'Điều Dưỡng'
+            ? t('shifts.cal_role_nurse')
             : isTech
-            ? 'Kỹ Thuật Viên'
-            : role || 'Cán Bộ Y Tế';
+            ? t('shifts.cal_role_tech')
+            : role || t('shifts.cal_role_staff');
           const clinicalTitle = inspectedEmployee.specialty
             ? inspectedEmployee.specialty
             : titleLabel;
           const resolvedInspectedPfx = getClinicalTitlePrefix(
             role,
             (inspectedEmployee as any)?.highest_degree_level,
-            (inspectedEmployee as any)?.clinical_title_prefix
+            (inspectedEmployee as any)?.clinical_title_prefix,
+            lang
           );
           const prefix = resolvedInspectedPfx ? `${resolvedInspectedPfx} ` : '';
           const fullName = inspectedEmployee
@@ -2086,7 +2135,7 @@ export const ShiftRostering: React.FC = () => {
                           {inspectedEmployee.email}
                         </a>
                       ) : (
-                        <span className="text-muted fst-italic" style={{ fontSize: '12px' }}>Chưa cập nhật</span>
+                        <span className="text-muted fst-italic" style={{ fontSize: '12px' }}>{t('shifts.cal_not_updated')}</span>
                       )}
                     </div>
                   </div>
@@ -2095,7 +2144,7 @@ export const ShiftRostering: React.FC = () => {
                   <div className="p-2.5 rounded-2 border bg-white">
                     <div className="d-flex align-items-center gap-1.5 text-muted fw-semibold mb-1" style={{ fontSize: '11.5px' }}>
                       <Phone size={13} className="text-secondary" />
-                      <span>{t('shifts.profile_phone', 'Điện Thoại')}</span>
+                      <span>{t('shifts.profile_phone')}</span>
                     </div>
                     <div className="ps-4">
                       {inspectedEmployee.phone ? (
@@ -2107,14 +2156,14 @@ export const ShiftRostering: React.FC = () => {
                           {inspectedEmployee.phone}
                         </a>
                       ) : (
-                        <span className="text-muted fst-italic" style={{ fontSize: '12px' }}>Chưa cập nhật</span>
+                        <span className="text-muted fst-italic" style={{ fontSize: '12px' }}>{t('shifts.cal_not_updated')}</span>
                       )}
                     </div>
                     {selectedShiftDetail && selectedShiftDetail.approval_status === 'PENDING_APPROVAL' && (
                       <div className="alert alert-warning py-2 px-2.5 mt-3 mb-0 rounded-2 d-flex align-items-center justify-content-between" style={{ fontSize: '12px' }}>
                         <div className="d-flex align-items-center gap-1.5">
                           <AlertTriangle size={14} className="text-warning flex-shrink-0" />
-                          <span>Ca trực do Thư ký khoa lập, đang chờ Trưởng khoa phê duyệt.</span>
+                          <span>{t('shifts.cal_ward_pending_note')}</span>
                         </div>
                         {(isDeptHead || isHR) && (
                           <button
@@ -2124,7 +2173,7 @@ export const ShiftRostering: React.FC = () => {
                             onClick={() => selectedShiftDetail && handleApproveSingleShift(selectedShiftDetail.id)}
                           >
                             <Check size={12} />
-                            <span>Phê Duyệt Ngay</span>
+                            <span>{t('shifts.cal_approve_now_btn')}</span>
                           </button>
                         )}
                       </div>
@@ -2139,7 +2188,7 @@ export const ShiftRostering: React.FC = () => {
                   className="btn btn-sm btn-secondary px-3"
                   onClick={() => setInspectedStaffCode(null)}
                 >
-                  {t('common.close', 'Đóng')}
+                  {t('common.close')}
                 </button>
               </Modal.Footer>
             </>
@@ -2155,10 +2204,10 @@ export const ShiftRostering: React.FC = () => {
               <Plus size={18} className="text-primary" />
               <span>
                 {isWardSecretary
-                  ? 'Phân Bổ Lịch Trực Khoa (Tài Khoản Thư Ký - Chờ Trưởng Khoa Phê Duyệt)'
+                  ? t('shifts.cal_create_sec_title')
                   : isDeptHead
-                  ? 'Phân Bổ Lịch Làm Việc & Ca Trực (Trưởng Khoa Lâm Sàng)'
-                  : t('shifts.modal_assign_title', 'Phân Bổ Lịch Làm Việc & Ca Trực')}
+                  ? t('shifts.cal_create_head_title')
+                  : t('shifts.modal_assign_title')}
               </span>
             </Modal.Title>
           </Modal.Header>
@@ -2197,13 +2246,13 @@ export const ShiftRostering: React.FC = () => {
         <Modal.Body className="p-3">
           {/* Clinical Context Description */}
           <div className="p-2.5 rounded-2 bg-light border mb-3 text-secondary" style={{ fontSize: '12.5px' }}>
-            Hệ thống hỗ trợ Trưởng khoa & Ban Giám đốc phát hiện và điều động nhân sự dự bị tức thời khi khoa lâm sàng rơi vào tình trạng quá tải bệnh nhân khẩn cấp hoặc thiếu vắng ca đột xuất.
+            {t('shifts.cal_fg_desc')}
           </div>
 
           {/* Filter controls */}
           <div className="row g-2 mb-3 p-2.5 border rounded-2 bg-white">
             <div className="col-md-3">
-              <label className="form-label text-muted small mb-1 fw-semibold">{t('shifts.dept_filter', 'Khoa phòng')}</label>
+              <label className="form-label text-muted small mb-1 fw-semibold">{t('shifts.dept_filter')}</label>
               <select
                 className="form-select form-select-sm"
                 value={fillGapDept}
@@ -2219,7 +2268,7 @@ export const ShiftRostering: React.FC = () => {
             </div>
 
             <div className="col-md-3">
-              <label className="form-label text-muted small mb-1 fw-semibold">{t('shifts.modal_date', 'Ngày điều động')}</label>
+              <label className="form-label text-muted small mb-1 fw-semibold">{t('shifts.modal_date')}</label>
               <input
                 type="date"
                 className="form-control form-control-sm"
@@ -2230,43 +2279,43 @@ export const ShiftRostering: React.FC = () => {
             </div>
 
             <div className="col-md-3">
-              <label className="form-label text-muted small mb-1 fw-semibold">{t('shifts.modal_type_label', 'Ca cần bù')}</label>
+              <label className="form-label text-muted small mb-1 fw-semibold">{t('shifts.modal_type_label')}</label>
               <select
                 className="form-select form-select-sm"
                 value={fillGapShiftType}
                 onChange={(e) => setFillGapShiftType(e.target.value)}
                 style={{ fontSize: '12px' }}
               >
-                <option value="CA1">Ca 1: Sáng (07:00 - 14:00)</option>
-                <option value="CA2">Ca 2: Chiều (14:00 - 21:00)</option>
-                <option value="CA3">Ca 3: Trực Đêm (21:00 - 07:00)</option>
-                <option value="OFFICE">Hành Chính (07:30 - 16:30)</option>
+                <option value="CA1">{t('shifts.cal_fg_opt_ca1')}</option>
+                <option value="CA2">{t('shifts.cal_fg_opt_ca2')}</option>
+                <option value="CA3">{t('shifts.cal_fg_opt_ca3')}</option>
+                <option value="OFFICE">{t('shifts.cal_fg_opt_office')}</option>
               </select>
             </div>
 
             <div className="col-md-3">
-              <label className="form-label text-muted small mb-1 fw-semibold">Chức danh yêu cầu</label>
+              <label className="form-label text-muted small mb-1 fw-semibold">{t('shifts.cal_fg_role_req')}</label>
               <select
                 className="form-select form-select-sm"
                 value={fillGapRole}
                 onChange={(e) => setFillGapRole(e.target.value)}
                 style={{ fontSize: '12px' }}
               >
-                <option value="ALL">Tất cả chức danh</option>
-                <option value="DOCTOR">Bác sĩ (Doctor)</option>
-                <option value="NURSE">Điều dưỡng (Nurse)</option>
-                <option value="TECHNICIAN">Kỹ thuật viên (Technician)</option>
+                <option value="ALL">{t('shifts.cal_fg_role_all')}</option>
+                <option value="DOCTOR">{t('shifts.cal_fg_role_doctor')}</option>
+                <option value="NURSE">{t('shifts.cal_fg_role_nurse')}</option>
+                <option value="TECHNICIAN">{t('shifts.cal_fg_role_tech')}</option>
               </select>
             </div>
 
             <div className="col-12 mt-2">
-              <label className="form-label text-muted small mb-1 fw-semibold">Lý do điều động / Tình trạng quá tải</label>
+              <label className="form-label text-muted small mb-1 fw-semibold">{t('shifts.cal_fg_reason_label')}</label>
               <input
                 type="text"
                 className="form-control form-control-sm"
                 value={fillGapReason}
-                onChange={(e) => setFillGapReason(e.target.value)}
-                placeholder="Quá tải cấp cứu đột xuất lúc giao ca / Cần tăng cường nhân lực khẩn cấp"
+                onChange={(e) => setFillGapReasonCustom(e.target.value)}
+                placeholder={t('shifts.cal_fg_reason_ph')}
                 style={{ fontSize: '12px' }}
               />
             </div>
@@ -2288,23 +2337,24 @@ export const ShiftRostering: React.FC = () => {
           {/* Candidates Ranking List */}
           <div className="d-flex align-items-center justify-content-between mb-2">
             <span className="fw-semibold text-dark" style={{ fontSize: '13px' }}>
-              Danh Sách Nhân Sự Khả Dụng (Xếp Hạng Phù Hợp & Cân Bằng Tải)
+              {t('shifts.cal_fg_list_title')}
             </span>
             {isCandidatesLoading && (
-              <span className="text-muted small fst-italic">Đang phân tích dữ liệu...</span>
+              <span className="text-muted small fst-italic">{t('shifts.cal_fg_analyzing')}</span>
             )}
           </div>
 
           {fillGapCandidatesData?.candidates?.length === 0 ? (
             <div className="p-4 text-center border rounded-2 bg-light text-muted" style={{ fontSize: '13px' }}>
-              Không tìm thấy nhân sự khả dụng cho tiêu chí đã chọn hoặc tất cả nhân sự đang có ca trùng / nghỉ phép.
+              {t('shifts.cal_fg_empty')}
             </div>
           ) : (
             <div className="d-flex flex-column gap-2" style={{ maxHeight: '360px', overflowY: 'auto' }}>
               {fillGapCandidatesData?.candidates?.map((candidate) => {
                 const isDoc = candidate.role === 'DOCTOR' || candidate.role === 'DEPARTMENT_HEAD';
                 const isNur = candidate.role === 'NURSE';
-                const pfx = isDoc ? 'BS. ' : isNur ? 'ĐD. ' : '';
+                const resolvedCandPfx = getClinicalTitlePrefix(candidate.role, undefined, undefined, lang);
+                const pfx = resolvedCandPfx ? `${resolvedCandPfx} ` : '';
                 const initials = `${(candidate.last_name || '').slice(0, 1)}${(candidate.first_name || '').slice(0, 1)}`.toUpperCase() || 'CB';
 
                 const isPrimaryTier = candidate.suitability_tier === 'ON_CALL_PRIMARY';
@@ -2337,7 +2387,7 @@ export const ShiftRostering: React.FC = () => {
                       <div className="overflow-hidden">
                         <div className="d-flex align-items-center gap-2">
                           <span className="fw-semibold text-dark text-truncate" style={{ fontSize: '13.5px' }}>
-                            {pfx}{candidate.last_name} {candidate.first_name}
+                            {pfx}{lang === 'vi' ? `${candidate.last_name} ${candidate.first_name}` : `${candidate.first_name} ${candidate.last_name}`}
                           </span>
                           <span className="badge bg-light text-secondary border font-mono" style={{ fontSize: '11px' }}>
                             {candidate.employee_code}
@@ -2345,17 +2395,17 @@ export const ShiftRostering: React.FC = () => {
                           {/* Suitability Tier Badge */}
                           {isPrimaryTier && (
                             <span className="badge bg-success text-white" style={{ fontSize: '10.5px' }}>
-                              Trực Dự Bị (Ưu Tiên Số 1)
+                              {t('shifts.cal_fg_tier_primary')}
                             </span>
                           )}
                           {candidate.suitability_tier === 'BACKUP_AVAILABLE' && (
                             <span className="badge bg-primary text-white" style={{ fontSize: '10.5px' }}>
-                              Sẵn Sàng Hỗ Trợ
+                              {t('shifts.cal_fg_tier_backup')}
                             </span>
                           )}
                           {isWarningTier && (
                             <span className="badge bg-warning text-dark border border-warning" style={{ fontSize: '10.5px' }}>
-                              Cảnh Báo Nghỉ &lt; 12h
+                              {t('shifts.cal_fg_tier_warning')}
                             </span>
                           )}
                         </div>
@@ -2364,11 +2414,11 @@ export const ShiftRostering: React.FC = () => {
                         <div className="d-flex flex-wrap align-items-center gap-2 mt-1" style={{ fontSize: '11.5px' }}>
                           <span className="text-secondary fw-medium">
                             {candidate.role === 'DEPARTMENT_HEAD'
-                              ? 'Trưởng Khoa'
+                              ? t('shifts.cal_role_head')
                               : candidate.role === 'DOCTOR'
-                              ? 'Bác Sĩ'
+                              ? t('shifts.cal_role_doctor')
                               : candidate.role === 'NURSE'
-                              ? 'Điều Dưỡng'
+                              ? t('shifts.cal_role_nurse')
                               : candidate.role}
                           </span>
                           |
@@ -2376,21 +2426,21 @@ export const ShiftRostering: React.FC = () => {
                           {candidate.license_status === 'VERIFIED' ? (
                             <span className="text-success d-inline-flex align-items-center gap-0.5">
                               <ShieldCheck size={12} />
-                              CCHN Hợp Lệ
+                              {t('shifts.cal_fg_cchn_valid')}
                             </span>
                           ) : (
                             <span className="text-warning d-inline-flex align-items-center gap-0.5">
                               <AlertTriangle size={12} />
-                              CCHN Chưa Xác Thực
+                              {t('shifts.cal_fg_cchn_unverified')}
                             </span>
                           )}
                           |
                           <span className="text-muted">
-                            Nghỉ từ ca trước: <strong className="text-dark font-mono">{candidate.rest_hours_before ? `${candidate.rest_hours_before}h` : 'Nghỉ đủ'}</strong>
+                            {t('shifts.cal_fg_rest_label')} <strong className="text-dark font-mono">{candidate.rest_hours_before ? `${candidate.rest_hours_before}h` : t('shifts.cal_fg_rest_full')}</strong>
                           </span>
                           |
                           <span className="text-muted">
-                            Đã trực tháng này: <strong className="text-dark font-mono">{candidate.monthly_duty_hours}h</strong>
+                            {t('shifts.cal_fg_monthly_label')} <strong className="text-dark font-mono">{candidate.monthly_duty_hours}h</strong>
                           </span>
                         </div>
                       </div>
@@ -2405,7 +2455,7 @@ export const ShiftRostering: React.FC = () => {
                       onClick={() => handleDispatchCandidate(candidate.employee_code)}
                     >
                       <Activity size={13} />
-                      <span>{isDispatching ? 'Đang điều động...' : 'Điều Động Ngay'}</span>
+                      <span>{isDispatching ? t('shifts.cal_fg_dispatching') : t('shifts.cal_fg_dispatch_btn')}</span>
                     </button>
                   </div>
                 );
@@ -2421,7 +2471,7 @@ export const ShiftRostering: React.FC = () => {
             onClick={() => refetchCandidates()}
             disabled={isCandidatesLoading}
           >
-            Làm Mới Danh Sách
+            {t('shifts.cal_fg_refresh_btn')}
           </button>
           <button
             type="button"
@@ -2432,7 +2482,7 @@ export const ShiftRostering: React.FC = () => {
               setDispatchErrorMsg(null);
             }}
           >
-            Đóng
+            {t('common.close')}
           </button>
         </Modal.Footer>
       </Modal>
@@ -2443,27 +2493,27 @@ export const ShiftRostering: React.FC = () => {
           <Modal.Header closeButton className="border-bottom py-2.5">
             <Modal.Title className="fw-bold fs-6 text-dark d-flex align-items-center gap-2">
               <Users size={18} className="text-primary" />
-              <span>Phân Quyền Thư Ký Lập Lịch Khoa ({userDeptCode})</span>
+              <span>{t('shifts.cal_del_modal_title')} ({userDeptCode})</span>
             </Modal.Title>
           </Modal.Header>
           <Modal.Body className="p-3.5">
             <div className="mb-3 p-2.5 rounded-2 bg-light border text-muted" style={{ fontSize: '12px', lineHeight: 1.5 }}>
-              <div className="fw-bold text-dark mb-1">Quy định phân quyền & kiểm duyệt:</div>
-              - Trưởng khoa chỉ định 1 cán bộ y tế (điều dưỡng, y tá hoặc nhân viên hành chính) làm <strong>Thư ký khoa</strong>.<br />
-              - Thư ký khoa đăng nhập bằng tài khoản của mình để nhập lịch trực (trạng thái: <em>Chờ duyệt</em>).<br />
-              - Sau khi thư ký nhập xong, Trưởng khoa sẽ đối chiếu và bấm <strong>Phê Duyệt</strong> bằng tài khoản của Trưởng khoa.<br />
-              - <em>Ghi chú:</em> Đối với bệnh viện ít nhân sự, Trưởng khoa tự lập lịch thì ca trực sẽ được duyệt ngay.
+              <div className="fw-bold text-dark mb-1">{t('shifts.cal_del_rules_title')}</div>
+              - {t('shifts.cal_del_rule_1')} <strong>{t('shifts.cal_del_rule_1_bold')}</strong>.<br />
+              - {t('shifts.cal_del_rule_2')} <em>{t('shifts.cal_del_rule_2_em')}</em>).<br />
+              - {t('shifts.cal_del_rule_3')} <strong>{t('shifts.cal_del_rule_3_bold')}</strong> {t('shifts.cal_del_rule_3_tail')}<br />
+              - <em>{t('shifts.cal_del_note_label')}</em> {t('shifts.cal_del_note_body')}
             </div>
 
             <Form.Group className="mb-3">
-              <label className="wd-label">Chọn Cán Bộ Làm Thư Ký Khoa</label>
+              <label className="wd-label">{t('shifts.cal_del_select_label')}</label>
               <select
                 className="wd-select w-100"
                 value={delegatedSecretaryId}
                 onChange={(e) => setDelegatedSecretaryId(e.target.value)}
                 required
               >
-                <option value="">-- Chọn cán bộ thuộc khoa {userDeptCode} --</option>
+                <option value="">{t('shifts.cal_del_select_ph')} {userDeptCode} --</option>
                 {employees
                   .filter((e) => e.department_code === userDeptCode)
                   .map((e) => (
@@ -2475,11 +2525,11 @@ export const ShiftRostering: React.FC = () => {
             </Form.Group>
 
             <Form.Group className="mb-2">
-              <label className="wd-label">Ghi Chú Phân Công</label>
+              <label className="wd-label">{t('shifts.cal_del_notes_label')}</label>
               <input
                 type="text"
                 className="wd-input w-100"
-                placeholder="VD: Ủy quyền thư ký lập lịch trực tháng 11/2026"
+                placeholder={t('shifts.cal_del_notes_ph')}
                 value={delegationNotes}
                 onChange={(e) => setDelegationNotes(e.target.value)}
               />
@@ -2491,14 +2541,14 @@ export const ShiftRostering: React.FC = () => {
               className="btn btn-sm btn-outline-secondary rounded-pill px-3"
               onClick={() => setIsDelegateModalOpen(false)}
             >
-              Hủy
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={!delegatedSecretaryId || isSavingDelegate}
               className="btn btn-sm btn-primary rounded-pill px-3"
             >
-              {isSavingDelegate ? 'Đang lưu...' : 'Lưu Chỉ Định Thư Ký'}
+              {isSavingDelegate ? t('common.saving') : t('shifts.cal_del_save_btn')}
             </button>
           </Modal.Footer>
         </Form>
@@ -2514,29 +2564,29 @@ export const ShiftRostering: React.FC = () => {
         <Modal.Header closeButton className="border-bottom py-2.5">
           <Modal.Title className="fw-bold fs-6 text-dark d-flex align-items-center gap-2">
             <Clock size={18} className="text-warning" />
-            <span>Duyệt Giờ Vượt Trực Lâm Sàng ({pendingOverrunsList.length} ca chờ duyệt)</span>
+            <span>{t('shifts.cal_ovr_modal_title')} ({pendingOverrunsList.length} {t('shifts.cal_ovr_modal_pending_unit')})</span>
           </Modal.Title>
         </Modal.Header>
         <Modal.Body className="p-3">
           <p className="text-muted small mb-3">
-            Theo Quy chế Bệnh viện (QĐ 1895) và QĐ 73/2011/QĐ-TTg, các ca vượt trực trên 30 phút vì cấp cứu/phẫu thuật kéo dài cần được Trưởng khoa hoặc Lãnh đạo viện phê duyệt để hạch toán phụ cấp và làm thêm giờ.
+            {t('shifts.cal_ovr_modal_desc')}
           </p>
           {pendingOverrunsList.length === 0 ? (
             <div className="alert alert-secondary text-center py-4 rounded-2">
               <Check size={24} className="text-success mb-2" />
-              <div className="fw-semibold">Không có ca vượt trực nào đang chờ duyệt.</div>
-              <div className="text-muted small">Mọi ca vượt trực của khoa đã được xử lý hoàn tất.</div>
+              <div className="fw-semibold">{t('shifts.cal_ovr_empty_title')}</div>
+              <div className="text-muted small">{t('shifts.cal_ovr_empty_sub')}</div>
             </div>
           ) : (
             <div className="table-responsive border rounded-2">
               <table className="table table-hover align-middle mb-0" style={{ fontSize: '12px' }}>
                 <thead className="table-light">
                   <tr>
-                    <th>Cán bộ y tế</th>
-                    <th>Thời gian ca</th>
-                    <th>Vượt trực</th>
-                    <th>Lý do & Mã BA</th>
-                    <th className="text-end">Thao tác</th>
+                    <th>{t('shifts.cal_ovr_col_staff')}</th>
+                    <th>{t('shifts.cal_ovr_col_time')}</th>
+                    <th>{t('shifts.cal_ovr_col_overrun')}</th>
+                    <th>{t('shifts.cal_ovr_col_reason')}</th>
+                    <th className="text-end">{t('common.actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2556,14 +2606,14 @@ export const ShiftRostering: React.FC = () => {
                       </td>
                       <td>
                         <span className="badge bg-warning-subtle text-warning-emphasis border border-warning font-mono" style={{ fontSize: '11px' }}>
-                          +{item.overrun_minutes} phút
+                          +{item.overrun_minutes} {t('shifts.cal_overrun_min_unit')}
                         </span>
                       </td>
                       <td>
-                        <div className="text-dark fw-medium">{item.overrun_reason || 'Cấp cứu ngoài giờ'}</div>
+                        <div className="text-dark fw-medium">{item.overrun_reason || t('shifts.cal_ovr_default_item_reason')}</div>
                         {item.clinical_case_ref && (
                           <div className="text-muted font-mono" style={{ fontSize: '10.5px' }}>
-                            Mã BA: <strong className="text-primary">{item.clinical_case_ref}</strong>
+                            {t('shifts.cal_ovr_case_ref_prefix')} <strong className="text-primary">{item.clinical_case_ref}</strong>
                           </div>
                         )}
                       </td>
@@ -2576,7 +2626,7 @@ export const ShiftRostering: React.FC = () => {
                             disabled={approvingShiftId === item.id}
                             onClick={() => handleApproveOverrun(item.id, 'REJECTED')}
                           >
-                            Từ chối
+                            {t('shifts.cal_ovr_reject_btn')}
                           </button>
                           <button
                             type="button"
@@ -2585,7 +2635,7 @@ export const ShiftRostering: React.FC = () => {
                             disabled={approvingShiftId === item.id}
                             onClick={() => handleApproveOverrun(item.id, 'APPROVED')}
                           >
-                            {approvingShiftId === item.id ? 'Đang duyệt...' : 'Duyệt Giờ'}
+                            {approvingShiftId === item.id ? t('shifts.cal_approving_btn') : t('shifts.cal_ovr_approve_btn')}
                           </button>
                         </div>
                       </td>
@@ -2602,7 +2652,7 @@ export const ShiftRostering: React.FC = () => {
             className="btn btn-sm btn-secondary rounded-pill px-3"
             onClick={() => setIsPendingOverrunsModalOpen(false)}
           >
-            Đóng
+            {t('common.close')}
           </button>
         </Modal.Footer>
       </Modal>

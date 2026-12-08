@@ -4,6 +4,7 @@ import { ShieldAlert, PhoneCall, Clock, CheckCircle2, Activity, XCircle } from '
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from '../i18n/useTranslation';
 import { useAuthStore } from '../store/authStore';
+import { localizeClinicalPrefix } from '../utils/clinicalTitle';
 import { surgeDispatchApi, SurgeDispatchSession, AlertLevel } from '../api/surgeDispatchApi';
 
 interface ActiveSurgeAlertBannerProps {
@@ -23,7 +24,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
   session,
   onOpenCockpit
 }) => {
-  const { t } = useTranslation();
+  const { t, lang, locale } = useTranslation();
   const { user } = useAuthStore();
   const queryClient = useQueryClient();
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -47,14 +48,14 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
     onSuccess: (_data, response) => {
       setSelfMsg(
         response === 'REJECTED'
-          ? 'Đã từ chối - Hệ thống tự động chuyển sang ứng viên dự phòng kế tiếp.'
-          : `Đã xác nhận nhận lệnh (${response === 'ACCEPTED_30M' ? '30p' : '15p'}).`
+          ? t('surge.banner.self_rejected')
+          : `${t('surge.banner.self_accepted_prefix')} (${response === 'ACCEPTED_30M' ? (lang === 'en' ? '30m' : '30p') : (lang === 'en' ? '15m' : '15p')}).`
       );
       queryClient.invalidateQueries({ queryKey: ['activeSurgeDispatches'] });
       queryClient.invalidateQueries({ queryKey: ['shifts'] });
     },
     onError: (err: any) => {
-      setSelfMsg(err.response?.data?.message || err.message || 'Không thể gửi phản hồi.');
+      setSelfMsg(err.response?.data?.message || err.message || t('surge.banner.self_err'));
     }
   });
 
@@ -73,7 +74,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
           className="px-2 py-0.5 rounded-2 fw-semibold"
           style={{ fontSize: '11px', backgroundColor: '#dc2626', color: '#ffffff' }}
         >
-          Báo động đỏ
+          {t('surge.level.code_red')}
         </span>
       );
     }
@@ -83,7 +84,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
           className="px-2 py-0.5 rounded-2 fw-semibold"
           style={{ fontSize: '11px', backgroundColor: '#fef3c7', color: '#92400e', border: '1px solid #fde68a' }}
         >
-          Mức 2 - Liên khoa
+          {t('surge.level.level_2')}
         </span>
       );
     }
@@ -92,7 +93,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
         className="px-2 py-0.5 rounded-2 fw-semibold"
         style={{ fontSize: '11px', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}
       >
-        Mức 1 - Nội bộ
+        {t('surge.level.level_1')}
       </span>
     );
   };
@@ -144,7 +145,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
                   className="px-2 py-0.5 rounded-2 font-mono fw-medium"
                   style={{ fontSize: '11px', backgroundColor: '#ecfdf5', color: '#047857' }}
                 >
-                  Đã chấm công
+                  {t('surge.banner.clocked_in')}
                 </span>
               ) : (
                 <span
@@ -157,8 +158,8 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
                 >
                   <Clock size={11} />
                   {isSlaBreached
-                    ? `Quá hạn +${formatSecondsMMSS(remainingSec)}`
-                    : `SLA còn ${formatSecondsMMSS(remainingSec)}`}
+                    ? `${t('surge.banner.sla_breached_prefix')}${formatSecondsMMSS(remainingSec)}`
+                    : `${t('surge.banner.sla_remaining_prefix')} ${formatSecondsMMSS(remainingSec)}`}
                 </span>
               )}
               <span className="text-secondary" style={{ fontSize: '12.5px' }}>
@@ -172,13 +173,13 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
               style={{ fontSize: '12px' }}
             >
               <span>
-                Đang gọi:{' '}
+                {t('surge.banner.calling')}{' '}
                 <strong className="text-dark fw-medium">
                   {session.clinical_title_prefix &&
                   !/^(TS\.|ThS\.|BS\.|ĐD\.|CN\.|KTV\.)/i.test(session.responder_name || '')
-                    ? `${session.clinical_title_prefix} `
+                    ? `${localizeClinicalPrefix(session.clinical_title_prefix, lang)} `
                     : ''}
-                  {session.responder_name || session.selected_staff_id || 'Cán bộ trực thường trú'}
+                  {session.responder_name || session.selected_staff_id || t('surge.banner.resident_fallback')}
                 </strong>{' '}
                 <span className="font-mono">({session.selected_staff_id})</span>
               </span>
@@ -200,7 +201,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
                 <>
                   <span>|</span>
                   <span className="font-mono text-secondary">
-                    QĐ 73: ~{Number(session.qd73_allowance.estimated_allowance_vnd).toLocaleString('vi-VN')}đ
+                    {t('surge.banner.qd73_prefix')} ~{Number(session.qd73_allowance.estimated_allowance_vnd).toLocaleString(locale)}{lang === 'en' ? ' VND' : 'đ'}
                   </span>
                 </>
               )}
@@ -216,7 +217,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
           onClick={onOpenCockpit}
         >
           <Activity size={14} />
-          <span>Điều phối</span>
+          <span>{t('surge.banner.dispatch_btn')}</span>
         </Button>
       </div>
 
@@ -224,7 +225,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
       {isCurrentResponder && session.response_status === 'PENDING' && (
         <div className="border-top pt-2 d-flex flex-wrap align-items-center justify-content-between gap-2" style={{ borderColor: '#fecaca' }}>
           <span className="fw-medium text-danger" style={{ fontSize: '12px' }}>
-            Lệnh điều động gửi trực tiếp cho bạn ({user?.employee_code}):
+            {t('surge.banner.direct_order_prefix')} ({user?.employee_code}):
           </span>
           <div className="d-flex flex-wrap gap-1.5">
             <Button
@@ -236,7 +237,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
               style={{ fontSize: '12px', borderRadius: '8px' }}
             >
               <CheckCircle2 size={13} />
-              <span>Nhận lệnh (15p)</span>
+              <span>{t('surge.banner.accept_15m')}</span>
             </Button>
             <Button
               size="sm"
@@ -247,7 +248,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
               style={{ fontSize: '12px', borderRadius: '8px' }}
             >
               <Clock size={13} />
-              <span>Nhận lệnh (30p)</span>
+              <span>{t('surge.banner.accept_30m')}</span>
             </Button>
             <Button
               size="sm"
@@ -258,7 +259,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
               style={{ fontSize: '12px', borderRadius: '8px' }}
             >
               <XCircle size={13} />
-              <span>Từ chối (Chuyển tầng)</span>
+              <span>{t('surge.banner.reject_escalate')}</span>
             </Button>
           </div>
         </div>

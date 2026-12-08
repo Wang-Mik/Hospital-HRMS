@@ -56,7 +56,7 @@ export const HRManagement: React.FC = () => {
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
   const canApprovePayroll = hasAnyRole(user, ROLE_GROUPS.PAYROLL_APPROVERS);
-  const { t, lang } = useTranslation();
+  const { t, lang, locale } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabsContainerRef = useRef<HTMLDivElement>(null);
 
@@ -259,7 +259,7 @@ export const HRManagement: React.FC = () => {
   const [insuranceFormData, setInsuranceFormData] = useState<Partial<SocialInsurance>>({
     bhxh_book_number: '',
     bhyt_card_number: '',
-    primary_hospital_name: 'Bệnh viện Đa khoa Trung tâm',
+    primary_hospital_name: t('hr.default_hospital'),
     has_bhxh: true,
     has_bhyt: true,
     has_bhtn: true,
@@ -273,7 +273,7 @@ export const HRManagement: React.FC = () => {
     record_type: 'COMMENDATION',
     decision_number: '',
     decision_date: new Date().toISOString().slice(0, 10),
-    signatory_authority: 'Giám Đốc Bệnh Viện',
+    signatory_authority: t('hr.default_signatory'),
     title: '',
     reason: '',
     reward_or_fine_amount: 1000000
@@ -300,15 +300,15 @@ export const HRManagement: React.FC = () => {
   const getRoleWeights = (role?: string) => {
     const r = (role || '').toUpperCase();
     if (r.includes('DOC') || r === 'DEPARTMENT_HEAD' || r === 'HOSPITAL_DIRECTOR' || r === 'VICE_DIRECTOR') {
-      return { discipline: 0.15, task_completion: 0.20, work_quality: 0.25, communication: 0.15, competence: 0.15, innovation: 0.10, title: 'Bác Sĩ' };
+      return { discipline: 0.15, task_completion: 0.20, work_quality: 0.25, communication: 0.15, competence: 0.15, innovation: 0.10, title: t('hr.role_doctor') };
     }
     if (r.includes('NUR') || r === 'CHIEF_NURSE') {
-      return { discipline: 0.20, task_completion: 0.15, work_quality: 0.20, communication: 0.25, competence: 0.10, innovation: 0.10, title: 'Điều Dưỡng' };
+      return { discipline: 0.20, task_completion: 0.15, work_quality: 0.20, communication: 0.25, competence: 0.10, innovation: 0.10, title: t('hr.role_nurse') };
     }
     if (r.includes('TECH') || r.includes('PHAR')) {
-      return { discipline: 0.20, task_completion: 0.25, work_quality: 0.25, communication: 0.10, competence: 0.15, innovation: 0.05, title: 'Kỹ Thuật Viên / Dược Sĩ' };
+      return { discipline: 0.20, task_completion: 0.25, work_quality: 0.25, communication: 0.10, competence: 0.15, innovation: 0.05, title: t('hr.role_tech_pharm') };
     }
-    return { discipline: 0.25, task_completion: 0.30, work_quality: 0.15, communication: 0.15, competence: 0.10, innovation: 0.05, title: 'Hành Chính' };
+    return { discipline: 0.25, task_completion: 0.30, work_quality: 0.15, communication: 0.15, competence: 0.10, innovation: 0.05, title: t('hr.role_admin') };
   };
 
   const calculatePreviewScore = (data: typeof kpiEvalFormData, role?: string) => {
@@ -450,10 +450,10 @@ export const HRManagement: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['hr-contracts'] });
       setShowContractModal(false);
-      showToast('Đã lưu hợp đồng lao động thành công!');
+      showToast(t('hr.toast_contract_ok'));
     },
     onError: (err: any) => {
-      showToast(`Lỗi lưu hợp đồng: ${err.message || ''}`, 'danger');
+      showToast(`${t('hr.toast_contract_err')} ${err.message || ''}`, 'danger');
     }
   });
 
@@ -464,10 +464,10 @@ export const HRManagement: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['hr-insurances'] });
       setShowInsuranceModal(false);
-      showToast('Đã cập nhật thông tin sổ bảo hiểm thành công!');
+      showToast(t('hr.toast_ins_ok'));
     },
     onError: (err: any) => {
-      showToast(`Lỗi cập nhật bảo hiểm: ${err.message || ''}`, 'danger');
+      showToast(`${t('hr.toast_ins_err')} ${err.message || ''}`, 'danger');
     }
   });
 
@@ -477,10 +477,10 @@ export const HRManagement: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['hr-rewards-disciplines'] });
       setShowRewardModal(false);
-      showToast('Đã lưu quyết định khen thưởng / kỷ luật thành công!');
+      showToast(t('hr.toast_reward_ok'));
     },
     onError: (err: any) => {
-      showToast(`Lỗi lưu quyết định: ${err.message || ''}`, 'danger');
+      showToast(`${t('hr.toast_reward_err')} ${err.message || ''}`, 'danger');
     }
   });
 
@@ -490,10 +490,10 @@ export const HRManagement: React.FC = () => {
       kpiApi.autoComputeMonthlyKpi(month, dept === 'ALL' ? undefined : dept),
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['hr-monthly-kpis'] });
-      showToast(res.message || 'Đã tính toán KPI tháng thành công!');
+      showToast(res.message || t('hr.toast_kpi_auto_ok'));
     },
     onError: (err: any) => {
-      showToast(`Lỗi tính KPI: ${err.response?.data?.message || err.message || 'Lỗi không xác định'}`, 'danger');
+      showToast(`${t('hr.toast_kpi_auto_err')} ${err.response?.data?.message || err.message || t('hr.err_unknown')}`, 'danger');
     }
   });
 
@@ -503,10 +503,10 @@ export const HRManagement: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['hr-monthly-kpis'] });
       setShowKpiEvalModal(false);
-      showToast('Đã lưu đánh giá & xếp loại KPI cán bộ thành công!');
+      showToast(t('hr.toast_kpi_eval_ok'));
     },
     onError: (err: any) => {
-      showToast(`Lỗi lưu đánh giá KPI: ${err.response?.data?.message || err.message || 'Lỗi không xác định'}`, 'danger');
+      showToast(`${t('hr.toast_kpi_eval_err')} ${err.response?.data?.message || err.message || t('hr.err_unknown')}`, 'danger');
     }
   });
 
@@ -769,7 +769,7 @@ export const HRManagement: React.FC = () => {
             onClick={() => handleTabChange('contracts')}
           >
             <Briefcase size={15} className="me-2" />
-            <span>Hợp Đồng Lao Động</span> <span className="badge rounded-pill bg-light text-dark ms-1.5">{contracts.length}</span>
+            <span>{t('hr.tab_contracts')}</span> <span className="badge rounded-pill bg-light text-dark ms-1.5">{contracts.length}</span>
           </button>
 
           <button
@@ -778,7 +778,7 @@ export const HRManagement: React.FC = () => {
             onClick={() => handleTabChange('insurances')}
           >
             <ShieldCheck size={15} className="me-2" />
-            <span>Bảo Hiểm Xã Hội & Y Tế</span> <span className="badge rounded-pill bg-light text-dark ms-1.5">{insurances.length}</span>
+            <span>{t('hr.tab_insurances')}</span> <span className="badge rounded-pill bg-light text-dark ms-1.5">{insurances.length}</span>
           </button>
 
           <button
@@ -787,7 +787,7 @@ export const HRManagement: React.FC = () => {
             onClick={() => handleTabChange('licensing')}
           >
             <Award size={15} className="me-2" />
-            {t('hr_portal.tab_licensing', 'Tuân Thủ CCHN')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{licenses.length}</span>
+            {t('hr_portal.tab_licensing')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{licenses.length}</span>
           </button>
 
           <button
@@ -796,7 +796,7 @@ export const HRManagement: React.FC = () => {
             onClick={() => handleTabChange('roster_studio')}
           >
             <CalendarDays size={15} className="me-2" />
-            <span>{t('hr_portal.tab_roster_studio', 'Tạo Ca & Xếp Kíp 24/7')}</span>
+            <span>{t('hr_portal.tab_roster_studio')}</span>
           </button>
 
           <button
@@ -805,7 +805,7 @@ export const HRManagement: React.FC = () => {
             onClick={() => handleTabChange('shifts_handover')}
           >
             <Clock size={15} className="me-2" />
-            {t('hr_portal.tab_shifts_handover', 'Lịch Trực & Bàn Giao Ca')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{shifts.length}</span>
+            {t('hr_portal.tab_shifts_handover')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{shifts.length}</span>
           </button>
 
           <button
@@ -814,7 +814,7 @@ export const HRManagement: React.FC = () => {
             onClick={() => handleTabChange('leaves')}
           >
             <Calendar size={15} className="me-2" />
-            {t('hr_portal.tab_leaves', 'Phê Duyệt Nghỉ Phép')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{leaveRequests.length}</span>
+            {t('hr_portal.tab_leaves')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{leaveRequests.length}</span>
             {kpis.pending_leaves > 0 && (
               <Badge bg="warning" text="dark" pill className="ms-2">
                 {kpis.pending_leaves}
@@ -828,7 +828,7 @@ export const HRManagement: React.FC = () => {
             onClick={() => handleTabChange('monthly_kpis')}
           >
             <FileCheck size={15} className="me-2" />
-            <span>Đánh Giá KPI Tháng</span> <span className="badge rounded-pill bg-light text-dark ms-1.5">{monthlyKpis.length}</span>
+            <span>{t('hr.tab_kpis')}</span> <span className="badge rounded-pill bg-light text-dark ms-1.5">{monthlyKpis.length}</span>
           </button>
 
           <button
@@ -837,7 +837,7 @@ export const HRManagement: React.FC = () => {
             onClick={() => handleTabChange('rewards_disciplines')}
           >
             <Star size={15} className="me-2" />
-            <span>Khen Thưởng & Kỷ Luật</span> <span className="badge rounded-pill bg-light text-dark ms-1.5">{commendationsDisciplines.length}</span>
+            <span>{t('hr.tab_rewards')}</span> <span className="badge rounded-pill bg-light text-dark ms-1.5">{commendationsDisciplines.length}</span>
           </button>
 
           <button
@@ -846,7 +846,7 @@ export const HRManagement: React.FC = () => {
             onClick={() => handleTabChange('compensation')}
           >
             <CreditCard size={15} className="me-2" />
-            {t('hr_portal.tab_compensation', 'Định Mức Lương & Kỳ Lương')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{payRates.length}</span>
+            {t('hr_portal.tab_compensation')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{payRates.length}</span>
           </button>
         </div>
 
@@ -986,14 +986,14 @@ export const HRManagement: React.FC = () => {
                       ) : lr.status === 'PENDING' ? (
                         <div className="d-flex align-items-center justify-content-end gap-1.5">
                           <span className="text-muted small fst-italic">
-                            Chờ Trưởng khoa duyệt
+                            {t('hr.leave_wait_head')}
                           </span>
                           <button
                             type="button"
                             className="btn btn-sm btn-outline-danger py-0.5 px-2"
                             style={{ fontSize: '11px' }}
                             onClick={() => handleConfirmLeaveDecision(lr, 'REJECTED')}
-                            title="Từ chối khẩn cấp"
+                            title={t('hr.leave_urgent_reject_title')}
                           >
                             {t('admin.btn_reject', 'Từ Chối')}
                           </button>
@@ -1055,12 +1055,12 @@ export const HRManagement: React.FC = () => {
                         </td>
                         <td>
                           <strong className="text-dark font-mono">
-                            {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(hourly)} / {t('admin.per_hour', 'giờ')}
+                            {new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(hourly)} / {t('admin.per_hour')}
                           </strong>
                         </td>
                         <td>
                           <span className="text-muted small font-mono">
-                            {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(monthly)}
+                            {new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(monthly)}
                           </span>
                         </td>
                         <td>
@@ -1071,13 +1071,13 @@ export const HRManagement: React.FC = () => {
                             <div>
                               <div className="font-mono small text-dark">{String(pr.last_salary_increment_date).slice(0, 10)}</div>
                               {pr.is_salary_increment_hidden ? (
-                                <Badge bg="secondary" className="small fw-normal">Đã ẩn trên phiếu lương</Badge>
+                                <Badge bg="secondary" className="small fw-normal">{t('hr.inc_hidden_badge')}</Badge>
                               ) : (
-                                <Badge bg="success" bg-opacity="10" className="small text-success fw-normal border border-success">Hiển thị</Badge>
+                                <Badge bg="success" bg-opacity="10" className="small text-success fw-normal border border-success">{t('hr.inc_visible_badge')}</Badge>
                               )}
                             </div>
                           ) : (
-                            <span className="text-muted small">Chưa ghi nhận</span>
+                            <span className="text-muted small">{t('hr.not_recorded')}</span>
                           )}
                         </td>
                         <td className="text-end">
@@ -1145,7 +1145,7 @@ export const HRManagement: React.FC = () => {
                         {run.start_date?.slice(0, 10)} - {run.end_date?.slice(0, 10)}
                       </td>
                       <td className="fw-bold text-success font-mono">
-                        {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(run.total_disbursed || 0))}
+                        {new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(Number(run.total_disbursed || 0))}
                       </td>
                       <td>
                         <Badge
@@ -1232,7 +1232,7 @@ export const HRManagement: React.FC = () => {
                   className="btn btn-sm btn-primary text-white d-inline-flex align-items-center gap-1.5"
                 >
                   <Plus size={15} />
-                  <span>Tạo Ca & Xếp Kíp 24/7</span>
+                  <span>{t('hr_portal.tab_roster_studio')}</span>
                 </button>
                 <Link
                   to="/shifts"
@@ -1427,9 +1427,9 @@ export const HRManagement: React.FC = () => {
         <div className="wd-card p-3 mb-4">
           <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-3 pb-3 border-bottom">
             <div>
-              <h2 className="h5 fw-bold mb-1">Quản Lý Hợp Đồng Lao Động Cán Bộ Y Tế</h2>
+              <h2 className="h5 fw-bold mb-1">{t('hr.con_title')}</h2>
               <p className="text-muted small mb-0">
-                Theo dõi hợp đồng thử việc, học việc, xác định thời hạn và không thời hạn; cảnh báo tự động trước khi hết hạn.
+                {t('hr.con_desc')}
               </p>
             </div>
             <div className="d-flex align-items-center gap-2">
@@ -1443,7 +1443,7 @@ export const HRManagement: React.FC = () => {
                     contract_type: 'DEFINITE_1YR',
                     start_date: new Date().toISOString().slice(0, 10),
                     end_date: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
-                    job_title: 'Bác sĩ chuyên khoa',
+                    job_title: t('hr.default_job_title'),
                     base_salary: 18000000,
                     status: 'ACTIVE',
                     notes: ''
@@ -1452,7 +1452,7 @@ export const HRManagement: React.FC = () => {
                 }}
               >
                 <Plus size={15} />
-                <span>Thêm Hợp Đồng</span>
+                <span>{t('hr.con_add_btn')}</span>
               </button>
             </div>
           </div>
@@ -1467,7 +1467,7 @@ export const HRManagement: React.FC = () => {
                 <input
                   type="text"
                   className="form-control border-start-0"
-                  placeholder="Tìm theo tên cán bộ, mã NV, số HĐ..."
+                  placeholder={t('hr.con_search_ph')}
                   value={contractSearch}
                   onChange={(e) => setContractSearch(e.target.value)}
                 />
@@ -1475,17 +1475,17 @@ export const HRManagement: React.FC = () => {
             </div>
             <div className="col-6 col-md-3">
               <select
-                aria-label="Lọc theo loại hợp đồng"
+                aria-label={t('hr.con_type_filter_aria')}
                 className="form-select form-select-sm"
                 value={contractTypeFilter}
                 onChange={(e) => setContractTypeFilter(e.target.value)}
               >
-                <option value="">Tất Cả Loại Hợp Đồng</option>
-                <option value="PROBATION">Hợp Đồng Thử Việc</option>
-                <option value="APPRENTICE">Hợp Đồng Học Việc</option>
-                <option value="DEFINITE_1YR">HĐ Có Thời Hạn (1 Năm)</option>
-                <option value="DEFINITE_3YR">HĐ Có Thời Hạn (3 Năm)</option>
-                <option value="INDEFINITE">HĐ Không Xác Định Thời Hạn</option>
+                <option value="">{t('hr.con_all_types')}</option>
+                <option value="PROBATION">{t('hr.con_opt_probation')}</option>
+                <option value="APPRENTICE">{t('hr.con_opt_apprentice')}</option>
+                <option value="DEFINITE_1YR">{t('hr.con_opt_1yr')}</option>
+                <option value="DEFINITE_3YR">{t('hr.con_opt_3yr')}</option>
+                <option value="INDEFINITE">{t('hr.con_opt_indefinite')}</option>
               </select>
             </div>
             <div className="col-6 col-md-4 d-flex justify-content-md-end gap-1.5">
@@ -1494,21 +1494,21 @@ export const HRManagement: React.FC = () => {
                 className={`btn btn-sm ${contractExpiryFilter === undefined ? 'btn-primary' : 'btn-outline-secondary'}`}
                 onClick={() => setContractExpiryFilter(undefined)}
               >
-                Tất Cả
+                {t('hr.con_filter_all')}
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${contractExpiryFilter === 30 ? 'btn-danger' : 'btn-outline-danger'}`}
                 onClick={() => setContractExpiryFilter(contractExpiryFilter === 30 ? undefined : 30)}
               >
-                Hết Hạn ≤ 30 Ngày
+                {t('hr.con_expiring_30')}
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${contractExpiryFilter === 60 ? 'btn-warning text-dark' : 'btn-outline-warning text-dark'}`}
                 onClick={() => setContractExpiryFilter(contractExpiryFilter === 60 ? undefined : 60)}
               >
-                Hết Hạn ≤ 60 Ngày
+                {t('hr.con_expiring_60')}
               </button>
             </div>
           </div>
@@ -1518,20 +1518,20 @@ export const HRManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>Cán Bộ Y Tế</th>
-                  <th>Số HĐ & Vị Trí</th>
-                  <th>Loại Hợp Đồng</th>
-                  <th>Thời Hạn & Cảnh Báo</th>
-                  <th>Mức Lương HĐ</th>
-                  <th>Trạng Thái</th>
-                  <th className="text-end">Thao Tác</th>
+                  <th>{t('hr.col_staff')}</th>
+                  <th>{t('hr.con_col_no_pos')}</th>
+                  <th>{t('hr.con_col_type')}</th>
+                  <th>{t('hr.con_col_term_alert')}</th>
+                  <th>{t('hr.con_col_salary')}</th>
+                  <th>{t('hr.col_status')}</th>
+                  <th className="text-end">{t('hr.col_actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {contracts.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-4 text-muted">
-                      Không tìm thấy dữ liệu hợp đồng lao động phù hợp với bộ lọc.
+                      {t('hr.con_empty')}
                     </td>
                   </tr>
                 ) : (
@@ -1543,15 +1543,15 @@ export const HRManagement: React.FC = () => {
                     const getContractTypeBadge = (type: string) => {
                       switch (type) {
                         case 'PROBATION':
-                          return <Badge bg="warning" text="dark">Thử Việc</Badge>;
+                          return <Badge bg="warning" text="dark">{t('hr.con_badge_probation')}</Badge>;
                         case 'APPRENTICE':
-                          return <Badge bg="info">Học Việc</Badge>;
+                          return <Badge bg="info">{t('hr.con_badge_apprentice')}</Badge>;
                         case 'DEFINITE_1YR':
-                          return <Badge bg="primary">Thời Hạn 1 Năm</Badge>;
+                          return <Badge bg="primary">{t('hr.con_badge_1yr')}</Badge>;
                         case 'DEFINITE_3YR':
-                          return <Badge bg="indigo" style={{ backgroundColor: '#6366f1' }}>Thời Hạn 3 Năm</Badge>;
+                          return <Badge bg="indigo" style={{ backgroundColor: '#6366f1' }}>{t('hr.con_badge_3yr')}</Badge>;
                         case 'INDEFINITE':
-                          return <Badge bg="success">Không Thời Hạn</Badge>;
+                          return <Badge bg="success">{t('hr.con_badge_indefinite')}</Badge>;
                         default:
                           return <Badge bg="secondary">{type}</Badge>;
                       }
@@ -1570,30 +1570,30 @@ export const HRManagement: React.FC = () => {
                         <td>{getContractTypeBadge(c.contract_type)}</td>
                         <td>
                           <div className="small font-mono">
-                            {c.start_date?.slice(0, 10)} - {c.end_date ? c.end_date.slice(0, 10) : 'Vô thời hạn'}
+                            {c.start_date?.slice(0, 10)} - {c.end_date ? c.end_date.slice(0, 10) : t('hr.con_indefinite_end')}
                           </div>
                           {isExpired ? (
                             <span className="badge bg-danger bg-opacity-10 text-danger mt-1 small">
-                              Đã hết hạn
+                              {t('hr.con_expired')}
                             </span>
                           ) : isExpiringSoon ? (
                             <span className="badge bg-danger text-white mt-1 small">
-                              Còn {daysLeft} ngày
+                              {t('hr.con_days_left_prefix')} {daysLeft} {t('hr.days_unit')}
                             </span>
                           ) : daysLeft !== null && daysLeft !== undefined && daysLeft <= 60 ? (
                             <span className="badge bg-warning bg-opacity-20 text-dark mt-1 small">
-                              Còn {daysLeft} ngày
+                              {t('hr.con_days_left_prefix')} {daysLeft} {t('hr.days_unit')}
                             </span>
                           ) : null}
                         </td>
                         <td>
                           <span className="fw-bold font-mono text-dark">
-                            {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(c.base_salary || 0))}
+                            {new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(Number(c.base_salary || 0))}
                           </span>
                         </td>
                         <td>
                           <Badge bg={c.status === 'ACTIVE' ? 'success' : c.status === 'EXPIRED' ? 'danger' : 'secondary'} className="fw-normal">
-                            {c.status === 'ACTIVE' ? 'Hiệu Lực' : c.status === 'EXPIRED' ? 'Hết Hạn' : 'Đã Chấm Dứt'}
+                            {c.status === 'ACTIVE' ? t('hr.con_status_active') : c.status === 'EXPIRED' ? t('hr.con_status_expired') : t('hr.con_status_terminated')}
                           </Badge>
                         </td>
                         <td className="text-end">
@@ -1617,7 +1617,7 @@ export const HRManagement: React.FC = () => {
                             }}
                           >
                             <Edit2 size={13} />
-                            <span>Sửa</span>
+                            <span>{t('hr.btn_edit')}</span>
                           </button>
                         </td>
                       </tr>
@@ -1635,9 +1635,9 @@ export const HRManagement: React.FC = () => {
         <div className="wd-card p-3 mb-4">
           <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-3 pb-3 border-bottom">
             <div>
-              <h2 className="h5 fw-bold mb-1">Quản Lý Sổ Bảo Hiểm Xã Hội & Y Tế Cán Bộ</h2>
+              <h2 className="h5 fw-bold mb-1">{t('hr.ins_title')}</h2>
               <p className="text-muted small mb-0">
-                Theo dõi tình trạng cấp sổ BHXH, thẻ BHYT, nơi KCB ban đầu và các chế độ bảo hiểm bắt buộc (BHXH, BHYT, BHTN, TNLĐ-BNN).
+                {t('hr.ins_desc')}
               </p>
             </div>
             <div className="w-100 w-md-auto" style={{ maxWidth: '300px' }}>
@@ -1648,7 +1648,7 @@ export const HRManagement: React.FC = () => {
                 <input
                   type="text"
                   className="form-control border-start-0"
-                  placeholder="Tìm kiếm cán bộ..."
+                  placeholder={t('hr.ins_search_ph')}
                   value={insuranceSearch}
                   onChange={(e) => setInsuranceSearch(e.target.value)}
                 />
@@ -1660,19 +1660,19 @@ export const HRManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>Cán Bộ Y Tế</th>
-                  <th>Mã Sổ BHXH</th>
-                  <th>Mã Thẻ BHYT & KCB Ban Đầu</th>
-                  <th>Chế Độ Tham Gia</th>
-                  <th>Lương Đóng BH</th>
-                  <th className="text-end">Thao Tác</th>
+                  <th>{t('hr.col_staff')}</th>
+                  <th>{t('hr.ins_col_bhxh')}</th>
+                  <th>{t('hr.ins_col_bhyt')}</th>
+                  <th>{t('hr.ins_col_plans')}</th>
+                  <th>{t('hr.ins_col_salary')}</th>
+                  <th className="text-end">{t('hr.col_actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {insurances.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="text-center py-4 text-muted">
-                      Chưa có hồ sơ bảo hiểm phù hợp.
+                      {t('hr.ins_empty')}
                     </td>
                   </tr>
                 ) : (
@@ -1683,24 +1683,24 @@ export const HRManagement: React.FC = () => {
                         <div className="text-muted small">{ins.staff_id} | {ins.department_name}</div>
                       </td>
                       <td>
-                        <div className="font-mono fw-bold text-dark">{ins.bhxh_book_number || 'Chưa cấp'}</div>
-                        <div className="text-muted small">Sổ BHXH Việt Nam</div>
+                        <div className="font-mono fw-bold text-dark">{ins.bhxh_book_number || t('hr.ins_unissued')}</div>
+                        <div className="text-muted small">{t('hr.ins_vn_book')}</div>
                       </td>
                       <td>
-                        <div className="font-mono text-dark">{ins.bhyt_card_number || 'Chưa cấp'}</div>
-                        <div className="text-muted small">{ins.primary_hospital_name || 'Bệnh viện Đa khoa'}</div>
+                        <div className="font-mono text-dark">{ins.bhyt_card_number || t('hr.ins_unissued')}</div>
+                        <div className="text-muted small">{ins.primary_hospital_name || t('hr.default_hospital_short')}</div>
                       </td>
                       <td>
                         <div className="d-flex flex-wrap gap-1">
                           <span className={`badge ${ins.has_bhxh ? 'bg-success' : 'bg-light text-muted border'}`}>BHXH</span>
                           <span className={`badge ${ins.has_bhyt ? 'bg-info' : 'bg-light text-muted border'}`}>BHYT</span>
                           <span className={`badge ${ins.has_bhtn ? 'bg-primary' : 'bg-light text-muted border'}`}>BHTN</span>
-                          <span className={`badge ${ins.has_occupational_accident ? 'bg-warning text-dark' : 'bg-light text-muted border'}`}>TNLĐ-BNN</span>
+                          <span className={`badge ${ins.has_occupational_accident ? 'bg-warning text-dark' : 'bg-light text-muted border'}`}>{t('hr.ins_badge_tnld')}</span>
                         </div>
                       </td>
                       <td>
                         <span className="fw-bold font-mono text-dark">
-                          {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(ins.insurance_salary || 0))}
+                          {new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(Number(ins.insurance_salary || 0))}
                         </span>
                       </td>
                       <td className="text-end">
@@ -1724,7 +1724,7 @@ export const HRManagement: React.FC = () => {
                           }}
                         >
                           <Edit2 size={13} />
-                          <span>Cập Nhật</span>
+                          <span>{t('hr.ins_btn_update')}</span>
                         </button>
                       </td>
                     </tr>
@@ -1741,9 +1741,9 @@ export const HRManagement: React.FC = () => {
         <div className="wd-card p-3 mb-4">
           <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-3 pb-3 border-bottom">
             <div>
-              <h2 className="h5 fw-bold mb-1">Sổ Theo Dõi Khen Thưởng & Xử Lý Kỷ Luật</h2>
+              <h2 className="h5 fw-bold mb-1">{t('hr.rd_title')}</h2>
               <p className="text-muted small mb-0">
-                Hồ sơ thi đua, danh hiệu thầy thuốc ưu tú, chiến sĩ thi đua và các quyết định kỷ luật chuyên môn lâm sàng.
+                {t('hr.rd_desc')}
               </p>
             </div>
             <div className="d-flex align-items-center gap-2">
@@ -1756,42 +1756,42 @@ export const HRManagement: React.FC = () => {
                     record_type: 'COMMENDATION',
                     decision_number: `QD-KT-${new Date().getFullYear()}/${String(commendationsDisciplines.length + 1).padStart(3, '0')}`,
                     decision_date: new Date().toISOString().slice(0, 10),
-                    signatory_authority: 'Ban Giám Đốc Bệnh Viện',
-                    title: 'Khen thưởng hoàn thành xuất sắc nhiệm vụ cấp cứu',
-                    reason: 'Cứu chữa thành công ca bệnh nặng ngừng tuần hoàn trong ca trực đêm',
+                    signatory_authority: t('hr.default_board_signatory'),
+                    title: t('hr.default_reward_title'),
+                    reason: t('hr.default_reward_reason'),
                     reward_or_fine_amount: 2000000
                   });
                   setShowRewardModal(true);
                 }}
               >
                 <Plus size={15} />
-                <span>Tạo Quyết Định</span>
+                <span>{t('hr.rd_add_btn')}</span>
               </button>
             </div>
           </div>
 
           <div className="d-flex align-items-center gap-2 mb-3">
-            <span className="small text-muted fw-semibold">Lọc phân loại:</span>
+            <span className="small text-muted fw-semibold">{t('hr.rd_filter_lbl')}</span>
             <button
               type="button"
               className={`btn btn-sm ${recordTypeFilter === undefined ? 'btn-primary' : 'btn-outline-secondary'}`}
               onClick={() => setRecordTypeFilter(undefined)}
             >
-              Tất Cả
+              {t('hr.con_filter_all')}
             </button>
             <button
               type="button"
               className={`btn btn-sm ${recordTypeFilter === 'COMMENDATION' ? 'btn-success' : 'btn-outline-success'}`}
               onClick={() => setRecordTypeFilter(recordTypeFilter === 'COMMENDATION' ? undefined : 'COMMENDATION')}
             >
-              Khen Thưởng
+              {t('hr.rd_commendation')}
             </button>
             <button
               type="button"
               className={`btn btn-sm ${recordTypeFilter === 'DISCIPLINE' ? 'btn-danger' : 'btn-outline-danger'}`}
               onClick={() => setRecordTypeFilter(recordTypeFilter === 'DISCIPLINE' ? undefined : 'DISCIPLINE')}
             >
-              Kỷ Luật
+              {t('hr.rd_discipline')}
             </button>
           </div>
 
@@ -1799,19 +1799,19 @@ export const HRManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>Cán Bộ Y Tế</th>
-                  <th>Phân Loại</th>
-                  <th>Số QĐ & Cơ Quan Ban Hành</th>
-                  <th>Nội Dung & Lý Do Chi Tiết</th>
-                  <th>Mức Thưởng / Phạt</th>
-                  <th>Ngày Ký QĐ</th>
+                  <th>{t('hr.col_staff')}</th>
+                  <th>{t('hr.rd_col_type')}</th>
+                  <th>{t('hr.rd_col_dec_auth')}</th>
+                  <th>{t('hr.rd_col_content')}</th>
+                  <th>{t('hr.rd_col_amount')}</th>
+                  <th>{t('hr.rd_col_date')}</th>
                 </tr>
               </thead>
               <tbody>
                 {commendationsDisciplines.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="text-center py-4 text-muted">
-                      Chưa có hồ sơ khen thưởng hoặc kỷ luật nào.
+                      {t('hr.rd_empty')}
                     </td>
                   </tr>
                 ) : (
@@ -1823,9 +1823,9 @@ export const HRManagement: React.FC = () => {
                       </td>
                       <td>
                         {item.record_type === 'COMMENDATION' ? (
-                          <Badge bg="success" className="fw-normal">Khen Thưởng</Badge>
+                          <Badge bg="success" className="fw-normal">{t('hr.rd_commendation')}</Badge>
                         ) : (
-                          <Badge bg="danger" className="fw-normal">Kỷ Luật</Badge>
+                          <Badge bg="danger" className="fw-normal">{t('hr.rd_discipline')}</Badge>
                         )}
                       </td>
                       <td>
@@ -1839,7 +1839,7 @@ export const HRManagement: React.FC = () => {
                       <td>
                         <span className={`fw-bold font-mono ${item.record_type === 'COMMENDATION' ? 'text-success' : 'text-danger'}`}>
                           {item.record_type === 'COMMENDATION' ? '+' : '-'}
-                          {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(item.reward_or_fine_amount || 0))}
+                          {new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(Number(item.reward_or_fine_amount || 0))}
                         </span>
                       </td>
                       <td>
@@ -1859,9 +1859,9 @@ export const HRManagement: React.FC = () => {
         <div className="wd-card p-3 mb-4">
           <div className="d-flex flex-column flex-xl-row align-items-xl-center justify-content-between gap-3 mb-3 pb-3 border-bottom">
             <div>
-              <h2 className="h5 fw-bold mb-1">Đánh Giá & Xếp Loại KPI Hàng Tháng</h2>
+              <h2 className="h5 fw-bold mb-1">{t('hr.kpi_title')}</h2>
               <p className="text-muted small mb-0">
-                Đánh giá toàn diện: Chuyên cần & đi ca đúng giờ (20%), Tuân thủ bàn giao ca (20%), Năng lực chuyên môn (30%), Sự hài lòng người bệnh (30%).
+                {t('hr.kpi_desc')}
               </p>
             </div>
             <div className="d-flex align-items-center flex-wrap flex-xl-nowrap flex-shrink-0 gap-2">
@@ -1873,13 +1873,13 @@ export const HRManagement: React.FC = () => {
                 onChange={(e) => setKpiMonthFilter(e.target.value)}
               />
               <select
-                aria-label="Lọc theo khoa phòng"
+                aria-label={t('directory.kpi_dept_aria')}
                 className="form-select form-select-sm"
                 style={{ width: '180px' }}
                 value={kpiDeptFilter}
                 onChange={(e) => setKpiDeptFilter(e.target.value)}
               >
-                <option value="ALL">Tất Cả Khoa Phòng</option>
+                <option value="ALL">{t('directory.kpi_all_depts')}</option>
                 {departments.map((d: any) => (
                   <option key={d.department_code} value={d.department_code}>
                     {d.name}
@@ -1893,7 +1893,7 @@ export const HRManagement: React.FC = () => {
                 onClick={() => autoComputeKpiMutation.mutate({ month: kpiMonthFilter, dept: kpiDeptFilter })}
               >
                 <RefreshCw size={13} className={autoComputeKpiMutation.isPending ? 'spin' : ''} />
-                <span>{autoComputeKpiMutation.isPending ? 'Đang tính toán...' : 'Tính Toán Tự Động KPI'}</span>
+                <span>{autoComputeKpiMutation.isPending ? t('hr.kpi_calculating') : t('hr.kpi_auto_btn')}</span>
               </button>
               <button
                 type="button"
@@ -1922,7 +1922,7 @@ export const HRManagement: React.FC = () => {
                 }}
               >
                 <Plus size={13} />
-                <span>Đánh Giá Thủ Công</span>
+                <span>{t('hr.kpi_manual_btn')}</span>
               </button>
             </div>
           </div>
@@ -1931,20 +1931,20 @@ export const HRManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>Cán Bộ Y Tế</th>
-                  <th>Khối Lượng Trực</th>
-                  <th>Kỷ Luật Ca Trực</th>
-                  <th>Bàn Giao Ca</th>
-                  <th>6 Nhóm Tiêu Chí (KPI.md)</th>
-                  <th>Tổng Điểm & Xếp Loại</th>
-                  <th className="text-end">Thao Tác</th>
+                  <th>{t('hr.col_staff')}</th>
+                  <th>{t('hr.kpi_col_workload')}</th>
+                  <th>{t('hr.kpi_col_discipline')}</th>
+                  <th>{t('hr.kpi_col_handover')}</th>
+                  <th>{t('hr.kpi_col_6g')}</th>
+                  <th>{t('hr.kpi_col_total_grade')}</th>
+                  <th className="text-end">{t('hr.col_actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {monthlyKpis.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-4 text-muted">
-                      Chưa có dữ liệu KPI cho tháng {kpiMonthFilter}. Hãy bấm &quot;Tính Toán Tự Động KPI&quot; hoặc &quot;Đánh Giá Thủ Công&quot; để tổng hợp bảng đánh giá!
+                      {t('hr.kpi_empty_p1')} {kpiMonthFilter}{t('hr.kpi_empty_p2')}
                     </td>
                   </tr>
                 ) : (
@@ -1960,13 +1960,13 @@ export const HRManagement: React.FC = () => {
                     const getGradeBadge = (g: string) => {
                       switch (g) {
                         case 'A':
-                          return <Badge bg="success" className="px-2 py-1">Hạng A - Xuất Sắc</Badge>;
+                          return <Badge bg="success" className="px-2 py-1">{t('directory.kpi_grade_a')}</Badge>;
                         case 'B':
-                          return <Badge bg="primary" className="px-2 py-1">Hạng B - Tốt</Badge>;
+                          return <Badge bg="primary" className="px-2 py-1">{t('directory.kpi_grade_b')}</Badge>;
                         case 'C':
-                          return <Badge bg="warning" text="dark" className="px-2 py-1">Hạng C - Đạt</Badge>;
+                          return <Badge bg="warning" text="dark" className="px-2 py-1">{t('directory.kpi_grade_c')}</Badge>;
                         case 'D':
-                          return <Badge bg="danger" className="px-2 py-1">Hạng D - Kém</Badge>;
+                          return <Badge bg="danger" className="px-2 py-1">{t('directory.kpi_grade_d')}</Badge>;
                         default:
                           return <Badge bg="secondary">{g}</Badge>;
                       }
@@ -1979,34 +1979,34 @@ export const HRManagement: React.FC = () => {
                           <div className="text-muted small text-nowrap">{kpi.staff_id} | {kpi.department_name}</div>
                         </td>
                         <td className="text-nowrap">
-                          <div className="fw-bold font-mono text-dark">{shiftsCount} ca trực</div>
-                          <div className="text-muted small">{hoursCount} giờ làm việc</div>
+                          <div className="fw-bold font-mono text-dark">{shiftsCount} {t('directory.kpi_shifts_unit')}</div>
+                          <div className="text-muted small">{hoursCount} {t('directory.kpi_hours_unit')}</div>
                         </td>
                         <td className="text-nowrap">
-                          <div className="font-mono">{onTimeRate}% đúng giờ</div>
+                          <div className="font-mono">{onTimeRate}{t('directory.kpi_ontime_suffix')}</div>
                           {onTimeRate < 90 && (
-                            <div className="text-warning small">Có phát sinh trễ ca</div>
+                            <div className="text-warning small">{t('directory.kpi_late_flag')}</div>
                           )}
                         </td>
                         <td className="text-nowrap">
-                          <div className="fw-medium text-dark">{handoverRate}% hoàn thành</div>
-                          <div className="text-muted small">Biên bản an toàn BN</div>
+                          <div className="fw-medium text-dark">{handoverRate}{t('directory.kpi_handover_suffix')}</div>
+                          <div className="text-muted small">{t('directory.kpi_safety_log')}</div>
                         </td>
                         <td>
                           <div className="small font-mono">
-                            Kỷ luật: <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100)}</strong> | Nhiệm vụ: <strong>{Number(kpi.score_task_completion ?? 90)}</strong>
+                            {t('directory.kpi_s1')} <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100)}</strong> | {t('directory.kpi_s2')} <strong>{Number(kpi.score_task_completion ?? 90)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            Chuyên môn: <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90)}</strong> | Giao tiếp: <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95)}</strong>
+                            {t('directory.kpi_s3')} <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90)}</strong> | {t('directory.kpi_s4')} <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            Năng lực: <strong>{Number(kpi.score_competence ?? 90)}</strong> | Cải tiến: <strong>{Number(kpi.score_innovation ?? 80)}</strong>
+                            {t('directory.kpi_s5')} <strong>{Number(kpi.score_competence ?? 90)}</strong> | {t('directory.kpi_s6')} <strong>{Number(kpi.score_innovation ?? 80)}</strong>
                           </div>
                           {kpi.incident_cause && kpi.incident_cause !== 'NONE' && (
                             <div className={`badge mt-1 ${kpi.incident_cause === 'INDIVIDUAL_ERROR' ? 'bg-danger-subtle text-danger border border-danger' : 'bg-info-subtle text-info border border-info'}`} style={{ fontSize: '10px' }}>
-                              {kpi.incident_cause === 'INDIVIDUAL_ERROR' ? `Lỗi cá nhân (-${kpi.incident_penalty_points || 0}đ)` :
-                               kpi.incident_cause === 'SYSTEM_PROCESS' ? 'Lỗi quy trình (0đ)' :
-                               kpi.incident_cause === 'FACILITY_EQUIPMENT' ? 'Thiếu thiết bị (0đ)' : 'Near-miss (0đ)'}
+                              {kpi.incident_cause === 'INDIVIDUAL_ERROR' ? `${t('directory.kpi_err_individual')}${kpi.incident_penalty_points || 0}${lang === 'en' ? ' pts)' : '\u0111)'}` :
+                               kpi.incident_cause === 'SYSTEM_PROCESS' ? t('directory.kpi_err_system') :
+                               kpi.incident_cause === 'FACILITY_EQUIPMENT' ? t('directory.kpi_err_equip') : t('directory.kpi_err_nearmiss')}
                             </div>
                           )}
                         </td>
@@ -2016,7 +2016,7 @@ export const HRManagement: React.FC = () => {
                           {(kpi.is_stale || kpi.status === 'REVIEW_STALE') && (
                             <div className="mt-1">
                               <Badge bg="warning" text="dark" className="px-2 py-1">
-                                Cần Rà Soát Lại (Stale)
+                                {t('hr.kpi_stale')}
                               </Badge>
                             </div>
                           )}
@@ -2046,7 +2046,7 @@ export const HRManagement: React.FC = () => {
                             }}
                           >
                             <Edit2 size={13} />
-                            <span>Chấm Điểm</span>
+                            <span>{t('hr.kpi_btn_score')}</span>
                           </button>
                         </td>
                       </tr>
@@ -2307,7 +2307,7 @@ export const HRManagement: React.FC = () => {
         <Modal.Header closeButton>
           <Modal.Title className="h6 fw-bold text-dark d-flex align-items-center gap-2">
             <Briefcase size={18} className="text-primary" />
-            {contractFormData.id ? 'Chỉnh Sửa Hợp Đồng Lao Động' : 'Thêm Hợp Đồng Lao Động Cán Bộ'}
+            {contractFormData.id ? t('hr.con_modal_edit') : t('hr.con_modal_add')}
           </Modal.Title>
         </Modal.Header>
         <Form
@@ -2320,19 +2320,19 @@ export const HRManagement: React.FC = () => {
             <Row className="g-3 mb-3">
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Cán Bộ Y Tế *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.modal_staff_req')}</Form.Label>
                   <Form.Select
-                    aria-label="Cán Bộ Y Tế"
+                    aria-label={t('hr.col_staff')}
                     required
                     disabled={Boolean(contractFormData.id)}
                     value={contractFormData.staff_id}
                     onChange={(e) => setContractFormData({ ...contractFormData, staff_id: e.target.value })}
                     className="wd-input"
                   >
-                    <option value="">-- Chọn Cán Bộ --</option>
+                    <option value="">{t('hr.modal_select_staff_ph')}</option>
                     {allEmployees.map((emp: any) => (
                       <option key={emp.employee_code} value={emp.employee_code}>
-                        {emp.employee_code} - {formatClinicalName(`${emp.last_name} ${emp.first_name}`, { prefix: (emp as any).clinical_title_prefix, role: emp.role, degreeLevel: (emp as any).highest_degree_level })} ({emp.department_name || emp.role})
+                        {emp.employee_code} - {formatClinicalName(lang === 'vi' ? `${emp.last_name} ${emp.first_name}` : `${emp.first_name} ${emp.last_name}`, { prefix: (emp as any).clinical_title_prefix, role: emp.role, degreeLevel: (emp as any).highest_degree_level, lang })} ({emp.department_name || emp.role})
                       </option>
                     ))}
                   </Form.Select>
@@ -2340,7 +2340,7 @@ export const HRManagement: React.FC = () => {
               </Col>
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Số Hợp Đồng *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.con_field_no')}</Form.Label>
                   <Form.Control
                     type="text"
                     required
@@ -2355,30 +2355,30 @@ export const HRManagement: React.FC = () => {
             <Row className="g-3 mb-3">
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Loại Hợp Đồng *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.con_field_type')}</Form.Label>
                   <Form.Select
-                    aria-label="Loại Hợp Đồng"
+                    aria-label={t('hr.con_col_type')}
                     required
                     value={contractFormData.contract_type}
                     onChange={(e) => setContractFormData({ ...contractFormData, contract_type: e.target.value as any })}
                     className="wd-input"
                   >
-                    <option value="PROBATION">Hợp Đồng Thử Việc</option>
-                    <option value="APPRENTICE">Hợp Đồng Học Việc</option>
-                    <option value="DEFINITE_1YR">HĐ Có Thời Hạn (1 Năm)</option>
-                    <option value="DEFINITE_3YR">HĐ Có Thời Hạn (3 Năm)</option>
-                    <option value="INDEFINITE">HĐ Không Xác Định Thời Hạn</option>
+                    <option value="PROBATION">{t('hr.con_opt_probation')}</option>
+                    <option value="APPRENTICE">{t('hr.con_opt_apprentice')}</option>
+                    <option value="DEFINITE_1YR">{t('hr.con_opt_1yr')}</option>
+                    <option value="DEFINITE_3YR">{t('hr.con_opt_3yr')}</option>
+                    <option value="INDEFINITE">{t('hr.con_opt_indefinite')}</option>
                   </Form.Select>
                 </Form.Group>
               </Col>
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Vị Trí / Chức Danh Công Việc</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.con_field_job')}</Form.Label>
                   <Form.Control
                     type="text"
                     value={contractFormData.job_title || ''}
                     onChange={(e) => setContractFormData({ ...contractFormData, job_title: e.target.value })}
-                    placeholder="VD: Bác sĩ điều trị, Điều dưỡng viên..."
+                    placeholder={t('hr.con_field_job_ph')}
                     className="wd-input"
                   />
                 </Form.Group>
@@ -2388,7 +2388,7 @@ export const HRManagement: React.FC = () => {
             <Row className="g-3 mb-3">
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Ngày Bắt Đầu *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.con_field_start')}</Form.Label>
                   <Form.Control
                     type="date"
                     required
@@ -2400,7 +2400,7 @@ export const HRManagement: React.FC = () => {
               </Col>
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Ngày Kết Thúc (để trống nếu không thời hạn)</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.con_field_end')}</Form.Label>
                   <Form.Control
                     type="date"
                     value={contractFormData.end_date || ''}
@@ -2414,7 +2414,7 @@ export const HRManagement: React.FC = () => {
             <Row className="g-3 mb-3">
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Lương Thỏa Thuận (VND) *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.con_field_salary')}</Form.Label>
                   <Form.Control
                     type="number"
                     required
@@ -2426,40 +2426,40 @@ export const HRManagement: React.FC = () => {
               </Col>
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Trạng Thái Hợp Đồng *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.con_field_status')}</Form.Label>
                   <Form.Select
-                    aria-label="Trạng Thái Hợp Đồng"
+                    aria-label={t('hr.col_status')}
                     required
                     value={contractFormData.status}
                     onChange={(e) => setContractFormData({ ...contractFormData, status: e.target.value as any })}
                     className="wd-input"
                   >
-                    <option value="ACTIVE">Hiệu Lực</option>
-                    <option value="EXPIRED">Hết Hạn</option>
-                    <option value="TERMINATED">Chấm Dứt Trước Thời Hạn</option>
+                    <option value="ACTIVE">{t('hr.con_status_active')}</option>
+                    <option value="EXPIRED">{t('hr.con_status_expired')}</option>
+                    <option value="TERMINATED">{t('hr.con_status_terminated_full')}</option>
                   </Form.Select>
                 </Form.Group>
               </Col>
             </Row>
 
             <Form.Group className="mb-2">
-              <Form.Label className="small fw-semibold">Ghi Chú Hợp Đồng</Form.Label>
+              <Form.Label className="small fw-semibold">{t('hr.con_field_notes')}</Form.Label>
               <Form.Control
                 as="textarea"
                 rows={2}
                 value={contractFormData.notes || ''}
                 onChange={(e) => setContractFormData({ ...contractFormData, notes: e.target.value })}
                 className="wd-input"
-                placeholder="Điều khoản bổ sung, thoả thuận đào tạo nâng cao..."
+                placeholder={t('hr.con_field_notes_ph')}
               />
             </Form.Group>
           </Modal.Body>
           <Modal.Footer>
             <Button variant="secondary" onClick={() => setShowContractModal(false)}>
-              Hủy
+              {t('common.cancel')}
             </Button>
             <Button type="submit" variant="primary" disabled={saveContractMutation.isPending}>
-              {saveContractMutation.isPending ? 'Đang lưu...' : 'Lưu Hợp Đồng'}
+              {saveContractMutation.isPending ? t('common.saving') : t('hr.con_save_btn')}
             </Button>
           </Modal.Footer>
         </Form>
@@ -2470,7 +2470,7 @@ export const HRManagement: React.FC = () => {
         <Modal.Header closeButton>
           <Modal.Title className="h6 fw-bold text-dark d-flex align-items-center gap-2">
             <ShieldCheck size={18} className="text-info" />
-            Cập Nhật Sổ Bảo Hiểm Cán Bộ ({selectedInsuranceStaff})
+            {t('hr.ins_modal_title')} ({selectedInsuranceStaff})
           </Modal.Title>
         </Modal.Header>
         <Form
@@ -2486,24 +2486,24 @@ export const HRManagement: React.FC = () => {
             <Row className="g-3 mb-3">
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Mã Số Sổ BHXH</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.ins_field_bhxh')}</Form.Label>
                   <Form.Control
                     type="text"
                     value={insuranceFormData.bhxh_book_number || ''}
                     onChange={(e) => setInsuranceFormData({ ...insuranceFormData, bhxh_book_number: e.target.value })}
-                    placeholder="VD: 7912345678"
+                    placeholder={t('hr.ins_field_bhxh_ph')}
                     className="wd-input font-monospace"
                   />
                 </Form.Group>
               </Col>
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Mã Số Thẻ BHYT</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.ins_field_bhyt')}</Form.Label>
                   <Form.Control
                     type="text"
                     value={insuranceFormData.bhyt_card_number || ''}
                     onChange={(e) => setInsuranceFormData({ ...insuranceFormData, bhyt_card_number: e.target.value })}
-                    placeholder="VD: DN4791234567890"
+                    placeholder={t('hr.ins_field_bhyt_ph')}
                     className="wd-input font-monospace"
                   />
                 </Form.Group>
@@ -2513,19 +2513,19 @@ export const HRManagement: React.FC = () => {
             <Row className="g-3 mb-3">
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Nơi Đăng Ký KCB Ban Đầu</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.ins_field_hospital')}</Form.Label>
                   <Form.Control
                     type="text"
                     value={insuranceFormData.primary_hospital_name || ''}
                     onChange={(e) => setInsuranceFormData({ ...insuranceFormData, primary_hospital_name: e.target.value })}
-                    placeholder="Bệnh viện Đa khoa Trung tâm..."
+                    placeholder={t('hr.ins_field_hospital_ph')}
                     className="wd-input"
                   />
                 </Form.Group>
               </Col>
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Mức Lương Đóng Bảo Hiểm (VND)</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.ins_field_salary')}</Form.Label>
                   <Form.Control
                     type="number"
                     value={insuranceFormData.insurance_salary || 0}
@@ -2537,13 +2537,13 @@ export const HRManagement: React.FC = () => {
             </Row>
 
             <Form.Group className="mb-3">
-              <Form.Label className="small fw-semibold d-block mb-2">Các Chế Độ Bảo Hiểm Tham Gia</Form.Label>
+              <Form.Label className="small fw-semibold d-block mb-2">{t('hr.ins_field_plans')}</Form.Label>
               <Row className="g-2">
                 <Col xs={6} md={3}>
                   <Form.Check
                     type="checkbox"
                     id="has_bhxh"
-                    label="BHXH bắt buộc"
+                    label={t('hr.ins_chk_bhxh')}
                     checked={Boolean(insuranceFormData.has_bhxh)}
                     onChange={(e) => setInsuranceFormData({ ...insuranceFormData, has_bhxh: e.target.checked })}
                   />
@@ -2552,7 +2552,7 @@ export const HRManagement: React.FC = () => {
                   <Form.Check
                     type="checkbox"
                     id="has_bhyt"
-                    label="BHYT bắt buộc"
+                    label={t('hr.ins_chk_bhyt')}
                     checked={Boolean(insuranceFormData.has_bhyt)}
                     onChange={(e) => setInsuranceFormData({ ...insuranceFormData, has_bhyt: e.target.checked })}
                   />
@@ -2561,7 +2561,7 @@ export const HRManagement: React.FC = () => {
                   <Form.Check
                     type="checkbox"
                     id="has_bhtn"
-                    label="Bảo hiểm thất nghiệp"
+                    label={t('hr.ins_chk_bhtn')}
                     checked={Boolean(insuranceFormData.has_bhtn)}
                     onChange={(e) => setInsuranceFormData({ ...insuranceFormData, has_bhtn: e.target.checked })}
                   />
@@ -2570,7 +2570,7 @@ export const HRManagement: React.FC = () => {
                   <Form.Check
                     type="checkbox"
                     id="has_occupational_accident"
-                    label="Bảo hiểm TNLĐ - BNN"
+                    label={t('hr.ins_chk_tnld')}
                     checked={Boolean(insuranceFormData.has_occupational_accident)}
                     onChange={(e) => setInsuranceFormData({ ...insuranceFormData, has_occupational_accident: e.target.checked })}
                   />
@@ -2579,7 +2579,7 @@ export const HRManagement: React.FC = () => {
             </Form.Group>
 
             <Form.Group className="mb-2">
-              <Form.Label className="small fw-semibold">Ghi Chú</Form.Label>
+              <Form.Label className="small fw-semibold">{t('hr.ins_field_notes')}</Form.Label>
               <Form.Control
                 as="textarea"
                 rows={2}
@@ -2591,10 +2591,10 @@ export const HRManagement: React.FC = () => {
           </Modal.Body>
           <Modal.Footer>
             <Button variant="secondary" onClick={() => setShowInsuranceModal(false)}>
-              Hủy
+              {t('common.cancel')}
             </Button>
             <Button type="submit" variant="info" className="text-white" disabled={updateInsuranceMutation.isPending}>
-              {updateInsuranceMutation.isPending ? 'Đang lưu...' : 'Lưu Hồ Sơ Bảo Hiểm'}
+              {updateInsuranceMutation.isPending ? t('common.saving') : t('hr.ins_save_btn')}
             </Button>
           </Modal.Footer>
         </Form>
@@ -2605,7 +2605,7 @@ export const HRManagement: React.FC = () => {
         <Modal.Header closeButton>
           <Modal.Title className="h6 fw-bold text-dark d-flex align-items-center gap-2">
             <Star size={18} className="text-warning" />
-            Ban Hành Quyết Định Khen Thưởng / Kỷ Luật
+            {t('hr.rd_modal_title')}
           </Modal.Title>
         </Modal.Header>
         <Form
@@ -2618,18 +2618,18 @@ export const HRManagement: React.FC = () => {
             <Row className="g-3 mb-3">
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Cán Bộ Y Tế *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.modal_staff_req')}</Form.Label>
                   <Form.Select
-                    aria-label="Cán Bộ Y Tế"
+                    aria-label={t('hr.col_staff')}
                     required
                     value={rewardFormData.staff_id}
                     onChange={(e) => setRewardFormData({ ...rewardFormData, staff_id: e.target.value })}
                     className="wd-input"
                   >
-                    <option value="">-- Chọn Cán Bộ --</option>
+                    <option value="">{t('hr.modal_select_staff_ph')}</option>
                     {allEmployees.map((emp: any) => (
                       <option key={emp.employee_code} value={emp.employee_code}>
-                        {emp.employee_code} - {formatClinicalName(`${emp.last_name} ${emp.first_name}`, { prefix: (emp as any).clinical_title_prefix, role: emp.role, degreeLevel: (emp as any).highest_degree_level })} ({emp.department_name || emp.role})
+                        {emp.employee_code} - {formatClinicalName(lang === 'vi' ? `${emp.last_name} ${emp.first_name}` : `${emp.first_name} ${emp.last_name}`, { prefix: (emp as any).clinical_title_prefix, role: emp.role, degreeLevel: (emp as any).highest_degree_level, lang })} ({emp.department_name || emp.role})
                       </option>
                     ))}
                   </Form.Select>
@@ -2637,16 +2637,16 @@ export const HRManagement: React.FC = () => {
               </Col>
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Phân Loại Quyết Định *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.rd_field_type')}</Form.Label>
                   <Form.Select
-                    aria-label="Phân Loại Quyết Định"
+                    aria-label={t('hr.rd_col_type')}
                     required
                     value={rewardFormData.record_type}
                     onChange={(e) => setRewardFormData({ ...rewardFormData, record_type: e.target.value as any })}
                     className="wd-input"
                   >
-                    <option value="COMMENDATION">Khen Thưởng Thi Đua</option>
-                    <option value="DISCIPLINE">Xử Lý Kỷ Luật</option>
+                    <option value="COMMENDATION">{t('hr.rd_opt_comm')}</option>
+                    <option value="DISCIPLINE">{t('hr.rd_opt_disc')}</option>
                   </Form.Select>
                 </Form.Group>
               </Col>
@@ -2655,26 +2655,26 @@ export const HRManagement: React.FC = () => {
             <Row className="g-3 mb-3">
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Số Quyết Định *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.rd_field_dec_no')}</Form.Label>
                   <Form.Control
                     type="text"
                     required
                     value={rewardFormData.decision_number}
                     onChange={(e) => setRewardFormData({ ...rewardFormData, decision_number: e.target.value })}
-                    placeholder="VD: QD-KT-2026/012"
+                    placeholder={t('hr.rd_field_dec_no_ph')}
                     className="wd-input font-monospace"
                   />
                 </Form.Group>
               </Col>
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Cơ Quan / Cấp Ký Quyết Định *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.rd_field_auth')}</Form.Label>
                   <Form.Control
                     type="text"
                     required
                     value={rewardFormData.signatory_authority}
                     onChange={(e) => setRewardFormData({ ...rewardFormData, signatory_authority: e.target.value })}
-                    placeholder="Giám Đốc Bệnh Viện, Hội Đồng Khen Thưởng..."
+                    placeholder={t('hr.rd_field_auth_ph')}
                     className="wd-input"
                   />
                 </Form.Group>
@@ -2684,7 +2684,7 @@ export const HRManagement: React.FC = () => {
             <Row className="g-3 mb-3">
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Ngày Ban Hành *</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.rd_field_date')}</Form.Label>
                   <Form.Control
                     type="date"
                     required
@@ -2696,7 +2696,7 @@ export const HRManagement: React.FC = () => {
               </Col>
               <Col xs={12} md={6}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">Mức Thưởng / Tiền Phạt (VND)</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.rd_field_amount')}</Form.Label>
                   <Form.Control
                     type="number"
                     value={rewardFormData.reward_or_fine_amount || 0}
@@ -2708,36 +2708,36 @@ export const HRManagement: React.FC = () => {
             </Row>
 
             <Form.Group className="mb-3">
-              <Form.Label className="small fw-semibold">Tiêu Đề Danh Hiệu / Hình Thức Xử Lý *</Form.Label>
+              <Form.Label className="small fw-semibold">{t('hr.rd_field_title')}</Form.Label>
               <Form.Control
                 type="text"
                 required
                 value={rewardFormData.title}
                 onChange={(e) => setRewardFormData({ ...rewardFormData, title: e.target.value })}
-                placeholder="VD: Giấy khen Giám đốc Bệnh viện / Khiển trách chuyên môn..."
+                placeholder={t('hr.rd_field_title_ph')}
                 className="wd-input"
               />
             </Form.Group>
 
             <Form.Group className="mb-2">
-              <Form.Label className="small fw-semibold">Lý Do / Căn Cứ Thực Tế *</Form.Label>
+              <Form.Label className="small fw-semibold">{t('hr.rd_field_reason')}</Form.Label>
               <Form.Control
                 as="textarea"
                 rows={3}
                 required
                 value={rewardFormData.reason}
                 onChange={(e) => setRewardFormData({ ...rewardFormData, reason: e.target.value })}
-                placeholder="Mô tả thành tích đóng góp hoặc hành vi vi phạm..."
+                placeholder={t('hr.rd_field_reason_ph')}
                 className="wd-input"
               />
             </Form.Group>
           </Modal.Body>
           <Modal.Footer>
             <Button variant="secondary" onClick={() => setShowRewardModal(false)}>
-              Hủy
+              {t('common.cancel')}
             </Button>
             <Button type="submit" variant="primary" disabled={saveRewardMutation.isPending}>
-              {saveRewardMutation.isPending ? 'Đang lưu...' : 'Lưu Quyết Định'}
+              {saveRewardMutation.isPending ? t('common.saving') : t('hr.rd_save_btn')}
             </Button>
           </Modal.Footer>
         </Form>
@@ -2749,8 +2749,8 @@ export const HRManagement: React.FC = () => {
           <Modal.Title className="h6 fw-bold text-dark d-flex align-items-center gap-2">
             <FileCheck size={18} className="text-primary" />
             {selectedKpiRecord
-              ? 'Chấm Điểm & Đánh Giá KPI Cán Bộ Y Tế'
-              : 'Tạo & Chấm Điểm KPI Thủ Công (Chuẩn KPI.md)'}
+              ? t('hr.kpi_modal_edit')
+              : t('hr.kpi_modal_add')}
           </Modal.Title>
         </Modal.Header>
         {(() => {
@@ -2775,7 +2775,7 @@ export const HRManagement: React.FC = () => {
 
           const activeRoleWeights = getRoleWeights(activeStaff.role);
           const previewScore = calculatePreviewScore(kpiEvalFormData, activeStaff.role);
-          const previewGrade = previewScore >= 90 ? 'Hạng A (Xuất Sắc)' : previewScore >= 80 ? 'Hạng B (Tốt)' : previewScore >= 70 ? 'Hạng C (Hoàn Thành)' : 'Hạng D (Không Đạt)';
+          const previewGrade = previewScore >= 90 ? t('directory.kpi_prev_a') : previewScore >= 80 ? t('directory.kpi_prev_b') : previewScore >= 70 ? t('directory.kpi_prev_c') : t('directory.kpi_prev_d');
           const previewVariant = previewScore >= 90 ? 'success' : previewScore >= 80 ? 'primary' : previewScore >= 70 ? 'warning' : 'danger';
 
           return (
@@ -2801,17 +2801,17 @@ export const HRManagement: React.FC = () => {
                       <Badge bg="secondary" className="px-2 py-1 font-mono">{activeStaff.code}</Badge>
                     </div>
                     <div className="text-muted small mt-0.5">
-                      Tháng {selectedKpiRecord?.kpi_month || selectedKpiRecord?.month || kpiMonthFilter} | Chức vụ: <strong>{activeRoleWeights.title}</strong>
+                      {t('directory.kpi_month_word')} {selectedKpiRecord?.kpi_month || selectedKpiRecord?.month || kpiMonthFilter} | {t('directory.kpi_role_word')} <strong>{activeRoleWeights.title}</strong>
                     </div>
                     <div className="text-muted small mt-1 font-mono">
-                      Ca trực thực tế: {selectedKpiRecord?.actual_shifts ?? 20} ca | Giờ trực: {selectedKpiRecord?.actual_hours ?? 160}h | Đúng giờ: {selectedKpiRecord?.on_time_attendance_rate ?? 100}% | Giao ca: {selectedKpiRecord?.handover_compliance_rate ?? 100}%
+                      {t('directory.kpi_actual_shifts')} {selectedKpiRecord?.actual_shifts ?? 20} | {t('directory.kpi_actual_hours')} {selectedKpiRecord?.actual_hours ?? 160}h | {t('directory.kpi_actual_ontime')} {selectedKpiRecord?.on_time_attendance_rate ?? 100}% | {t('directory.kpi_actual_handover')} {selectedKpiRecord?.handover_compliance_rate ?? 100}%
                     </div>
                   </div>
                 ) : (
                   <div className="mb-3 p-3 bg-light rounded-2 border">
                     <Row className="g-2">
                       <Col md={8}>
-                        <Form.Label className="small fw-semibold text-dark">Chọn Cán Bộ Y Tế Cần Đánh Giá</Form.Label>
+                        <Form.Label className="small fw-semibold text-dark">{t('hr.kpi_select_staff_eval')}</Form.Label>
                         <Form.Select
                           value={manualKpiStaffId || activeStaff.code}
                           onChange={(e) => setManualKpiStaffId(e.target.value)}
@@ -2826,7 +2826,7 @@ export const HRManagement: React.FC = () => {
                         </Form.Select>
                       </Col>
                       <Col md={4}>
-                        <Form.Label className="small fw-semibold text-dark">Tháng Đánh Giá</Form.Label>
+                        <Form.Label className="small fw-semibold text-dark">{t('directory.kpi_eval_month')}</Form.Label>
                         <Form.Control
                           type="month"
                           value={kpiMonthFilter}
@@ -2837,13 +2837,13 @@ export const HRManagement: React.FC = () => {
                       </Col>
                     </Row>
                     <div className="text-muted small mt-2">
-                      Áp dụng khung trọng số chức danh: <strong className="text-primary">{activeRoleWeights.title}</strong>
+                      {t('directory.kpi_weights_applied')} <strong className="text-primary">{activeRoleWeights.title}</strong>
                     </div>
                   </div>
                 )}
 
                 <div className="fw-bold text-dark small text-uppercase tracking-wider mb-2">
-                  1. Đánh Giá 6 Nhóm Tiêu Chí Chuẩn KPI.md
+                  {t('directory.kpi_sec1')}
                 </div>
 
                 <Row className="g-3 mb-3">
@@ -2851,10 +2851,10 @@ export const HRManagement: React.FC = () => {
                     <Form.Group>
                       <div className="d-flex justify-content-between align-items-center mb-1">
                         <Form.Label className="small fw-semibold mb-0">
-                          Nhóm 1: Chấp hành kỷ luật lao động
+                          {t('hr.kpi_g1_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.discipline * 100}% trọng số
+                          {activeRoleWeights.discipline * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -2867,7 +2867,7 @@ export const HRManagement: React.FC = () => {
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        Đi làm đúng giờ, không bỏ vị trí, chấp hành ca trực (0-100)
+                        {t('directory.kpi_g1_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -2876,10 +2876,10 @@ export const HRManagement: React.FC = () => {
                     <Form.Group>
                       <div className="d-flex justify-content-between align-items-center mb-1">
                         <Form.Label className="small fw-semibold mb-0">
-                          Nhóm 2: Hoàn thành nhiệm vụ
+                          {t('hr.kpi_g2_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.task_completion * 100}% trọng số
+                          {activeRoleWeights.task_completion * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -2892,7 +2892,7 @@ export const HRManagement: React.FC = () => {
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        Khối lượng ca trực, theo dõi người bệnh, hồ sơ đúng hạn (0-100)
+                        {t('directory.kpi_g2_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -2901,10 +2901,10 @@ export const HRManagement: React.FC = () => {
                     <Form.Group>
                       <div className="d-flex justify-content-between align-items-center mb-1">
                         <Form.Label className="small fw-semibold mb-0">
-                          Nhóm 3: Chất lượng & Chuyên môn
+                          {t('hr.kpi_g3_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.work_quality * 100}% trọng số
+                          {activeRoleWeights.work_quality * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -2917,7 +2917,7 @@ export const HRManagement: React.FC = () => {
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        Tuân thủ quy trình lâm sàng, ký bàn giao ca an toàn (0-100)
+                        {t('directory.kpi_g3_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -2926,10 +2926,10 @@ export const HRManagement: React.FC = () => {
                     <Form.Group>
                       <div className="d-flex justify-content-between align-items-center mb-1">
                         <Form.Label className="small fw-semibold mb-0">
-                          Nhóm 4: Giao tiếp & Ứng xử
+                          {t('hr.kpi_g4_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.communication * 100}% trọng số
+                          {activeRoleWeights.communication * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -2942,7 +2942,7 @@ export const HRManagement: React.FC = () => {
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        Thái độ phục vụ người bệnh, người nhà, hợp tác đồng nghiệp (0-100)
+                        {t('directory.kpi_g4_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -2951,10 +2951,10 @@ export const HRManagement: React.FC = () => {
                     <Form.Group>
                       <div className="d-flex justify-content-between align-items-center mb-1">
                         <Form.Label className="small fw-semibold mb-0">
-                          Nhóm 5: Năng lực & Trách nhiệm
+                          {t('hr.kpi_g5_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.competence * 100}% trọng số
+                          {activeRoleWeights.competence * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -2967,7 +2967,7 @@ export const HRManagement: React.FC = () => {
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        Trình độ chuyên môn, chủ động xử lý ca bệnh khó (0-100)
+                        {t('directory.kpi_g5_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -2976,10 +2976,10 @@ export const HRManagement: React.FC = () => {
                     <Form.Group>
                       <div className="d-flex justify-content-between align-items-center mb-1">
                         <Form.Label className="small fw-semibold mb-0">
-                          Nhóm 6: Đóng góp & Cải tiến
+                          {t('hr.kpi_g6_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.innovation * 100}% trọng số
+                          {activeRoleWeights.innovation * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -2992,38 +2992,38 @@ export const HRManagement: React.FC = () => {
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        NCKH, sáng kiến cải tiến, hướng dẫn nhân viên mới (0-100)
+                        {t('directory.kpi_g6_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
                 </Row>
 
                 <div className="fw-bold text-dark small text-uppercase tracking-wider mb-2 pt-2 border-top">
-                  2. Phân Loại Sai Sót & Sự Cố Y Khoa (Mục V KPI.md)
+                  {t('hr.kpi_sec2')}
                 </div>
 
                 <Row className="g-2 mb-3">
                   <Col md={7}>
-                    <Form.Label className="small fw-semibold">Kết Luận Phân Loại Sự Cố</Form.Label>
+                    <Form.Label className="small fw-semibold">{t('directory.kpi_cause_conclusion')}</Form.Label>
                     <Form.Select
                       value={kpiEvalFormData.incident_cause}
                       onChange={(e) => setKpiEvalFormData({ ...kpiEvalFormData, incident_cause: e.target.value as IncidentCauseType })}
                       className="form-select form-select-sm"
                     >
-                      <option value="NONE">Không có sự cố / sai sót</option>
-                      <option value="INDIVIDUAL_ERROR">Lỗi cá nhân thiếu trách nhiệm / vi phạm quy trình (Tính trừ điểm)</option>
-                      <option value="SYSTEM_PROCESS">Do quy trình quản lý chưa phù hợp (Không trừ điểm cá nhân)</option>
-                      <option value="FACILITY_EQUIPMENT">Do thiếu nhân lực / trang thiết bị y tế (Không trừ điểm cá nhân)</option>
-                      <option value="NEAR_MISS_PREVENTED">Sự cố được phát hiện & ngăn chặn kịp thời (Không trừ điểm)</option>
+                      <option value="NONE">{t('hr.kpi_opt_none')}</option>
+                      <option value="INDIVIDUAL_ERROR">{t('hr.kpi_opt_ind')}</option>
+                      <option value="SYSTEM_PROCESS">{t('hr.kpi_opt_sys')}</option>
+                      <option value="FACILITY_EQUIPMENT">{t('hr.kpi_opt_eq')}</option>
+                      <option value="NEAR_MISS_PREVENTED">{t('hr.kpi_opt_nm')}</option>
                     </Form.Select>
                   </Col>
 
                   <Col md={5}>
                     <Form.Label className="small fw-semibold">
                       {kpiEvalFormData.incident_cause === 'INDIVIDUAL_ERROR' ? (
-                        <span className="text-danger fw-bold">Điểm Trừ Lỗi Cá Nhân (0-50)</span>
+                        <span className="text-danger fw-bold">{t('hr.kpi_penalty_lbl')}</span>
                       ) : (
-                        <span className="text-muted">Điểm Trừ Áp Dụng: 0đ</span>
+                        <span className="text-muted">{t('directory.kpi_zero_penalty')}</span>
                       )}
                     </Form.Label>
                     <Form.Control
@@ -3041,7 +3041,7 @@ export const HRManagement: React.FC = () => {
                     <Col xs={12}>
                       <Form.Control
                         type="text"
-                        placeholder="Mô tả kết luận thẩm định nguyên nhân sự cố y khoa..."
+                        placeholder={t('directory.kpi_incident_ph')}
                         value={kpiEvalFormData.incident_notes}
                         onChange={(e) => setKpiEvalFormData({ ...kpiEvalFormData, incident_notes: e.target.value })}
                         className="wd-input form-control-sm"
@@ -3051,29 +3051,29 @@ export const HRManagement: React.FC = () => {
                 </Row>
 
                 <Form.Group className="mb-2">
-                  <Form.Label className="small fw-semibold">Nhận Xét & Đề Xuất Cải Tiến Của Trưởng Khoa / HR</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('hr.kpi_notes_hr_lbl')}</Form.Label>
                   <Form.Control
                     as="textarea"
                     rows={2}
                     value={kpiEvalFormData.evaluation_notes}
                     onChange={(e) => setKpiEvalFormData({ ...kpiEvalFormData, evaluation_notes: e.target.value })}
-                    placeholder="Ghi nhận nỗ lực cấp cứu hoặc lưu ý cải tiến chất lượng chuyên môn..."
+                    placeholder={t('directory.kpi_notes_ph')}
                     className="wd-input"
                   />
                 </Form.Group>
               </Modal.Body>
               <Modal.Footer className="d-flex justify-content-between align-items-center py-2.5 bg-light border-top">
                 <div className="d-flex align-items-center gap-2">
-                  <span className="small text-muted">Tổng Điểm Dự Kiến:</span>
+                  <span className="small text-muted">{t('directory.kpi_preview_total')}</span>
                   <span className="fw-bold font-mono text-dark fs-6">{previewScore} / 100</span>
                   <Badge bg={previewVariant} className="px-2 py-1">{previewGrade}</Badge>
                 </div>
                 <div className="d-flex gap-2">
                   <Button variant="secondary" size="sm" onClick={() => setShowKpiEvalModal(false)}>
-                    Hủy
+                    {t('common.cancel')}
                   </Button>
                   <Button type="submit" variant="primary" size="sm" disabled={saveKpiEvaluationMutation.isPending}>
-                    {saveKpiEvaluationMutation.isPending ? 'Đang lưu...' : 'Lưu Kết Quả KPI'}
+                    {saveKpiEvaluationMutation.isPending ? t('common.saving') : t('directory.kpi_save_btn')}
                   </Button>
                 </div>
               </Modal.Footer>

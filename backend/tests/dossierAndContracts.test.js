@@ -208,5 +208,70 @@ describe('Medical Dossier, HR Contracts, Insurances, and Commendations Tests', (
       expect(res.body.success).toBe(true);
       expect(res.body.data.is_salary_increment_hidden).toBe(1);
     });
+
+    it('supports filtered GET contracts/insurances/rewards, validation errors (400), and POST rewards', async () => {
+      const token = generateAuthToken();
+
+      // Filtered contracts (contract_type + status + search)
+      pool.query.mockResolvedValueOnce([[{ id: 'c2', contract_number: 'HĐ-2026-02' }]]);
+      const cRes = await request(app)
+        .get('/api/hr/contracts?contract_type=DEFINITE_1YR&status=ACTIVE&search=2026')
+        .set('Authorization', `Bearer ${token}`);
+      expect(cRes.status).toBe(200);
+      expect(cRes.body.count).toBe(1);
+
+      // Contract validation error -> 400
+      const cBad = await request(app)
+        .post('/api/hr/contracts')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ staff_id: 'EMP-DOC-001' });
+      expect(cBad.status).toBe(400);
+
+      // Insurances list + filter + missing fields 400
+      pool.query.mockResolvedValueOnce([[{ id: 'ins-2', staff_id: 'EMP-DOC-002', status: 'ACTIVE' }]]);
+      const insGet = await request(app)
+        .get('/api/hr/insurances?staff_id=EMP-DOC-002&status=ACTIVE&search=0123')
+        .set('Authorization', `Bearer ${token}`);
+      expect(insGet.status).toBe(200);
+      expect(insGet.body.data).toHaveLength(1);
+
+      const insBad = await request(app)
+        .put('/api/hr/insurances/EMP-DOC-002')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ bhxh_book_number: '0123' });
+      expect(insBad.status).toBe(400);
+
+      // Commendations & disciplines GET + POST + 400
+      pool.query.mockResolvedValueOnce([[{ id: 'rd-1', record_type: 'COMMENDATION', title: 'Bằng khen' }]]);
+      const rdGet = await request(app)
+        .get('/api/hr/rewards-disciplines?staff_id=EMP-DOC-001&record_type=COMMENDATION&search=khen')
+        .set('Authorization', `Bearer ${token}`);
+      expect(rdGet.status).toBe(200);
+      expect(rdGet.body.data).toHaveLength(1);
+
+      const rdBad = await request(app)
+        .post('/api/hr/rewards-disciplines')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ staff_id: 'EMP-DOC-001' });
+      expect(rdBad.status).toBe(400);
+
+      pool.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+      pool.execute.mockResolvedValueOnce([{ affectedRows: 1 }]);
+      pool.query.mockResolvedValueOnce([[{ id: 'rd-new', decision_number: 'QĐ-KT-09' }]]);
+      const rdPost = await request(app)
+        .post('/api/hr/rewards-disciplines')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          staff_id: 'EMP-DOC-001',
+          record_type: 'COMMENDATION',
+          decision_number: 'QĐ-KT-09',
+          decision_date: '2026-10-01',
+          signatory_authority: 'Giám đốc Bệnh viện',
+          title: 'Khen thưởng cấp cứu',
+          reason: 'Hoàn thành xuất sắc trực bão'
+        });
+      expect(rdPost.status).toBe(201);
+      expect(rdPost.body.data.decision_number).toBe('QĐ-KT-09');
+    });
   });
 });

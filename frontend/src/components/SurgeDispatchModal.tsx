@@ -19,6 +19,7 @@ import {
 import axiosClient from '../api/axiosClient';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
+import { localizeClinicalPrefix, getClinicalTitlePrefix } from '../utils/clinicalTitle';
 import {
   surgeDispatchApi,
   AlertLevel,
@@ -41,7 +42,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
   departmentName,
   onSuccess
 }) => {
-  const { t } = useTranslation();
+  const { t, lang, locale } = useTranslation();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
 
@@ -66,9 +67,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
   // Form & Navigation State
   const [targetDeptCode, setTargetDeptCode] = useState<string>(enforcedDeptCode);
   const [alertLevel, setAlertLevel] = useState<AlertLevel>('LEVEL_1_SURGE');
-  const [reason, setReason] = useState<string>(
-    'Bổ sung nhân lực trực tăng cường và bù đắp thiếu hụt ca lâm sàng'
-  );
+  const [reason, setReason] = useState<string>(t('surge.modal.default_reason'));
   const [staffType, setStaffType] = useState<'ANY' | 'DOCTOR' | 'NURSE'>('ANY');
   const [selectedCandidateId, setSelectedCandidateId] = useState<string>('');
   const [activeSession, setActiveSession] = useState<SurgeDispatchSession | null>(null);
@@ -92,9 +91,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
 
   // Resolution State
   const [isResolving, setIsResolving] = useState<boolean>(false);
-  const [resolutionNotes, setResolutionNotes] = useState<string>(
-    'Đã hoàn tất điều động tăng cường, tình hình khoa phòng ổn định.'
-  );
+  const [resolutionNotes, setResolutionNotes] = useState<string>(t('surge.modal.default_resolve_notes'));
 
   // Feedback Alerts
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -239,7 +236,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
       if (onSuccess) onSuccess();
     },
     onError: (err: any) => {
-      setErrorMessage(err.response?.data?.message || err.message || 'Không thể khởi tạo phiên điều động');
+      setErrorMessage(err.response?.data?.message || err.message || t('surge.modal.create_err'));
       setSuccessMessage(null);
     }
   });
@@ -256,7 +253,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
       setSuccessMessage(
         variables.outcome === 'UNREACHABLE' || variables.outcome === 'REJECTED'
           ? t('shifts.surge_candidate_promoted_msg')
-          : `${t('shifts.surge_call_logged')} Ca tăng cường đã cập nhật lên Lịch trực.`
+          : `${t('shifts.surge_call_logged')} ${t('surge.modal.call_extra_ok')}`
       );
       setErrorMessage(null);
       queryClient.invalidateQueries({ queryKey: ['activeSurgeDispatches'] });
@@ -264,7 +261,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
       queryClient.invalidateQueries({ queryKey: ['attendance'] });
     },
     onError: (err: any) => {
-      setErrorMessage(err.response?.data?.message || err.message || 'Lỗi ghi nhận kết quả cuộc gọi');
+      setErrorMessage(err.response?.data?.message || err.message || t('surge.modal.call_err'));
     }
   });
 
@@ -276,12 +273,12 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
       }),
     onSuccess: (res) => {
       if (res.data) setActiveSession(res.data);
-      setSuccessMessage(res.message || 'Đã xử lý yêu cầu leo thang liên khoa.');
+      setSuccessMessage(res.message || t('surge.modal.escalate_ok'));
       setErrorMessage(null);
       queryClient.invalidateQueries({ queryKey: ['activeSurgeDispatches'] });
     },
     onError: (err: any) => {
-      setErrorMessage(err.response?.data?.message || err.message || 'Không thể leo thang phiên điều động');
+      setErrorMessage(err.response?.data?.message || err.message || t('surge.modal.escalate_err'));
     }
   });
 
@@ -301,13 +298,13 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
       if (onSuccess) onSuccess();
     },
     onError: (err: any) => {
-      setErrorMessage(err.response?.data?.message || err.message || 'Lỗi kết thúc phiên điều động');
+      setErrorMessage(err.response?.data?.message || err.message || t('surge.modal.resolve_err'));
     }
   });
 
   const handleStartDispatch = () => {
     if (!reason.trim()) {
-      setErrorMessage('Vui lòng nhập lý do điều động');
+      setErrorMessage(t('surge.modal.reason_required'));
       return;
     }
     setErrorMessage(null);
@@ -341,7 +338,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
           className="d-inline-flex align-items-center px-2 py-0.5 rounded-2 fw-semibold"
           style={{ fontSize: '11.5px', backgroundColor: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}
         >
-          Báo động đỏ
+          {t('surge.level.code_red')}
         </span>
       );
     }
@@ -351,7 +348,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
           className="d-inline-flex align-items-center px-2 py-0.5 rounded-2 fw-semibold"
           style={{ fontSize: '11.5px', backgroundColor: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' }}
         >
-          Mức 2 - Liên khoa
+          {t('surge.level.level_2')}
         </span>
       );
     }
@@ -360,7 +357,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
         className="d-inline-flex align-items-center px-2 py-0.5 rounded-2 fw-semibold"
         style={{ fontSize: '11.5px', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}
       >
-        Mức 1 - Nội bộ
+        {t('surge.level.level_1')}
       </span>
     );
   };
@@ -370,12 +367,12 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
     const label =
       tierLabel ||
       (tNum === 1
-        ? 'T1 - Thường trú'
+        ? t('surge.modal.tier_1')
         : tNum === 2
-          ? 'T2 - Nội bộ'
+          ? t('surge.modal.tier_2')
           : tNum === 3
-            ? 'T3 - Liên khoa'
-            : 'T4 - Dự phòng');
+            ? t('surge.modal.tier_3')
+            : t('surge.modal.tier_4'));
 
     const styles: Record<number, { bg: string; color: string; border: string }> = {
       1: { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
@@ -463,7 +460,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
           }}
           title={summary}
         >
-          Thiếu hụt khoa gốc
+          {t('surge.modal.donor_critical')}
         </span>
       );
     }
@@ -480,7 +477,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
           }}
           title={summary}
         >
-          Lưu ý khoa gốc
+          {t('surge.modal.donor_caution')}
         </span>
       );
     }
@@ -500,26 +497,25 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
           color: '#c2410c',
           border: '1px solid #fed7aa'
         }}
-        title="Nhân sự đã vượt ngưỡng 200h/tháng (BLLĐ 2019), tự động xếp xuống Tầng 4 dự phòng"
+        title={t('surge.modal.ot_cap_title')}
       >
-        Vượt trần 200h
+        {t('surge.modal.ot_cap_badge')}
       </span>
     );
   };
 
   const renderNameWithClinicalPrefix = (name: string, prefix?: string, role?: string) => {
     const cleanName = (name || '').trim();
-    const hasPrefixAlready = /^(TS\.|ThS\.|BS\.|ĐD\.|CN\.|KTV\.)/i.test(cleanName);
+    const prefixMatch = cleanName.match(/^(TS\.BS\.|BS\.CKII\.|BS\.CKI\.|ThS\.BS\.|BS\.|ĐD\.CKII\.|ĐD\.CKI\.|ThS\.ĐD\.|CN\.ĐD\.|ĐD\.|ThS\.KTV\.|CN\.KTV\.|KTV\.)\s*(.*)$/i);
     let resolvedPrefix = '';
-    if (!hasPrefixAlready) {
-      if (prefix) {
-        resolvedPrefix = prefix;
-      } else {
-        const r = String(role || '').toUpperCase();
-        if (r === 'DOCTOR' || r === 'DEPARTMENT_HEAD') resolvedPrefix = 'BS.';
-        else if (r === 'NURSE' || r === 'CHIEF_NURSE') resolvedPrefix = 'ĐD.';
-        else if (r === 'TECHNICIAN') resolvedPrefix = 'KTV.';
-      }
+    let displayCoreName = cleanName;
+    if (prefixMatch) {
+      resolvedPrefix = localizeClinicalPrefix(prefixMatch[1], lang);
+      displayCoreName = prefixMatch[2].trim();
+    } else if (!/^(MD,\s*PhD|Sr\.\s*Spec\.|Spec\.|MSc,|BSN,|BSc,|Dr\.|RN\b|Tech\b)/i.test(cleanName)) {
+      resolvedPrefix = prefix
+        ? localizeClinicalPrefix(prefix, lang)
+        : getClinicalTitlePrefix(role, undefined, undefined, lang);
     }
     return (
       <span className="d-inline-flex align-items-baseline gap-1 text-nowrap">
@@ -528,17 +524,17 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
             {resolvedPrefix}
           </span>
         ) : null}
-        <span className="fw-semibold text-dark">{cleanName}</span>
+        <span className="fw-semibold text-dark">{displayCoreName}</span>
       </span>
     );
   };
 
   const getRoleBucketLabel = (bucket?: string) => {
     const b = String(bucket || '').toUpperCase();
-    if (b === 'DOCTOR') return 'Bác sĩ';
-    if (b === 'NURSE') return 'Điều dưỡng';
-    if (b === 'TECHNICIAN') return 'Kỹ thuật viên';
-    return bucket || 'Khác';
+    if (b === 'DOCTOR') return t('surge.modal.bucket_doctor');
+    if (b === 'NURSE') return t('surge.modal.bucket_nurse');
+    if (b === 'TECHNICIAN') return t('surge.modal.bucket_tech');
+    return bucket || t('surge.modal.bucket_other');
   };
 
   const selectedDeptObj = departmentsList.find((d: any) => d.department_code === targetDeptCode);
@@ -622,17 +618,17 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
               <div className="d-flex align-items-center gap-3 text-muted font-mono" style={{ fontSize: '11.5px' }}>
                 {activeSession.qd73_allowance && (
                   <span>
-                    QĐ 73: ~{Number(activeSession.qd73_allowance.estimated_allowance_vnd).toLocaleString('vi-VN')}đ
+                    {t('surge.banner.qd73_prefix')} ~{Number(activeSession.qd73_allowance.estimated_allowance_vnd).toLocaleString(locale)}{lang === 'en' ? ' VND' : 'đ'}
                   </span>
                 )}
                 <span>
-                  Phát lệnh:{' '}
+                  {t('surge.modal.dispatched_at')}{' '}
                   {activeSession.created_at
-                    ? new Date(activeSession.created_at).toLocaleTimeString('vi-VN', {
+                    ? new Date(activeSession.created_at).toLocaleTimeString(locale, {
                         hour: '2-digit',
                         minute: '2-digit'
                       })
-                    : 'Vừa xong'}
+                    : t('common.just_now')}
                 </span>
               </div>
             </div>
@@ -662,7 +658,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                           {renderNameWithClinicalPrefix(
                             activeSession.responder_name ||
                               activeSession.selected_staff_id ||
-                              'Cán bộ trực thường trú',
+                              t('surge.banner.resident_fallback'),
                             activeSession.clinical_title_prefix,
                             activeSession.responder_role
                           )}
@@ -675,7 +671,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                         <span className="font-sans">
                           {activeSession.responder_specialty ||
                             activeSession.responder_role ||
-                            'Bác sĩ lâm sàng'}
+                            t('surge.modal.clinical_doctor_fallback')}
                         </span>
                       </div>
                     </div>
@@ -702,16 +698,16 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                     >
                       <CheckCircle2 size={15} className="flex-shrink-0" />
                       <span>
-                        Đã xác nhận có mặt trong{' '}
-                        <strong>{activeSession.estimated_arrival_minutes || 15} phút</strong> - Ca
-                        tăng cường đã tự động kích hoạt trên Lịch trực.
+                        {t('surge.modal.confirmed_arrival_prefix')}{' '}
+                        <strong>{activeSession.estimated_arrival_minutes || 15} {t('surge.modal.minutes_unit')}</strong> -{' '}
+                        {t('surge.modal.confirmed_arrival_suffix')}
                       </span>
                     </div>
                   )}
 
                   <div>
                     <div className="text-muted fw-medium mb-2" style={{ fontSize: '12px' }}>
-                      Ghi nhận phản hồi cuộc gọi
+                      {t('surge.modal.log_call_title')}
                     </div>
                     <div className="d-flex flex-wrap gap-2">
                       <Button
@@ -766,8 +762,8 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   >
                     <span className="text-dark fw-medium" style={{ fontSize: '12.5px' }}>
                       {isHospitalCoordinator
-                        ? 'Cần mở rộng nguồn nhân lực liên khoa?'
-                        : 'Hết nguồn nội bộ? Gửi đề nghị leo thang liên khoa:'}
+                        ? t('surge.modal.escalate_prompt_coord')
+                        : t('surge.modal.escalate_prompt_head')}
                     </span>
                     <div className="d-flex gap-2">
                       <Button
@@ -784,7 +780,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                         }
                       >
                         <ArrowUpRight size={13} />
-                        <span>{isHospitalCoordinator ? 'Leo thang Mức 2' : 'Đề nghị Mức 2'}</span>
+                        <span>{isHospitalCoordinator ? t('surge.modal.escalate_l2_coord') : t('surge.modal.escalate_l2_head')}</span>
                       </Button>
                       {isHospitalCoordinator && (
                         <Button
@@ -800,7 +796,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                             })
                           }
                         >
-                          Báo động đỏ
+                          {t('surge.level.code_red')}
                         </Button>
                       )}
                     </div>
@@ -814,7 +810,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   activeSession.candidates_snapshot.length > 0 && (
                     <div className="bg-white rounded-3 p-3 border">
                       <div className="text-muted fw-medium mb-2" style={{ fontSize: '12px' }}>
-                        Hàng đợi dự phòng tự động
+                        {t('surge.modal.fallback_queue')}
                       </div>
                       <div className="d-flex flex-column gap-1.5">
                         {activeSession.candidates_snapshot.map((cand: any, idx: number) => {
@@ -865,7 +861,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                 {activeSession.call_timeline && activeSession.call_timeline.length > 0 && (
                   <div className="bg-white rounded-3 p-3 border">
                     <div className="text-muted fw-medium mb-2" style={{ fontSize: '12px' }}>
-                      Nhật ký cuộc gọi
+                      {t('surge.modal.call_timeline')}
                     </div>
                     <div className="d-flex flex-column gap-1.5">
                       {activeSession.call_timeline.map((ev, idx) => (
@@ -882,7 +878,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                             <span className="text-secondary">{ev.call_status}</span>
                             {ev.timestamp && (
                               <span className="text-muted">
-                                {new Date(ev.timestamp).toLocaleTimeString('vi-VN', {
+                                {new Date(ev.timestamp).toLocaleTimeString(locale, {
                                   hour: '2-digit',
                                   minute: '2-digit'
                                 })}
@@ -907,7 +903,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   className="border text-secondary fw-medium px-3"
                   style={{ fontSize: '12.5px', borderRadius: '8px' }}
                 >
-                  Đóng (giữ phiên chạy)
+                  {t('surge.modal.close_keep_active')}
                 </Button>
                 <Button
                   variant="outline-success"
@@ -942,7 +938,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                     onClick={() => setIsResolving(false)}
                     disabled={resolveMutation.isPending}
                   >
-                    Hủy
+                    {t('common.cancel')}
                   </Button>
                   <Button
                     variant="success"
@@ -964,9 +960,9 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
             {/* Clean Underline Segmented Tabs */}
             <div className="d-flex align-items-center gap-1 px-3 pt-2 border-bottom" style={{ backgroundColor: '#ffffff' }}>
               {[
-                { key: 'DISPATCH', label: 'Điều động', icon: Radio },
-                { key: 'TEAM', label: 'Kíp đa vai trò', icon: Users },
-                { key: 'ANALYTICS', label: 'Thống kê & Đối chứng', icon: BarChart3 }
+                { key: 'DISPATCH', label: t('surge.modal.tab_dispatch'), icon: Radio },
+                { key: 'TEAM', label: t('surge.modal.tab_team'), icon: Users },
+                { key: 'ANALYTICS', label: t('surge.modal.tab_analytics'), icon: BarChart3 }
               ].map((tb) => {
                 const Icon = tb.icon;
                 const active = modalTab === tb.key;
@@ -998,45 +994,45 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   <div className="row g-2.5">
                     <div className="col-6 col-md-3">
                       <div className="p-3 rounded-2 border h-100" style={{ backgroundColor: '#f8fafc' }}>
-                        <div className="text-muted" style={{ fontSize: '12px' }}>Tổng phiên</div>
+                        <div className="text-muted" style={{ fontSize: '12px' }}>{t('surge.modal.kpi_total_sessions')}</div>
                         <div className="fw-semibold font-mono text-dark mt-1" style={{ fontSize: '20px' }}>
                           {analyticsData?.total_sessions ?? 0}
                         </div>
                         <div className="text-muted font-mono mt-0.5" style={{ fontSize: '11px' }}>
-                          Đang chạy {analyticsData?.active_count ?? 0} | Đã đóng {analyticsData?.resolved_count ?? 0}
+                          {t('surge.modal.kpi_running')} {analyticsData?.active_count ?? 0} | {t('surge.modal.kpi_closed')} {analyticsData?.resolved_count ?? 0}
                         </div>
                       </div>
                     </div>
                     <div className="col-6 col-md-3">
                       <div className="p-3 rounded-2 border h-100" style={{ backgroundColor: '#f8fafc' }}>
-                        <div className="text-muted" style={{ fontSize: '12px' }}>Đạt SLA có mặt</div>
+                        <div className="text-muted" style={{ fontSize: '12px' }}>{t('surge.modal.kpi_sla_pass')}</div>
                         <div className="fw-semibold font-mono text-success mt-1" style={{ fontSize: '20px' }}>
                           {analyticsData?.sla_compliance_pct ?? 100}%
                         </div>
                         <div className="text-muted font-mono mt-0.5" style={{ fontSize: '11px' }}>
-                          TB {analyticsData?.avg_response_minutes ?? 0} phút
+                          {t('surge.modal.kpi_avg_prefix')} {analyticsData?.avg_response_minutes ?? 0} {t('surge.modal.minutes_unit')}
                         </div>
                       </div>
                     </div>
                     <div className="col-6 col-md-3">
                       <div className="p-3 rounded-2 border h-100" style={{ backgroundColor: '#f8fafc' }}>
-                        <div className="text-muted" style={{ fontSize: '12px' }}>Leo thang liên khoa</div>
+                        <div className="text-muted" style={{ fontSize: '12px' }}>{t('surge.modal.kpi_cross_esc')}</div>
                         <div className="fw-semibold font-mono text-dark mt-1" style={{ fontSize: '20px' }}>
                           {analyticsData?.cross_dept_escalations ?? 0}
                         </div>
                         <div className="text-muted mt-0.5" style={{ fontSize: '11px' }}>
-                          Mức 2 / Báo động đỏ
+                          {t('surge.modal.kpi_l2_codered')}
                         </div>
                       </div>
                     </div>
                     <div className="col-6 col-md-3">
                       <div className="p-3 rounded-2 border h-100" style={{ backgroundColor: '#f8fafc' }}>
-                        <div className="text-muted" style={{ fontSize: '12px' }}>Dự toán QĐ 73</div>
+                        <div className="text-muted" style={{ fontSize: '12px' }}>{t('surge.modal.kpi_qd73')}</div>
                         <div className="fw-semibold font-mono text-primary mt-1" style={{ fontSize: '18px' }}>
-                          {Number(analyticsData?.total_estimated_qd73_vnd ?? 0).toLocaleString('vi-VN')}đ
+                          {Number(analyticsData?.total_estimated_qd73_vnd ?? 0).toLocaleString(locale)}{lang === 'en' ? ' VND' : 'đ'}
                         </div>
                         <div className="text-muted mt-0.5" style={{ fontSize: '11px' }}>
-                          Phụ cấp tăng cường
+                          {t('surge.modal.kpi_qd73_sub')}
                         </div>
                       </div>
                     </div>
@@ -1048,18 +1044,18 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                         className="px-3 py-2 border-bottom fw-medium text-dark d-flex justify-content-between align-items-center"
                         style={{ fontSize: '12.5px', backgroundColor: '#f8fafc' }}
                       >
-                        <span>Đối chứng trên tập nhân sự hiện tại (Top {surgeBenchmark.sample_size})</span>
+                        <span>{t('surge.modal.bench_title_prefix')} {surgeBenchmark.sample_size})</span>
                         {surgeBenchmark.improvements.unsafe_calls_prevented > 0 && (
                           <span className="font-mono text-success" style={{ fontSize: '11.5px' }}>
-                            Chặn {surgeBenchmark.improvements.unsafe_calls_prevented} cuộc gọi rủi ro
+                            {t('surge.modal.bench_blocked_prefix')} {surgeBenchmark.improvements.unsafe_calls_prevented} {t('surge.modal.bench_blocked_suffix')}
                           </span>
                         )}
                       </div>
                       <table className="table table-sm align-middle mb-0" style={{ fontSize: '12.5px' }}>
                         <thead>
                           <tr style={{ backgroundColor: '#ffffff', color: '#64748b', fontSize: '11.5px' }}>
-                            <th className="py-2 px-3 fw-medium">Chỉ tiêu an toàn & tải lực lượng</th>
-                            <th className="py-2 px-3 text-center fw-medium">Gọi thủ công</th>
+                            <th className="py-2 px-3 fw-medium">{t('surge.modal.bench_col_metric')}</th>
+                            <th className="py-2 px-3 text-center fw-medium">{t('surge.modal.bench_col_manual')}</th>
                             <th className="py-2 px-3 text-center fw-semibold text-primary">
                               Lexicographic Dispatch Engine
                             </th>
@@ -1067,32 +1063,32 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                         </thead>
                         <tbody className="font-mono">
                           <tr>
-                            <td className="font-sans px-3">Thiếu hoặc hết hạn CCHN</td>
+                            <td className="font-sans px-3">{t('surge.modal.bench_row_cchn')}</td>
                             <td className="text-center text-danger">{surgeBenchmark.naive_phone_tree.cchn_violations}</td>
                             <td className="text-center text-success fw-semibold">{surgeBenchmark.clinical_priority_engine.cchn_violations}</td>
                           </tr>
                           <tr>
-                            <td className="font-sans px-3">Đang nghỉ phép đã duyệt</td>
+                            <td className="font-sans px-3">{t('surge.modal.bench_row_leave')}</td>
                             <td className="text-center text-danger">{surgeBenchmark.naive_phone_tree.leave_violations}</td>
                             <td className="text-center text-success fw-semibold">{surgeBenchmark.clinical_priority_engine.leave_violations}</td>
                           </tr>
                           <tr>
-                            <td className="font-sans px-3">Đang trong ca trực hiện tại</td>
+                            <td className="font-sans px-3">{t('surge.modal.bench_row_onshift')}</td>
                             <td className="text-center text-danger">{surgeBenchmark.naive_phone_tree.on_shift_collisions}</td>
                             <td className="text-center text-success fw-semibold">{surgeBenchmark.clinical_priority_engine.on_shift_collisions}</td>
                           </tr>
                           <tr>
-                            <td className="font-sans px-3">Nghỉ chưa đủ 24h sau trực đêm</td>
+                            <td className="font-sans px-3">{t('surge.modal.bench_row_rest24')}</td>
                             <td className="text-center text-danger">{surgeBenchmark.naive_phone_tree.rest_24h_violations}</td>
                             <td className="text-center text-success fw-semibold">{surgeBenchmark.clinical_priority_engine.rest_24h_violations}</td>
                           </tr>
                           <tr style={{ backgroundColor: '#f8fafc' }}>
-                            <td className="font-sans px-3 fw-medium text-dark">Tổng cuộc gọi vi phạm an toàn</td>
+                            <td className="font-sans px-3 fw-medium text-dark">{t('surge.modal.bench_row_total')}</td>
                             <td className="text-center text-danger fw-semibold">{surgeBenchmark.naive_phone_tree.total_unsafe_calls}</td>
-                            <td className="text-center text-success fw-semibold">0 (An toàn 100%)</td>
+                            <td className="text-center text-success fw-semibold">{t('surge.modal.bench_safe_100')}</td>
                           </tr>
                           <tr>
-                            <td className="font-sans px-3">Giờ làm trung bình/tháng nhóm ưu tiên</td>
+                            <td className="font-sans px-3">{t('surge.modal.bench_row_hours')}</td>
                             <td className="text-center text-secondary">
                               {surgeBenchmark.naive_phone_tree.avg_month_hours ?? 0}h
                             </td>
@@ -1114,7 +1110,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                     <div className="row g-2.5 align-items-end">
                       <div className="col-4">
                         <Form.Label className="text-secondary fw-medium mb-1" style={{ fontSize: '12px' }}>
-                          Bác sĩ
+                          {t('surge.modal.bucket_doctor')}
                         </Form.Label>
                         <Form.Control
                           type="number"
@@ -1130,7 +1126,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                       </div>
                       <div className="col-4">
                         <Form.Label className="text-secondary fw-medium mb-1" style={{ fontSize: '12px' }}>
-                          Điều dưỡng
+                          {t('surge.modal.bucket_nurse')}
                         </Form.Label>
                         <Form.Control
                           type="number"
@@ -1146,7 +1142,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                       </div>
                       <div className="col-4">
                         <Form.Label className="text-secondary fw-medium mb-1" style={{ fontSize: '12px' }}>
-                          Kỹ thuật viên
+                          {t('surge.modal.bucket_tech')}
                         </Form.Label>
                         <Form.Control
                           type="number"
@@ -1173,7 +1169,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                         style={{ backgroundColor: '#f8fafc' }}
                       >
                         <span className="fw-semibold text-dark" style={{ fontSize: '13px' }}>
-                          Tổ hợp kíp: {rapidResponseTeam.assembled_count}/{rapidResponseTeam.requested_total} thành viên
+                          {t('surge.modal.team_comp_prefix')} {rapidResponseTeam.assembled_count}/{rapidResponseTeam.requested_total} {t('surge.modal.team_comp_suffix')}
                         </span>
                         <div className="d-flex align-items-center gap-2 flex-wrap font-mono" style={{ fontSize: '11.5px' }}>
                           <span
@@ -1183,14 +1179,14 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                               color: rapidResponseTeam.is_complete ? '#047857' : '#b91c1c'
                             }}
                           >
-                            {rapidResponseTeam.is_complete ? 'Đủ kíp' : 'Thiếu nhân lực'}
+                            {rapidResponseTeam.is_complete ? t('surge.modal.team_complete') : t('surge.modal.team_shortage')}
                           </span>
                           <span className="text-secondary">
-                            ETA ~{rapidResponseTeam.team_readiness_eta_minutes}p
+                            ETA ~{rapidResponseTeam.team_readiness_eta_minutes}{lang === 'en' ? 'm' : 'p'}
                           </span>
                           <span className="text-muted">|</span>
                           <span className="text-primary fw-medium">
-                            QĐ 73: ~{Number(rapidResponseTeam.total_estimated_qd73_vnd).toLocaleString('vi-VN')}đ
+                            {t('surge.banner.qd73_prefix')} ~{Number(rapidResponseTeam.total_estimated_qd73_vnd).toLocaleString(locale)}{lang === 'en' ? ' VND' : 'đ'}
                           </span>
                         </div>
                       </div>
@@ -1200,12 +1196,12 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                           <table className="table table-sm align-middle mb-0" style={{ fontSize: '12.5px' }}>
                             <thead>
                               <tr style={{ color: '#64748b', fontSize: '11.5px' }}>
-                                <th className="py-2 px-3 fw-medium text-nowrap">Vai trò</th>
-                                <th className="py-2 px-3 fw-medium text-nowrap">Cán bộ</th>
-                                <th className="py-2 px-3 fw-medium text-nowrap">Khoa gốc</th>
-                                <th className="py-2 px-3 fw-medium text-nowrap">Tầng</th>
-                                <th className="py-2 px-3 text-end fw-medium text-nowrap">Tải tháng</th>
-                                <th className="py-2 px-3 text-center fw-medium text-nowrap">Có mặt</th>
+                                <th className="py-2 px-3 fw-medium text-nowrap">{t('surge.modal.team_col_role')}</th>
+                                <th className="py-2 px-3 fw-medium text-nowrap">{t('surge.modal.team_col_staff')}</th>
+                                <th className="py-2 px-3 fw-medium text-nowrap">{t('surge.modal.team_col_home')}</th>
+                                <th className="py-2 px-3 fw-medium text-nowrap">{t('surge.modal.team_col_tier')}</th>
+                                <th className="py-2 px-3 text-end fw-medium text-nowrap">{t('surge.modal.team_col_load')}</th>
+                                <th className="py-2 px-3 text-center fw-medium text-nowrap">{t('surge.modal.team_col_eta')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1249,7 +1245,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                                   <td className="px-3 text-end font-mono text-secondary text-nowrap">
                                     {m.month_hours ?? 0}h
                                   </td>
-                                  <td className="px-3 text-center font-mono text-secondary text-nowrap">~{m.eta_minutes}p</td>
+                                  <td className="px-3 text-center font-mono text-secondary text-nowrap">~{m.eta_minutes}{lang === 'en' ? 'm' : 'p'}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -1257,7 +1253,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                         </div>
                       ) : (
                         <div className="p-3 text-center text-muted" style={{ fontSize: '12.5px' }}>
-                          Chưa đủ nhân sự cho tổ hợp này. Thử chuyển sang Mức 2 (Liên khoa) hoặc Báo động đỏ.
+                          {t('surge.modal.team_empty')}
                         </div>
                       )}
                     </div>
@@ -1272,7 +1268,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   {playbooks.length > 0 && (
                     <div className="d-flex flex-wrap align-items-center gap-2">
                       <span className="text-muted fw-medium text-nowrap" style={{ fontSize: '12px' }}>
-                        Kịch bản nhanh:
+                        {t('surge.modal.playbooks_label')}
                       </span>
                       {playbooks.map((pb) => {
                         const disabledCross = !isHospitalCoordinator && pb.alert_level !== 'LEVEL_1_SURGE';
@@ -1300,7 +1296,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                           >
                             <span>{pb.name}</span>
                             <span className="font-mono text-muted" style={{ fontSize: '11px' }}>
-                              {pb.sla_minutes}p
+                              {pb.sla_minutes}{lang === 'en' ? 'm' : 'p'}
                             </span>
                           </button>
                         );
@@ -1312,7 +1308,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   <div className="row g-2.5">
                     <div className="col-md-4">
                       <Form.Label className="text-secondary fw-medium mb-1" style={{ fontSize: '12px' }}>
-                        Khoa nhận
+                        {t('surge.modal.target_dept_label')}
                       </Form.Label>
                       <Form.Select
                         size="sm"
@@ -1337,7 +1333,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
 
                     <div className="col-md-4">
                       <Form.Label className="text-secondary fw-medium mb-1" style={{ fontSize: '12px' }}>
-                        Mức độ điều động
+                        {t('surge.modal.alert_level_label')}
                       </Form.Label>
                       <Form.Select
                         size="sm"
@@ -1457,7 +1453,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   {/* Clean Objective Candidate Table (Zero 100-Point Scores) */}
                   {isCandidatesLoading ? (
                     <div className="text-center py-4 text-muted" style={{ fontSize: '13px' }}>
-                      Đang tải danh sách ứng viên phù hợp...
+                      {t('surge.modal.loading_candidates')}
                     </div>
                   ) : filteredCandidates.length > 0 ? (
                     <div>
@@ -1471,7 +1467,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                               </th>
                               <th className="py-2 fw-medium text-nowrap">{t('shifts.surge_candidate_staff')}</th>
                               <th className="py-2 fw-medium text-nowrap">{t('shifts.surge_candidate_score')}</th>
-                              <th className="py-2 fw-medium text-nowrap">Tải & Luân phiên</th>
+                              <th className="py-2 fw-medium text-nowrap">{t('surge.modal.col_load_rotation')}</th>
                               <th className="py-2 fw-medium text-nowrap">{t('shifts.surge_candidate_phone')}</th>
                               <th className="py-2 text-center pe-3 fw-medium text-nowrap">{t('shifts.surge_candidate_eta')}</th>
                             </tr>
@@ -1544,17 +1540,17 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                                       <span className="font-mono text-nowrap text-truncate" title={cand.staff_id}>
                                         {cand.staff_id}
                                       </span>
-                                      <span className="font-sans text-truncate" title={cand.specialty || 'Lâm sàng'}>
-                                        {cand.specialty || 'Lâm sàng'}
+                                      <span className="font-sans text-truncate" title={cand.specialty || t('surge.modal.specialty_fallback')}>
+                                        {cand.specialty || t('surge.modal.specialty_fallback')}
                                       </span>
                                       <span className="font-mono text-nowrap">
-                                        {expYears > 0 ? `${expYears} năm KN` : '-'}
+                                        {expYears > 0 ? `${expYears} ${t('surge.modal.exp_years_suffix')}` : '-'}
                                       </span>
                                       <span
                                         className="font-mono text-nowrap text-truncate"
-                                        title={`CCHN: ${cand.license_number || 'Hợp lệ'}`}
+                                        title={`CCHN: ${cand.license_number || t('surge.modal.license_valid_word')}`}
                                       >
-                                        {cand.license_number || 'CCHN hợp lệ'}
+                                        {cand.license_number || t('surge.modal.license_valid_fallback')}
                                       </span>
                                     </div>
                                   </td>
@@ -1569,14 +1565,14 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                                         color: monthHours > 200 ? '#c2410c' : monthHours > 160 ? '#b45309' : '#0f172a'
                                       }}
                                     >
-                                      {monthHours}h/tháng
+                                      {monthHours}{t('surge.modal.hours_per_month')}
                                     </div>
                                     <div className="text-muted font-mono text-nowrap" style={{ fontSize: '11px' }}>
-                                      {recent30d} lần / 30 ngày
+                                      {recent30d} {t('surge.modal.times_per_30d')}
                                     </div>
                                   </td>
                                   <td className="font-mono text-dark text-nowrap">{cand.phone_contact}</td>
-                                  <td className="text-center pe-3 font-mono text-secondary text-nowrap">~{eta}p</td>
+                                  <td className="text-center pe-3 font-mono text-secondary text-nowrap">~{eta}{lang === 'en' ? 'm' : 'p'}</td>
                                 </tr>
                               );
                             })}
@@ -1643,7 +1639,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                     <div className="rounded-2 border" style={{ backgroundColor: '#f8fafc' }}>
                       <div className="px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
                         <div className="d-flex flex-wrap align-items-center gap-2" style={{ fontSize: '12px' }}>
-                          <span className="text-muted text-nowrap">Đang chọn:</span>
+                          <span className="text-muted text-nowrap">{t('surge.modal.selected_prefix')}</span>
                           {renderNameWithClinicalPrefix(
                             selectedCandidate.full_name || selectedCandidate.staff_name || selectedCandidate.staff_id,
                             selectedCandidate.clinical_title_prefix,
@@ -1651,10 +1647,10 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                           )}
                           {renderTierPill(selectedCandidate.priority_tier, selectedCandidate.tier_label)}
                           <span className="font-mono text-secondary text-nowrap" style={{ fontSize: '11.5px' }}>
-                            {selectedCandidate.recent_surge_count_30d ?? 0} lần/30d
-                            {' | '}{selectedCandidate.month_hours ?? 0}h/tháng
+                            {selectedCandidate.recent_surge_count_30d ?? 0} {t('surge.modal.times_30d_compact')}
+                            {' | '}{selectedCandidate.month_hours ?? 0}{t('surge.modal.hours_per_month')}
                             {selectedCandidate.experience_years
-                              ? ` | ${selectedCandidate.experience_years} năm KN`
+                              ? ` | ${selectedCandidate.experience_years} ${t('surge.modal.exp_years_suffix')}`
                               : ''}
                           </span>
                         </div>
@@ -1665,7 +1661,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                           className="btn btn-link btn-sm p-0 text-decoration-none d-inline-flex align-items-center gap-1 fw-medium text-nowrap"
                           style={{ fontSize: '12px', color: '#2563eb' }}
                         >
-                          <span>Lý do xếp hạng</span>
+                          <span>{t('surge.modal.rank_basis_btn')}</span>
                           {showRankBasis ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                         </button>
                       </div>
@@ -1675,40 +1671,40 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                           <div className="d-flex flex-column gap-1.5" style={{ fontSize: '12px' }}>
                             <div className="d-flex flex-wrap align-items-baseline gap-2">
                               <span className="fw-medium text-dark" style={{ minWidth: '130px' }}>
-                                1. Cổng an toàn
+                                {t('surge.modal.basis_1_title')}
                               </span>
                               <span className="text-secondary">
-                                Đạt 5/5 điều kiện bắt buộc (CCHN hợp lệ, đủ 24h nghỉ sau đêm, không trùng ca/phép)
+                                {t('surge.modal.basis_1_desc')}
                               </span>
                             </div>
                             <div className="d-flex flex-wrap align-items-baseline gap-2">
                               <span className="fw-medium text-dark" style={{ minWidth: '130px' }}>
-                                2. Phân tầng ưu tiên
+                                {t('surge.modal.basis_2_title')}
                               </span>
                               <span className="text-secondary">
-                                {selectedCandidate.tier_label || 'T2 - Nội bộ'}
+                                {selectedCandidate.tier_label || t('surge.modal.tier_2')}
                                 {' | '}
                                 {selectedCandidate.dept_affinity_label ||
-                                  (selectedCandidate.is_cross_department ? 'Chi viện liên khoa' : 'Đúng khoa sở tại')}
-                                {selectedCandidate.is_overtime_cap ? ' (đẩy xuống T4 do vượt trần 200h)' : ''}
+                                  (selectedCandidate.is_cross_department ? t('surge.modal.basis_2_cross') : t('surge.modal.basis_2_internal'))}
+                                {selectedCandidate.is_overtime_cap ? ` ${t('surge.modal.basis_2_ot_note')}` : ''}
                               </span>
                             </div>
                             <div className="d-flex flex-wrap align-items-baseline gap-2">
                               <span className="fw-medium text-dark" style={{ minWidth: '130px' }}>
-                                3. Luân phiên & Tải
+                                {t('surge.modal.basis_3_title')}
                               </span>
                               <span className="text-secondary font-mono">
-                                {selectedCandidate.recent_surge_count_30d ?? 0} lần tăng cường/30 ngày
+                                {selectedCandidate.recent_surge_count_30d ?? 0} {t('surge.modal.basis_3_surge_suffix')}
                                 {' | '}
-                                {selectedCandidate.month_hours ?? 0}h/160h chuẩn tháng
+                                {selectedCandidate.month_hours ?? 0}{t('surge.modal.basis_3_hours_suffix')}
                               </span>
                             </div>
                             <div className="d-flex flex-wrap align-items-baseline gap-2">
                               <span className="fw-medium text-dark" style={{ minWidth: '130px' }}>
-                                4. Kinh nghiệm & Khoa gốc
+                                {t('surge.modal.basis_4_title')}
                               </span>
                               <span className="text-secondary">
-                                {selectedCandidate.experience_years ?? 0} năm hành nghề
+                                {selectedCandidate.experience_years ?? 0} {t('surge.modal.basis_4_years_suffix')}
                                 {selectedCandidate.donor_impact?.summary
                                   ? ` | ${selectedCandidate.donor_impact.summary}`
                                   : ''}
@@ -1725,9 +1721,9 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                     <div className="rounded-2 border bg-white">
                       <div className="px-3 py-2 d-flex align-items-center justify-content-between gap-2">
                         <span className="text-secondary" style={{ fontSize: '12px' }}>
-                          Đã tự động loại trừ{' '}
-                          <strong className="font-mono text-dark">{excludedList.length}</strong> nhân
-                          sự chưa đạt điều kiện an toàn
+                          {t('surge.modal.excluded_prefix')}{' '}
+                          <strong className="font-mono text-dark">{excludedList.length}</strong>{' '}
+                          {t('surge.modal.excluded_suffix')}
                         </span>
                         <button
                           type="button"
@@ -1735,7 +1731,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                           className="btn btn-link btn-sm p-0 text-decoration-none d-inline-flex align-items-center gap-1 text-secondary fw-medium"
                           style={{ fontSize: '12px' }}
                         >
-                          <span>{showExcluded ? 'Thu gọn' : 'Xem'}</span>
+                          <span>{showExcluded ? t('surge.modal.collapse') : t('surge.modal.expand')}</span>
                           {showExcluded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                         </button>
                       </div>
@@ -1763,7 +1759,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
             >
               <span className="text-muted" style={{ fontSize: '12px' }}>
                 {modalTab === 'DISPATCH' && selectedCandidate
-                  ? `Ưu tiên gọi đầu tiên: ${selectedCandidate.full_name || selectedCandidate.staff_name}`
+                  ? `${t('surge.modal.first_priority_prefix')} ${selectedCandidate.full_name || selectedCandidate.staff_name}`
                   : ''}
               </span>
               <div className="d-flex gap-2">
@@ -1774,7 +1770,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   className="border text-secondary fw-medium px-3"
                   style={{ fontSize: '12.5px', borderRadius: '8px' }}
                 >
-                  Đóng
+                  {t('common.close')}
                 </Button>
                 {modalTab === 'DISPATCH' && (
                   <Button

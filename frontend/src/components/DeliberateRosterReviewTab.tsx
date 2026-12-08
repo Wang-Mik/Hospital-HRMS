@@ -14,6 +14,7 @@ import {
   exportEligibleStaffLookupCsv,
   parseRosterCsvText
 } from '../utils/rosterCsv';
+import { useTranslation } from '../i18n/useTranslation';
 
 interface DeliberateRosterReviewTabProps {
   rotateForm: {
@@ -54,6 +55,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
   onValidateWithServer,
   tableMaxHeight = '440px'
 }) => {
+  const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -92,7 +94,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
     if (parsed.rows.length === 0) {
       setCsvFeedback({
         type: 'danger',
-        text: parsed.warnings[0] || 'Không đọc được dòng ca trực hợp lệ nào từ file CSV.'
+        text: parsed.warnings[0] || t('review.csv_no_valid_rows')
       });
       return;
     }
@@ -108,7 +110,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
       shift_type: r.shift_type,
       team_code: r.team_code,
       assignment_source: 'CSV_REIMPORT',
-      rebalance_reason: r.rebalance_reason || 'Nạp lại và kiểm toán từ Excel CSV'
+      rebalance_reason: r.rebalance_reason || t('review.csv_reimport_default_reason')
     }));
 
     try {
@@ -119,15 +121,15 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
         type: vTotal > 0 ? 'warning' : 'success',
         text:
           vTotal > 0
-            ? `Đã nạp ${mappedShifts.length} dòng từ Excel (CSV). Phát hiện ${vTotal} lỗi ràng buộc C1--C5 cần xử lý trước khi phát hành.`
-            : `Đã nạp & kiểm toán thành công ${mappedShifts.length} dòng từ Excel (CSV): 0 vi phạm C1--C5.`
+            ? `${t('review.csv_imported_prefix')} ${mappedShifts.length} ${t('review.csv_imported_warn_mid')} ${vTotal} ${t('review.csv_imported_warn_suffix')}`
+            : `${t('review.csv_imported_prefix')} ${mappedShifts.length} ${t('review.csv_imported_ok_suffix')}`
       });
       setShowPasteBox(false);
       setPasteText('');
     } catch (err: any) {
       setCsvFeedback({
         type: 'danger',
-        text: err?.response?.data?.message || err.message || 'Lỗi kiểm toán dữ liệu CSV trên máy chủ.'
+        text: err?.response?.data?.message || err.message || t('review.csv_server_err')
       });
     }
   };
@@ -154,13 +156,13 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
         <div className="d-flex flex-wrap align-items-center gap-2" style={{ fontSize: '12px' }}>
           <span className="fw-semibold text-dark d-inline-flex align-items-center gap-1">
             <ShieldCheck size={14} className="text-primary" />
-            <span>Rà soát chủ đích (Deliberate Review):</span>
+            <span>{t('review.title')}</span>
           </span>
           <span className="badge bg-success-subtle text-success border border-success-subtle font-mono">
-            Đã duyệt: {approvedCount}
+            {t('review.badge_approved')} {approvedCount}
           </span>
           <span className="badge bg-info-subtle text-info border border-info-subtle font-mono">
-            Đã chỉnh: {modifiedCount}
+            {t('review.badge_modified')} {modifiedCount}
           </span>
           <span
             className={`badge font-mono ${
@@ -169,11 +171,11 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
                 : 'bg-light text-muted border'
             }`}
           >
-            Chờ rà soát: {pendingCount}
+            {t('review.badge_pending')} {pendingCount}
           </span>
           {audit.total_violations > 0 && (
             <span className="badge bg-danger text-white font-mono">
-              {audit.total_violations} lỗi ràng buộc
+              {audit.total_violations} {t('review.badge_violations_suffix')}
             </span>
           )}
         </div>
@@ -193,7 +195,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
             }
           >
             <Download size={12} />
-            <span>Xuất Lịch Ra Excel (CSV)</span>
+            <span>{t('review.btn_export_csv')}</span>
           </button>
 
           <button
@@ -208,7 +210,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
             }
           >
             <FileSpreadsheet size={12} />
-            <span>DS Nhân Sự Hợp Lệ (CSV)</span>
+            <span>{t('review.btn_export_staff')}</span>
           </button>
 
           <button
@@ -219,7 +221,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
             onClick={() => fileInputRef.current?.click()}
           >
             <Upload size={12} />
-            <span>Nạp Lại File CSV</span>
+            <span>{t('review.btn_reimport_csv')}</span>
           </button>
           <input
             ref={fileInputRef}
@@ -235,7 +237,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
             style={{ fontSize: '11.5px' }}
             onClick={() => setShowPasteBox((v) => !v)}
           >
-            Dán Từ Excel
+            {t('review.btn_paste_excel')}
           </button>
 
           <button
@@ -246,7 +248,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
             onClick={onApproveAllValidRows}
           >
             <Check size={12} />
-            <span>Duyệt Tất Cả Dòng Hợp Lệ</span>
+            <span>{t('review.btn_approve_all')}</span>
           </button>
         </div>
       </div>
@@ -255,7 +257,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
         <div className="alert alert-danger py-2 px-3 mb-0 small d-flex align-items-center gap-2">
           <AlertTriangle size={15} />
           <span>
-            Cảnh báo đồng bộ: Dữ liệu lịch trực hoặc nghỉ phép trên máy chủ đã thay đổi sau khi tạo bản nháp. Vui lòng chạy lại kiểm toán hoặc tạo xem trước mới.
+            {t('review.stale_warning')}
           </span>
         </div>
       )}
@@ -270,7 +272,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
         <div className="p-2.5 rounded-2 border bg-white d-flex flex-column gap-2">
           <div className="d-flex justify-content-between align-items-center">
             <span className="small fw-semibold text-dark">
-              Dán bảng dữ liệu từ Excel / Google Sheets (bao gồm dòng tiêu đề CSV/TSV)
+              {t('review.paste_hint')}
             </span>
             <button
               type="button"
@@ -279,7 +281,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
               disabled={isValidating || !pasteText.trim()}
               onClick={() => processCsvTextAndValidate(pasteText)}
             >
-              {isValidating ? 'Đang kiểm toán...' : 'Kiểm Toán C1--C5 & Cập Nhật Nháp'}
+              {isValidating ? t('review.auditing') : t('review.btn_audit_update')}
             </button>
           </div>
           <textarea
@@ -298,7 +300,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
         <input
           type="text"
           className="form-control form-control-sm"
-          placeholder="Tìm nhanh theo ngày, tên bác sĩ/điều dưỡng, mã kíp hoặc ca..."
+          placeholder={t('review.search_placeholder')}
           value={previewFilterSearch}
           onChange={(e) => onSearchChange(e.target.value)}
           style={{ fontSize: '12px', maxWidth: '380px' }}
@@ -314,18 +316,18 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
               onReimportValidated(res);
               setCsvFeedback({
                 type: res?.audit?.total_violations > 0 ? 'warning' : 'success',
-                text: `Đã kiểm toán lại toàn bộ ${shifts.length} ca trực trên DB thực (${res?.audit?.total_violations || 0} lỗi).`
+                text: `${t('review.reaudit_done_prefix')} ${shifts.length} ${t('review.reaudit_done_mid')}${res?.audit?.total_violations || 0} ${t('review.reaudit_done_suffix')}`
               });
             } catch (err: any) {
               setCsvFeedback({
                 type: 'danger',
-                text: err?.response?.data?.message || err.message || 'Lỗi kiểm toán máy chủ.'
+                text: err?.response?.data?.message || err.message || t('review.csv_server_err')
               });
             }
           }}
         >
           <RefreshCw size={12} />
-          <span>{isValidating ? 'Đang kiểm toán...' : 'Kiểm Toán Ràng Buộc Máy Chủ'}</span>
+          <span>{isValidating ? t('review.auditing') : t('review.btn_server_audit')}</span>
         </button>
       </div>
 
@@ -338,12 +340,12 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
         <table className="table table-sm table-hover mb-0" style={{ fontSize: '12px' }}>
           <thead className="table-light sticky-top" style={{ zIndex: 2 }}>
             <tr>
-              <th>Ngày</th>
-              <th>Ca Trực</th>
-              <th>Kíp</th>
-              <th>Nhân Sự Phân Công (Lọc đúng chức danh)</th>
-              <th>Nguồn &amp; Giải Trình</th>
-              <th>Rà Soát</th>
+              <th>{t('review.col_date')}</th>
+              <th>{t('review.col_shift')}</th>
+              <th>{t('review.col_team')}</th>
+              <th>{t('review.col_staff')}</th>
+              <th>{t('review.col_source')}</th>
+              <th>{t('review.col_status')}</th>
             </tr>
           </thead>
           <tbody>
@@ -425,12 +427,12 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
                     >
                       {rStatus === 'APPROVED' ? (
                         <span className="d-inline-flex align-items-center gap-1">
-                          <CheckCircle2 size={11} /> Đã duyệt
+                          <CheckCircle2 size={11} /> {t('review.row_approved')}
                         </span>
                       ) : rStatus === 'MODIFIED' ? (
-                        'Xác nhận sửa'
+                        t('review.row_confirm_edit')
                       ) : (
-                        'Duyệt dòng'
+                        t('review.row_approve')
                       )}
                     </button>
                   </td>
@@ -445,7 +447,7 @@ export const DeliberateRosterReviewTab: React.FC<DeliberateRosterReviewTabProps>
       {explanations.length > 0 && (
         <div className="p-2.5 rounded-2 border bg-white">
           <div className="fw-semibold text-dark small mb-1" style={{ fontSize: '11.5px' }}>
-            Giải Trình Phản Thực Thuật Toán (Counterfactual Explanations -- {explanations.length} mục)
+            {t('review.counterfactual_prefix')} {explanations.length} {t('review.counterfactual_suffix')}
           </div>
           <div style={{ maxHeight: '150px', overflowY: 'auto', fontSize: '11px' }} className="text-muted d-flex flex-column gap-1">
             {explanations.map((ex, idx) => (

@@ -18,6 +18,7 @@ import { employeeApi } from '../api/employeeApi';
 import { departmentApi, Department } from '../api/departmentApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
+import { getClinicalTitlePrefix } from '../utils/clinicalTitle';
 import { DeliberateRosterReviewTab } from './DeliberateRosterReviewTab';
 import { ScenarioBenchmarkLab } from './ScenarioBenchmarkLab';
 import {
@@ -53,7 +54,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
   isOpen = true,
   onClose
 }) => {
-  const { t } = useTranslation();
+  const { t, lang, locale } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
 
@@ -310,10 +311,10 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
       setLicenseConfirmationNeeded(false);
       setFormSuccess(
         overrideLicense
-          ? 'Đã xác nhận phân công ca (cho phép bảo lưu CCHN tạm thời)!'
+          ? t('roster.studio.success_license_override')
           : overrideRest
-          ? 'Đã xác nhận phân công trực tăng cường / đổi ca khẩn cấp!'
-          : 'Tạo ca công tác thành công!'
+          ? t('roster.studio.success_rest_override')
+          : t('roster.studio.success_created')
       );
       if (isModalMode && onClose) {
         setTimeout(() => {
@@ -329,7 +330,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
       if (errData?.requires_license_confirmation || errData?.code === 'INVALID_MEDICAL_LICENSE') {
         setLicenseConfirmationNeeded(true);
       }
-      setFormError(errData?.message || err.message || 'Không thể tạo ca công tác');
+      setFormError(errData?.message || err.message || t('roster.studio.err_create'));
     } finally {
       setIsSubmitting(false);
     }
@@ -341,7 +342,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     setFormSuccess(null);
 
     if (batchForm.days_of_week.length === 0) {
-      setFormError('Vui lòng chọn ít nhất một thứ trong tuần để sinh lịch.');
+      setFormError(t('roster.studio.err_no_days'));
       return;
     }
 
@@ -366,9 +367,9 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
       const createdCount = res.data?.created_count ?? res.created_count ?? 0;
       const conflictsCount = res.data?.conflicts_count ?? res.conflicts_count ?? 0;
 
-      let msg = `Tạo thành công ${createdCount} ca công tác!`;
+      let msg = `${t('roster.studio.batch_ok_prefix')} ${createdCount} ${t('roster.studio.batch_ok_suffix')}`;
       if (conflictsCount > 0) {
-        msg += ` (${conflictsCount} ca trùng lịch đã tự động bỏ qua)`;
+        msg += ` (${conflictsCount} ${t('roster.studio.batch_conflicts_prefix')})`;
       }
       setFormSuccess(msg);
       if (isModalMode && onClose) {
@@ -378,7 +379,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
         }, 1600);
       }
     } catch (err: any) {
-      setFormError(err.response?.data?.message || err.message || 'Không thể tạo lịch định kỳ');
+      setFormError(err.response?.data?.message || err.message || t('roster.studio.err_batch'));
     } finally {
       setIsSubmitting(false);
     }
@@ -403,7 +404,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     const minRequired = rotateForm.rotation_model === '2CA_3KIP' ? 3 : 4;
     if (selectedStaffForRotate.length < minRequired) {
       setFormError(
-        `Cần chọn tối thiểu ${minRequired} cán bộ trong khoa để phân bổ đủ các kíp và bảo đảm thời gian nghỉ >= 24h.`
+        `${t('roster.studio.err_min_staff_prefix')} ${minRequired} ${t('roster.studio.err_min_staff_suffix')}`
       );
       return;
     }
@@ -435,10 +436,10 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
         setPreviewSubTab('SHIFTS');
         setIsPreviewEdited(false);
       } else {
-        setFormError('Không thể tạo sơ đồ xem trước');
+        setFormError(t('roster.studio.err_preview'));
       }
     } catch (err: any) {
-      setFormError(err.response?.data?.message || err.message || 'Không thể tính toán sơ đồ xoay kíp tự động');
+      setFormError(err.response?.data?.message || err.message || t('roster.studio.err_rotate_calc'));
     } finally {
       setIsGeneratingPreview(false);
     }
@@ -476,7 +477,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
             staff_role: staffObj?.role || s.staff_role,
             specialty: staffObj?.specialty || s.specialty,
             assignment_source: 'MANUAL_OVERRIDE',
-            rebalance_reason: 'Chỉnh sửa trực tiếp trên bảng rà soát'
+            rebalance_reason: t('roster.studio.rebalance_inline_edit')
           }
         : s
     );
@@ -513,7 +514,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     const shiftsList: any[] = rotatePreviewData?.shifts || [];
     const pendingItems = shiftsList.filter((s) => (reviewStatuses[s.id] || 'PENDING_REVIEW') !== 'APPROVED');
     if (pendingItems.length > 0) {
-      setFormError(`Vui lòng rà soát và duyệt hết ${pendingItems.length} dòng ca trực còn lại trước khi phát hành.`);
+      setFormError(`${t('roster.studio.err_pending_review_prefix')} ${pendingItems.length} ${t('roster.studio.err_pending_review_suffix')}`);
       return;
     }
 
@@ -559,7 +560,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
       setIsPreviewEdited(false);
       await queryClient.invalidateQueries({ queryKey: ['shifts'] });
       const createdCount = res.data?.count ?? res.count ?? 0;
-      setFormSuccess(res.message || `Đã lưu thành công ${createdCount} ca trực xoay kíp vào hệ thống!`);
+      setFormSuccess(res.message || `${t('roster.studio.save_rotate_ok_prefix')} ${createdCount} ${t('roster.studio.save_rotate_ok_suffix')}`);
       if (isModalMode && onClose) {
         setTimeout(() => {
           onClose();
@@ -567,7 +568,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
         }, 1500);
       }
     } catch (err: any) {
-      setFormError(err.response?.data?.message || err.message || 'Không thể lưu sơ đồ xoay kíp');
+      setFormError(err.response?.data?.message || err.message || t('roster.studio.err_save_rotate'));
     } finally {
       setIsSubmitting(false);
     }
@@ -642,7 +643,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
             className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1.5 text-decoration-none"
           >
             <Calendar size={14} />
-            <span>Mở Lịch Công Tác -&gt;</span>
+            <span>{t('roster.studio.open_calendar_link')}</span>
           </Link>
         )}
       </div>
@@ -670,7 +671,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                 {restConfirmationNeeded && (
                   <div className="mt-2 pt-2 border-top border-warning-subtle d-flex align-items-center justify-content-between">
                     <span style={{ fontSize: '12px' }}>
-                      Xác nhận phân công trường hợp Trực Tăng Cường / Trực Thay Đột Xuất?
+                      {t('roster.studio.rest_confirm_prompt')}
                     </span>
                     <button
                       type="button"
@@ -679,14 +680,14 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       onClick={() => handleCreateSubmit(undefined, true, licenseConfirmationNeeded)}
                       disabled={isSubmitting}
                     >
-                      {isSubmitting ? 'Đang xử lý...' : 'Xác Nhận Trực Tăng Cường'}
+                      {isSubmitting ? t('roster.studio.processing') : t('roster.studio.rest_confirm_btn')}
                     </button>
                   </div>
                 )}
                 {licenseConfirmationNeeded && (
                   <div className="mt-2 pt-2 border-top border-warning-subtle d-flex align-items-center justify-content-between">
                     <span style={{ fontSize: '12px' }}>
-                      Xác nhận phân công hỗ trợ lâm sàng đặc biệt (Bỏ qua ràng buộc CCHN)?
+                      {t('roster.studio.license_confirm_prompt')}
                     </span>
                     <button
                       type="button"
@@ -695,7 +696,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       onClick={() => handleCreateSubmit(undefined, restConfirmationNeeded, true)}
                       disabled={isSubmitting}
                     >
-                      {isSubmitting ? 'Đang xử lý...' : 'Bỏ Qua Cảnh Báo CCHN & Lưu'}
+                      {isSubmitting ? t('roster.studio.processing') : t('roster.studio.license_confirm_btn')}
                     </button>
                   </div>
                 )}
@@ -712,7 +713,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
             </div>
             {!isModalMode && (
               <Link to="/shifts" className="fw-semibold text-success text-decoration-underline">
-                Xem trên Lịch Công Tác
+                {t('roster.studio.view_on_calendar')}
               </Link>
             )}
           </Alert>
@@ -762,12 +763,10 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       style={{ fontSize: '13px' }}
                     >
                       {modalEmployees.map((emp) => {
-                        const isDoc = emp.role === 'DOCTOR' || emp.role === 'DEPARTMENT_HEAD';
-                        const isNur = emp.role === 'NURSE';
-                        const pfx = isDoc ? 'BS. ' : isNur ? 'ĐD. ' : '';
+                        const pfx = getClinicalTitlePrefix(emp.role, emp.highest_degree_level, emp.clinical_title_prefix, lang);
                         return (
                           <option key={emp.employee_code} value={emp.employee_code}>
-                            {pfx}{emp.last_name} {emp.first_name} ({emp.employee_code}) - {emp.department_code}
+                            {pfx ? `${pfx} ` : ''}{emp.last_name} {emp.first_name} ({emp.employee_code}) - {emp.department_code}
                           </option>
                         );
                       })}
@@ -791,7 +790,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         const targetEmp = modalEmployees.find((e) => e.employee_code === createForm.staff_id);
                         return (Object.keys(SHIFT_CATEGORIES) as ShiftCategoryKey[]).map((cat) => (
                           <option key={cat} value={cat}>
-                            {getRoleAwareShiftLabel(cat, targetEmp?.role, targetEmp?.department_code)} ({SHIFT_CATEGORIES[cat].timeRange})
+                            {getRoleAwareShiftLabel(cat, targetEmp?.role, targetEmp?.department_code, lang)} ({SHIFT_CATEGORIES[cat].timeRange})
                           </option>
                         ));
                       })()}
@@ -924,12 +923,10 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       style={{ fontSize: '13px' }}
                     >
                       {modalEmployees.map((emp) => {
-                        const isDoc = emp.role === 'DOCTOR' || emp.role === 'DEPARTMENT_HEAD';
-                        const isNur = emp.role === 'NURSE';
-                        const pfx = isDoc ? 'BS. ' : isNur ? 'ĐD. ' : '';
+                        const pfx = getClinicalTitlePrefix(emp.role, emp.highest_degree_level, emp.clinical_title_prefix, lang);
                         return (
                           <option key={emp.employee_code} value={emp.employee_code}>
-                            {pfx}{emp.last_name} {emp.first_name} ({emp.employee_code}) - {emp.department_code}
+                            {pfx ? `${pfx} ` : ''}{emp.last_name} {emp.first_name} ({emp.employee_code}) - {emp.department_code}
                           </option>
                         );
                       })}
@@ -953,13 +950,13 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         const targetEmp = modalEmployees.find((e) => e.employee_code === batchForm.staff_id);
                         return (
                           <>
-                            <option value="OFFICE">{getRoleAwareShiftLabel('OFFICE', targetEmp?.role, targetEmp?.department_code)} (07:30 - 16:30)</option>
-                            <option value="CA1">{getRoleAwareShiftLabel('CA1', targetEmp?.role, targetEmp?.department_code)} (07:00 - 14:00)</option>
-                            <option value="CA2">{getRoleAwareShiftLabel('CA2', targetEmp?.role, targetEmp?.department_code)} (14:00 - 21:00)</option>
-                            <option value="CA3">{getRoleAwareShiftLabel('CA3', targetEmp?.role, targetEmp?.department_code)} (21:00 - 07:00 Sáng mai)</option>
-                            <option value="LEADERSHIP">Trực Lãnh Đạo Viện 24h (07:30 - 07:30)</option>
-                            <option value="OVERTIME">{getRoleAwareShiftLabel('OVERTIME', targetEmp?.role, targetEmp?.department_code)} (16:30 - 20:00)</option>
-                            <option value="CUSTOM">Khung Giờ Tùy Chỉnh</option>
+                            <option value="OFFICE">{getRoleAwareShiftLabel('OFFICE', targetEmp?.role, targetEmp?.department_code, lang)} (07:30 - 16:30)</option>
+                            <option value="CA1">{getRoleAwareShiftLabel('CA1', targetEmp?.role, targetEmp?.department_code, lang)} (07:00 - 14:00)</option>
+                            <option value="CA2">{getRoleAwareShiftLabel('CA2', targetEmp?.role, targetEmp?.department_code, lang)} (14:00 - 21:00)</option>
+                            <option value="CA3">{getRoleAwareShiftLabel('CA3', targetEmp?.role, targetEmp?.department_code, lang)} {t('roster.studio.ca3_overnight_range')}</option>
+                            <option value="LEADERSHIP">{t('roster.studio.leadership_24h_opt')}</option>
+                            <option value="OVERTIME">{getRoleAwareShiftLabel('OVERTIME', targetEmp?.role, targetEmp?.department_code, lang)} (16:30 - 20:00)</option>
+                            <option value="CUSTOM">{t('roster.studio.custom_slot_opt')}</option>
                           </>
                         );
                       })()}
@@ -1061,13 +1058,13 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
 
                 <div className="d-flex flex-wrap gap-1.5">
                   {[
-                    { num: 1, label: 'Thứ Hai' },
-                    { num: 2, label: 'Thứ Ba' },
-                    { num: 3, label: 'Thứ Tư' },
-                    { num: 4, label: 'Thứ Năm' },
-                    { num: 5, label: 'Thứ Sáu' },
-                    { num: 6, label: 'Thứ Bảy' },
-                    { num: 0, label: 'Chủ Nhật' }
+                    { num: 1, label: t('roster.studio.day_mon') },
+                    { num: 2, label: t('roster.studio.day_tue') },
+                    { num: 3, label: t('roster.studio.day_wed') },
+                    { num: 4, label: t('roster.studio.day_thu') },
+                    { num: 5, label: t('roster.studio.day_fri') },
+                    { num: 6, label: t('roster.studio.day_sat') },
+                    { num: 0, label: t('roster.studio.day_sun') }
                   ].map((day) => {
                     const isSelected = batchForm.days_of_week.includes(day.num);
                     return (
@@ -1090,8 +1087,8 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
               <div className="p-2.5 rounded-2 border bg-light text-secondary d-flex align-items-center gap-2" style={{ fontSize: '12.5px' }}>
                 <CalendarDays size={16} className="text-primary flex-shrink-0" />
                 <span>
-                  Đã chọn <strong>{batchForm.days_of_week.length}</strong> ngày trong tuần. Dự kiến tạo tự động{' '}
-                  <strong className="text-primary">{batchPreviewCount}</strong> ca làm việc định kỳ (Tối ưu batch insert, tự động kiểm tra trùng lịch).
+                  {t('roster.studio.batch_summary_1')} <strong>{batchForm.days_of_week.length}</strong> {t('roster.studio.batch_summary_2')}{' '}
+                  <strong className="text-primary">{batchPreviewCount}</strong> {t('roster.studio.batch_summary_3')}
                 </span>
               </div>
 
@@ -1120,7 +1117,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                   className="btn btn-sm btn-primary text-white px-3"
                   disabled={isSubmitting || batchPreviewCount === 0}
                 >
-                  {isSubmitting ? t('shifts.modal_submitting', 'Đang xử lý...') : `Tạo Hàng Loạt ${batchPreviewCount} Ca`}
+                  {isSubmitting ? t('shifts.modal_submitting', 'Đang xử lý...') : `${t('roster.studio.batch_submit_prefix')} ${batchPreviewCount} ${t('roster.studio.batch_submit_suffix')}`}
                 </button>
               </div>
             </div>
@@ -1137,16 +1134,16 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
               >
                 <div>
                   <strong className="text-primary">
-                    Khôi phục phiên lập lịch bị gián đoạn (lưu lúc{' '}
-                    {new Date(restoredDraft.savedAt).toLocaleTimeString('vi-VN', {
+                    {t('roster.studio.draft_restore_prefix')}{' '}
+                    {new Date(restoredDraft.savedAt).toLocaleTimeString(locale, {
                       hour: '2-digit',
                       minute: '2-digit'
                     })}
                     )
                   </strong>
                   <div className="text-muted" style={{ fontSize: '11px' }}>
-                    Khoa {restoredDraft.departmentCode} | {restoredDraft.rotatePreviewData?.shifts?.length || 0} ca dự kiến (
-                    {Object.values(restoredDraft.reviewStatuses || {}).filter((s) => s === 'APPROVED').length} đã duyệt)
+                    {t('roster.studio.draft_dept_prefix')} {restoredDraft.departmentCode} | {restoredDraft.rotatePreviewData?.shifts?.length || 0} {t('roster.studio.draft_shifts_mid')}
+                    {Object.values(restoredDraft.reviewStatuses || {}).filter((s) => s === 'APPROVED').length} {t('roster.studio.draft_approved_suffix')}
                   </div>
                 </div>
                 <div className="d-flex gap-1.5">
@@ -1164,7 +1161,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       dismissRecoveryBanner();
                     }}
                   >
-                    Khôi Phục Làm Tiếp
+                    {t('roster.studio.draft_resume_btn')}
                   </button>
                   <button
                     type="button"
@@ -1172,7 +1169,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                     style={{ fontSize: '11px' }}
                     onClick={clearDraft}
                   >
-                    Bỏ Nháp Làm Mới
+                    {t('roster.studio.draft_discard_btn')}
                   </button>
                 </div>
               </div>
@@ -1184,17 +1181,17 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                   <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
                     <div className="d-flex align-items-center gap-2">
                       <span className="fw-bold text-dark" style={{ fontSize: '14px' }}>
-                        Bảng Danh Sách Xác Nhận Ca Xoay Kíp
+                        {t('roster.studio.preview_title')}
                       </span>
                       <span className="badge bg-success rounded-pill fw-semibold font-mono" style={{ fontSize: '11px' }}>
-                        {rotatePreviewData.count} ca dự kiến
+                        {rotatePreviewData.count} {t('roster.studio.preview_shifts_badge')}
                       </span>
                     </div>
                     <div className="d-flex align-items-center gap-1.5">
                       <span className="badge bg-primary-subtle text-primary border border-primary-subtle" style={{ fontSize: '11px' }}>
                         {rotatePreviewData.rotation_model === '2CA_3KIP'
-                          ? '2 Ca 3 Kíp (10h/14h)'
-                          : '3 Ca 4 Kíp (Sáng/Chiều/Đêm)'}
+                          ? t('roster.studio.model_2ca')
+                          : t('roster.studio.model_3ca')}
                       </span>
                       <span className="badge bg-light text-secondary border font-mono" style={{ fontSize: '11px' }}>
                         {rotateForm.start_date} -&gt; {rotateForm.end_date}
@@ -1202,8 +1199,8 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                     </div>
                   </div>
                   <div className="text-muted small" style={{ fontSize: '12px' }}>
-                    Khoa áp dụng: <strong>{rotatePreviewData.department_code}</strong> với{' '}
-                    <strong>{selectedStaffForRotate.length} cán bộ</strong> tham gia. Vui lòng kiểm tra kỹ danh sách phân công trước khi lưu vào lịch chính thức.
+                    {t('roster.studio.dept_applied')} <strong>{rotatePreviewData.department_code}</strong> |{' '}
+                    <strong>{selectedStaffForRotate.length} {t('roster.studio.staff_count_unit')}</strong> {t('roster.studio.preview_desc')}
                   </div>
                 </div>
 
@@ -1216,62 +1213,62 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                   >
                     <div className="d-flex align-items-center gap-1.5 fw-semibold">
                       <AlertTriangle size={14} />
-                      <span>Cảnh báo sàng lọc an toàn lâm sàng (Gate C1 / C3 / Định biên)</span>
+                      <span>{t('roster.studio.gate_warning_title')}</span>
                     </div>
                     {rotatePreviewData.excluded_unlicensed && rotatePreviewData.excluded_unlicensed.length > 0 && (
                       <div>
-                        - Gate C1: Đã loại <strong>{rotatePreviewData.excluded_unlicensed.length}</strong> cán bộ chưa có CCHN hợp lệ (VERIFIED):{' '}
+                        {t('roster.studio.gate_c1_prefix')} <strong>{rotatePreviewData.excluded_unlicensed.length}</strong> {t('roster.studio.gate_c1_suffix')}{' '}
                         {rotatePreviewData.excluded_unlicensed.map((u: any) => u.staff_id).join(', ')}
                       </div>
                     )}
                     {rotatePreviewData.skipped_conflicts && rotatePreviewData.skipped_conflicts.length > 0 && (
                       <div>
-                        - Gate C3 / Nghỉ 24h: Đã bỏ qua <strong>{rotatePreviewData.skipped_conflicts.length}</strong> vị trí xung đột
+                        {t('roster.studio.gate_c3_prefix')} <strong>{rotatePreviewData.skipped_conflicts.length}</strong> {t('roster.studio.gate_c3_suffix')}
                         {rotatePreviewData.auto_backfills && rotatePreviewData.auto_backfills.length > 0
-                          ? ` (đã tự động vá ${rotatePreviewData.auto_backfills.length} ca bằng cán bộ dự phòng đủ CCHN).`
+                          ? ` ${t('roster.studio.gate_backfill_prefix')} ${rotatePreviewData.auto_backfills.length} ${t('roster.studio.gate_backfill_suffix')}`
                           : '.'}
                       </div>
                     )}
                     {rotatePreviewData.uncovered_gaps && rotatePreviewData.uncovered_gaps.length > 0 && (
                       <div className="text-danger fw-semibold">
-                        - Lỗ hổng định biên: Còn <strong>{rotatePreviewData.uncovered_gaps.length}</strong> ca chưa đủ định biên tối thiểu (xem tab Lịch phân bổ theo ca).
+                        {t('roster.studio.gate_gap_prefix')} <strong>{rotatePreviewData.uncovered_gaps.length}</strong> {t('roster.studio.gate_gap_suffix')}
                       </div>
                     )}
                   </div>
                 )}
 
-                {/* Concise Operational Summary Cards (Coverage % and Fairness cards removed) */}
+                {/* Concise Operational Summary Cards */}
                 {rotatePreviewData.optimization_metrics && (
                   <div className="row g-2">
                     <div className="col-12 col-md-4">
                       <div className="p-2 rounded-2 border bg-white h-100">
-                        <div className="text-muted" style={{ fontSize: '11px' }}>Tổng ca dự kiến</div>
+                        <div className="text-muted" style={{ fontSize: '11px' }}>{t('roster.studio.kpi_est_shifts')}</div>
                         <div className="fw-bold font-mono text-primary" style={{ fontSize: '16px' }}>
-                          {rotatePreviewData.shifts?.length || rotatePreviewData.count || 0} ca
+                          {rotatePreviewData.shifts?.length || rotatePreviewData.count || 0} {t('roster.studio.shift_unit')}
                         </div>
                         <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
-                          {rotatePreviewData.rotation_model === '2CA_3KIP' ? 'Mô hình 2 Ca 3 Kíp' : 'Mô hình 3 Ca 4 Kíp'}
+                          {rotatePreviewData.rotation_model === '2CA_3KIP' ? t('roster.studio.model_2ca_sub') : t('roster.studio.model_3ca_sub')}
                         </div>
                       </div>
                     </div>
                     <div className="col-6 col-md-4">
                       <div className="p-2 rounded-2 border bg-white h-100">
-                        <div className="text-muted" style={{ fontSize: '11px' }}>Tự động vá ca</div>
+                        <div className="text-muted" style={{ fontSize: '11px' }}>{t('roster.studio.kpi_autobackfill')}</div>
                         <div className="fw-bold font-mono text-warning" style={{ fontSize: '16px' }}>
                           {rotatePreviewData.optimization_metrics.auto_backfilled_count}
                         </div>
-                        <div className="text-muted" style={{ fontSize: '10px' }}>Ca AUTO_REBALANCED</div>
+                        <div className="text-muted" style={{ fontSize: '10px' }}>{t('roster.studio.kpi_autobackfill_sub')}</div>
                       </div>
                     </div>
                     <div className="col-6 col-md-4">
                       <div className="p-2 rounded-2 border bg-white h-100">
-                        <div className="text-muted" style={{ fontSize: '11px' }}>Loại C1 | Thiếu biên</div>
+                        <div className="text-muted" style={{ fontSize: '11px' }}>{t('roster.studio.kpi_c1_gaps')}</div>
                         <div className="fw-bold font-mono text-danger" style={{ fontSize: '16px' }}>
                           {rotatePreviewData.optimization_metrics.excluded_unlicensed_count} |{' '}
                           {rotatePreviewData.optimization_metrics.understaffed_slots}
                         </div>
                         <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
-                          Tính toán: {rotatePreviewData.optimization_metrics.compute_ms} ms
+                          {t('roster.studio.kpi_compute')} {rotatePreviewData.optimization_metrics.compute_ms} ms
                         </div>
                       </div>
                     </div>
@@ -1281,10 +1278,10 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                 {/* Interactive Preview Studio Sub-Tabs */}
                 <div className="d-flex flex-wrap gap-1.5 border-bottom pb-2">
                   {[
-                    { key: 'SHIFTS', label: `Danh sách ca (${rotatePreviewData.shifts?.length || 0})` },
-                    { key: 'COVERAGE', label: 'Lịch phân bổ theo ca' },
-                    { key: 'WORKLOAD', label: 'Phân bổ ca & Giờ trực' },
-                    { key: 'BENCHMARK', label: 'Đối chứng Chiến lược' }
+                    { key: 'SHIFTS', label: `${t('roster.studio.subtab_shifts')} (${rotatePreviewData.shifts?.length || 0})` },
+                    { key: 'COVERAGE', label: t('roster.studio.subtab_coverage') },
+                    { key: 'WORKLOAD', label: t('roster.studio.subtab_workload') },
+                    { key: 'BENCHMARK', label: t('roster.studio.subtab_benchmark') }
                   ].map((tb) => (
                     <button
                       key={tb.key}
@@ -1303,7 +1300,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       className="badge bg-info-subtle text-info border border-info-subtle ms-auto align-self-center"
                       style={{ fontSize: '10.5px' }}
                     >
-                      Đã hiệu chỉnh tay (WYSIWYG)
+                      {t('roster.studio.edited_badge')}
                     </span>
                   )}
                 </div>
@@ -1366,17 +1363,17 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                     <table className="table table-sm align-middle mb-0" style={{ fontSize: '11.5px' }}>
                       <thead className="table-light sticky-top">
                         <tr>
-                          <th>NGÀY</th>
+                          <th>{t('roster.studio.cov_date')}</th>
                           {rotatePreviewData.rotation_model === '2CA_3KIP' ? (
                             <>
-                              <th>CA NGÀY (07:00 - 17:00)</th>
-                              <th>CA ĐÊM (17:00 - 07:00)</th>
+                              <th>{t('roster.studio.cov_day_shift')}</th>
+                              <th>{t('roster.studio.cov_night_shift')}</th>
                             </>
                           ) : (
                             <>
-                              <th>CA 1 SÁNG</th>
-                              <th>CA 2 CHIỀU</th>
-                              <th>CA 3 ĐÊM</th>
+                              <th>{t('roster.studio.cov_ca1')}</th>
+                              <th>{t('roster.studio.cov_ca2')}</th>
+                              <th>{t('roster.studio.cov_ca3')}</th>
                             </>
                           )}
                         </tr>
@@ -1387,7 +1384,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                             <td className="font-mono fw-semibold">
                               {day.date}{' '}
                               {day.is_weekend ? (
-                                <span className="badge bg-light text-secondary border ms-1">CN/T7</span>
+                                <span className="badge bg-light text-secondary border ms-1">{t('roster.studio.cov_weekend')}</span>
                               ) : null}
                             </td>
                             {(day.slots || []).map((sl: any) => {
@@ -1406,12 +1403,12 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                               return (
                                 <td key={`${day.date}-${sl.shift_type}`} style={{ backgroundColor: bg, color }}>
                                   <div className="font-mono fw-semibold">
-                                    BS: {sl.doctors} | ĐD: {sl.nurses} | KTV: {sl.technicians}
+                                    {t('roster.studio.cov_doc_short')} {sl.doctors} | {t('roster.studio.cov_nur_short')} {sl.nurses} | {t('roster.studio.cov_tech_short')} {sl.technicians}
                                   </div>
                                   <div style={{ fontSize: '10px' }}>
-                                    {sl.team_code?.replace('TEAM_', 'Kíp ')} | Tổng: {sl.total}
-                                    {sl.backfilled_count > 0 ? ` (Vá ${sl.backfilled_count})` : ''}
-                                    {sl.status === 'UNDERSTAFFED' ? ' - THIẾU ĐỊNH BIÊN' : ''}
+                                    {sl.team_code?.replace('TEAM_', t('roster.studio.cov_team_prefix'))} | {t('roster.studio.cov_total')} {sl.total}
+                                    {sl.backfilled_count > 0 ? ` (${t('roster.studio.cov_backfilled')} ${sl.backfilled_count})` : ''}
+                                    {sl.status === 'UNDERSTAFFED' ? ` ${t('roster.studio.cov_understaffed')}` : ''}
                                   </div>
                                 </td>
                               );
@@ -1431,15 +1428,15 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                     <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: '11.5px' }}>
                       <thead className="table-light sticky-top">
                         <tr>
-                          <th>CÁN BỘ</th>
-                          <th>VAI TRÒ</th>
-                          <th className="text-center">SÁNG</th>
-                          <th className="text-center">CHIỀU</th>
-                          <th className="text-center">ĐÊM</th>
-                          <th className="text-center">T7/CN</th>
-                          <th className="text-center">VÁ CA</th>
-                          <th className="text-end">TỔNG GIỜ</th>
-                          <th className="text-center">ĐÊM 30D TRƯỚC</th>
+                          <th>{t('roster.studio.wl_staff')}</th>
+                          <th>{t('roster.studio.wl_role')}</th>
+                          <th className="text-center">{t('roster.studio.wl_morning')}</th>
+                          <th className="text-center">{t('roster.studio.wl_afternoon')}</th>
+                          <th className="text-center">{t('roster.studio.wl_night')}</th>
+                          <th className="text-center">{t('roster.studio.wl_weekend')}</th>
+                          <th className="text-center">{t('roster.studio.wl_backfill')}</th>
+                          <th className="text-end">{t('roster.studio.wl_hours')}</th>
+                          <th className="text-center">{t('roster.studio.wl_hist_nights')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1493,17 +1490,17 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         onClick={() => setRotatePreviewData(null)}
                         disabled={isSubmitting}
                       >
-                        &lsaquo; Quay Lại Chỉnh Sửa
+                        &lsaquo; {t('roster.studio.back_edit')}
                       </button>
                       <div className="d-flex align-items-center gap-2">
                         {isLocked && (
                           <span className="text-danger small" style={{ fontSize: '11px' }}>
                             {violationCnt > 0
-                              ? `Còn ${violationCnt} lỗi ràng buộc C1--C5`
+                              ? `${violationCnt} ${t('roster.studio.lock_violations')}`
                               : rotatePreviewData.is_stale_against_db
-                              ? 'Dữ liệu DB đã thay đổi (Stale)'
+                              ? t('roster.studio.lock_stale')
                               : totalShifts > 0
-                              ? `Còn ${pendingCnt}/${totalShifts} dòng chưa duyệt`
+                              ? `${t('roster.studio.lock_pending_prefix')} ${pendingCnt}/${totalShifts} ${t('roster.studio.lock_pending_suffix')}`
                               : ''}
                           </span>
                         )}
@@ -1516,8 +1513,8 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                           <Check size={14} />
                           <span>
                             {isSubmitting
-                              ? 'Đang lưu vào hệ thống...'
-                              : `Phát Hành Lịch Chính Thức (${rotatePreviewData.count} ca)`}
+                              ? t('roster.studio.saving_db')
+                              : `${t('roster.studio.publish_btn')} (${rotatePreviewData.count} ${t('roster.studio.shift_unit')})`}
                           </span>
                         </button>
                       </div>
@@ -1532,7 +1529,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                     <Form.Group>
                       <Form.Label className="fw-semibold small text-dark d-flex align-items-center gap-1 mb-2">
                         <RotateCw size={14} className="text-primary" />
-                        <span>Chọn Mô Hình Ca Kíp Bệnh Viện</span>
+                        <span>{t('roster.studio.choose_model')}</span>
                       </Form.Label>
                       <div className="d-flex flex-wrap gap-2">
                         <button
@@ -1545,11 +1542,11 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                           onClick={() => setRotateForm({ ...rotateForm, rotation_model: '3CA_4KIP' })}
                         >
                           <div className="d-flex align-items-center justify-content-between mb-1">
-                            <span style={{ fontSize: '13px' }}>3 Ca 4 Kíp (Tiêu Chuẩn)</span>
+                            <span style={{ fontSize: '13px' }}>{t('roster.studio.model_3ca_title')}</span>
                             {rotateForm.rotation_model === '3CA_4KIP' && <Check size={14} className="text-primary" />}
                           </div>
                           <div className="small text-muted fw-normal" style={{ fontSize: '11px', lineHeight: '1.4' }}>
-                            Ca 1: 07:00-14:00 | Ca 2: 14:00-21:00 | Ca 3: 21:00-07:00. Nghỉ đúng 24h giữa các ca.
+                            {t('roster.studio.model_3ca_desc')}
                           </div>
                         </button>
 
@@ -1563,11 +1560,11 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                           onClick={() => setRotateForm({ ...rotateForm, rotation_model: '2CA_3KIP' })}
                         >
                           <div className="d-flex align-items-center justify-content-between mb-1">
-                            <span style={{ fontSize: '13px' }}>2 Ca 3 Kíp (10h / 14h)</span>
+                            <span style={{ fontSize: '13px' }}>{t('roster.studio.model_2ca_title')}</span>
                             {rotateForm.rotation_model === '2CA_3KIP' && <Check size={14} className="text-primary" />}
                           </div>
                           <div className="small text-muted fw-normal" style={{ fontSize: '11px', lineHeight: '1.4' }}>
-                            Ca Ngày: 07:00-17:00 (10h) | Ca Đêm: 17:00-07:00 (14h). Nghỉ bù 24h sau đêm.
+                            {t('roster.studio.model_2ca_desc')}
                           </div>
                         </button>
                       </div>
@@ -1626,12 +1623,12 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
 
                     <div className="p-2.5 rounded-2 border bg-light d-flex flex-column gap-2">
                       <div className="fw-semibold text-dark small" style={{ fontSize: '12px' }}>
-                        Định biên tối thiểu mỗi ca trực (Multi-Role Crew Composition)
+                        {t('roster.studio.min_crew_title')}
                       </div>
                       <div className="row g-2">
                         <div className="col-4">
                           <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
-                            Bác sĩ tối thiểu
+                            {t('roster.studio.min_doc')}
                           </Form.Label>
                           <Form.Control
                             type="number"
@@ -1647,7 +1644,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         </div>
                         <div className="col-4">
                           <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
-                            Điều dưỡng tối thiểu
+                            {t('roster.studio.min_nur')}
                           </Form.Label>
                           <Form.Control
                             type="number"
@@ -1663,7 +1660,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         </div>
                         <div className="col-4">
                           <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
-                            KTV tối thiểu
+                            {t('roster.studio.min_tech')}
                           </Form.Label>
                           <Form.Control
                             type="number"
@@ -1684,7 +1681,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       <Form.Check
                         type="checkbox"
                         id={`auto-backfill-toggle-${isModalMode ? 'modal' : 'hr'}`}
-                        label="Tự động vá lỗ hổng ca trực khi gặp nghỉ phép (Gate C3), trùng ca hoặc thiếu 24h nghỉ (Auto-Backfill)"
+                        label={t('roster.studio.autobackfill_label')}
                         checked={rotateForm.enable_auto_backfill}
                         onChange={(e) => setRotateForm({ ...rotateForm, enable_auto_backfill: e.target.checked })}
                         className="small text-dark"
@@ -1694,19 +1691,19 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
 
                     <div className="p-2.5 rounded-2 border bg-light d-flex flex-column gap-2">
                       <div className="fw-semibold text-dark small" style={{ fontSize: '12px' }}>
-                        Tùy Chọn Chính Sách Xếp Lịch Nâng Cao (Structured Policy Constraints)
+                        {t('roster.studio.policy_title')}
                       </div>
                       <div className="row g-2">
                         <div className="col-6">
                           <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
-                            Trần ca đêm tối đa / nhân sự
+                            {t('roster.studio.max_nights_label')}
                           </Form.Label>
                           <Form.Control
                             type="number"
                             min={1}
                             max={15}
                             size="sm"
-                            placeholder="Không giới hạn"
+                            placeholder={t('roster.studio.unlimited_placeholder')}
                             className="font-mono"
                             value={policyConstraints.max_night_shifts_per_staff}
                             onChange={(e) =>
@@ -1720,7 +1717,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         </div>
                         <div className="col-6">
                           <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
-                            Chiến lược ưu tiên cân bằng tải
+                            {t('roster.studio.fairness_label')}
                           </Form.Label>
                           <Form.Select
                             size="sm"
@@ -1733,9 +1730,9 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                             }
                             style={{ fontSize: '11.5px' }}
                           >
-                            <option value="BALANCED_30D">Cân bằng lịch sử 30 ngày + kỳ mới</option>
-                            <option value="PROTECT_FATIGUED">Bảo vệ nhân sự giờ tích lũy cao</option>
-                            <option value="MINIMIZE_NIGHT_SPREAD">Giảm thiểu biên độ chênh lệch ca đêm</option>
+                            <option value="BALANCED_30D">{t('roster.studio.fairness_balanced')}</option>
+                            <option value="PROTECT_FATIGUED">{t('roster.studio.fairness_fatigue')}</option>
+                            <option value="MINIMIZE_NIGHT_SPREAD">{t('roster.studio.fairness_spread')}</option>
                           </Form.Select>
                         </div>
                       </div>
@@ -1743,7 +1740,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       <Form.Check
                         type="checkbox"
                         id={`strict-11h-toggle-${isModalMode ? 'modal' : 'hr'}`}
-                        label="Chặn quay vòng gắt < 11h giữa ca Chiều (21:00) và ca Sáng hôm sau (07:00)"
+                        label={t('roster.studio.strict_11h_label')}
                         checked={policyConstraints.strict_11h_turnaround}
                         onChange={(e) =>
                           setPolicyConstraints({
@@ -1758,7 +1755,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       <div className="row g-2 align-items-end pt-1 border-top">
                         <div className="col-5">
                           <label className="small text-muted mb-0.5" style={{ fontSize: '10.5px' }}>
-                            Khóa tránh ngày cho nhân sự
+                            {t('roster.studio.avoid_date_label')}
                           </label>
                           <Form.Select
                             size="sm"
@@ -1766,7 +1763,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                             value={avoidInputStaff}
                             onChange={(e) => setAvoidInputStaff(e.target.value)}
                           >
-                            <option value="">-- Chọn nhân sự --</option>
+                            <option value="">{t('roster.studio.select_staff_opt')}</option>
                             {deptEmployeesForRotate.map((emp: any) => (
                               <option key={emp.employee_code} value={emp.employee_code}>
                                 {emp.last_name} {emp.first_name} ({emp.employee_code})
@@ -1799,7 +1796,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                               }));
                             }}
                           >
-                            + Tránh ngày
+                            {t('roster.studio.add_avoid_btn')}
                           </button>
                         </div>
                       </div>
@@ -1807,7 +1804,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       <div className="row g-2 align-items-end">
                         <div className="col-4">
                           <label className="small text-muted mb-0.5" style={{ fontSize: '10.5px' }}>
-                            Ghim ca cố định
+                            {t('roster.studio.pin_shift_label')}
                           </label>
                           <Form.Select
                             size="sm"
@@ -1815,7 +1812,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                             value={pinInputStaff}
                             onChange={(e) => setPinInputStaff(e.target.value)}
                           >
-                            <option value="">-- Chọn nhân sự --</option>
+                            <option value="">{t('roster.studio.select_staff_opt')}</option>
                             {deptEmployeesForRotate.map((emp: any) => (
                               <option key={emp.employee_code} value={emp.employee_code}>
                                 {emp.last_name} {emp.first_name} ({emp.employee_code})
@@ -1839,9 +1836,9 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                             value={pinInputShift}
                             onChange={(e) => setPinInputShift(e.target.value)}
                           >
-                            <option value="MORNING">Sáng</option>
-                            <option value="AFTERNOON">Chiều</option>
-                            <option value="NIGHT">Đêm</option>
+                            <option value="MORNING">{t('roster.studio.pin_morning')}</option>
+                            <option value="AFTERNOON">{t('roster.studio.pin_afternoon')}</option>
+                            <option value="NIGHT">{t('roster.studio.pin_night')}</option>
                           </Form.Select>
                         </div>
                         <div className="col-2">
@@ -1860,7 +1857,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                               }));
                             }}
                           >
-                            + Ghim
+                            {t('roster.studio.add_pin_btn')}
                           </button>
                         </div>
                       </div>
@@ -1874,7 +1871,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                               className="badge bg-warning-subtle text-dark border border-warning d-inline-flex align-items-center gap-1"
                               style={{ fontSize: '10px' }}
                             >
-                              Tránh: {av.staff_id} ({av.date})
+                              {t('roster.studio.avoid_tag_prefix')} {av.staff_id} ({av.date})
                               <button
                                 type="button"
                                 className="btn-close"
@@ -1894,7 +1891,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                               className="badge bg-primary-subtle text-primary border border-primary-subtle d-inline-flex align-items-center gap-1"
                               style={{ fontSize: '10px' }}
                             >
-                              Ghim: {pn.staff_id} ({pn.date} {pn.shift_type})
+                              {t('roster.studio.pin_tag_prefix')} {pn.staff_id} ({pn.date} {pn.shift_type})
                               <button
                                 type="button"
                                 className="btn-close"
@@ -1920,14 +1917,14 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         <RotateCw size={14} className="text-primary" />
                         <span>
                           {rotateForm.rotation_model === '2CA_3KIP'
-                            ? 'Mô Hình 2 Ca / Ngày (3 Kíp A, B, C)'
-                            : 'Mô Hình 3 Ca / Ngày (4 Kíp A, B, C, D)'}
+                            ? t('roster.studio.card_2ca_title')
+                            : t('roster.studio.card_3ca_title')}
                         </span>
                       </div>
                       <div className="text-muted small" style={{ fontSize: '11.5px', lineHeight: '1.5' }}>
                         {rotateForm.rotation_model === '2CA_3KIP'
-                          ? 'Xoay tua Ca Ngày (07:00-17:00) và Ca Đêm (17:00-07:00), nghỉ bù đúng 24h.'
-                          : 'Xoay tua Sáng (07:00-14:00), Chiều (14:00-21:00), Đêm (21:00-07:00), bảo đảm nghỉ 24h sau đêm.'}
+                          ? t('roster.studio.card_2ca_desc')
+                          : t('roster.studio.card_3ca_desc')}
                       </div>
                     </div>
 
@@ -1935,7 +1932,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       <div className="d-flex align-items-center justify-content-between mb-1.5">
                         <Form.Label className="fw-semibold small text-dark d-flex align-items-center gap-1 mb-0">
                           <Users size={13} className="text-secondary" />
-                          <span>Chọn Cán Bộ Tham Gia Xoay Kíp</span>
+                          <span>{t('roster.studio.pick_staff_title')}</span>
                           <span
                             className="badge bg-primary-subtle text-primary border border-primary-subtle ms-1"
                             style={{ fontSize: '10px' }}
@@ -1952,7 +1949,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                               setSelectedStaffForRotate(deptEmployeesForRotate.map((e: any) => e.employee_code))
                             }
                           >
-                            Chọn Tất Cả
+                            {t('roster.studio.select_all')}
                           </button>
                           <span className="text-muted" style={{ fontSize: '11px' }}>|</span>
                           <button
@@ -1961,7 +1958,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                             style={{ fontSize: '11px' }}
                             onClick={() => setSelectedStaffForRotate([])}
                           >
-                            Bỏ Chọn
+                            {t('roster.studio.clear_all')}
                           </button>
                         </div>
                       </div>
@@ -2018,7 +2015,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                           })
                         ) : (
                           <div className="text-muted small text-center py-3">
-                            Không tìm thấy nhân sự thuộc khoa này
+                            {t('roster.studio.no_dept_staff')}
                           </div>
                         )}
                       </div>
@@ -2046,11 +2043,11 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                     }
                   >
                     {isGeneratingPreview ? (
-                      <span>Đang tính toán sơ đồ...</span>
+                      <span>{t('roster.studio.calculating_preview')}</span>
                     ) : (
                       <>
                         <Calendar size={14} />
-                        <span>Xem Trước Lịch Xoay Kíp</span>
+                        <span>{t('roster.studio.preview_btn')}</span>
                       </>
                     )}
                   </button>

@@ -516,4 +516,141 @@ describe('Backend Shift Routes & Controller Tests', () => {
       expect(res.body.data.skipped_conflicts.some((c) => c.reason === 'SHIFT_OVERLAP')).toBe(true);
     });
   });
+
+  describe('Batch Shift Scheduling, PATCH Update & Settled Delete Guards', () => {
+    it('validates mandatory batch params, date bounds (>90d), and 404 unknown staff', async () => {
+      const missing = await request(app).post('/api/shifts/batch').send({ staff_id: 'EMP-DOC-001' });
+      expect(missing.status).toBe(400);
+
+      const badFmt = await request(app).post('/api/shifts/batch').send({
+        staff_id: 'EMP-DOC-001',
+        start_date: '2026/10/01',
+        end_date: '2026-10-05'
+      });
+      expect(badFmt.status).toBe(400);
+
+      pool.query.mockResolvedValueOnce([[]]);
+      const notFound = await request(app).post('/api/shifts/batch').send({
+        staff_id: 'EMP-404',
+        start_date: '2026-10-01',
+        end_date: '2026-10-05'
+      });
+      expect(notFound.status).toBe(404);
+
+      pool.query.mockResolvedValueOnce([[{ employee_code: 'EMP-DOC-001', department_code: 'DEP-HSTC' }]]);
+      const tooLong = await request(app).post('/api/shifts/batch').send({
+        staff_id: 'EMP-DOC-001',
+        start_date: '2026-01-01',
+        end_date: '2026-06-01'
+      });
+      expect(tooLong.status).toBe(400);
+    });
+
+    it('schedules batch shifts across CA1/CA2/CA3/LEADERSHIP/CUSTOM and skips leave/overlap conflicts', async () => {
+      for (const workType of ['CA1', 'CA2', 'CA3', 'LEADERSHIP', 'OVERTIME', 'CUSTOM']) {
+        pool.query
+          .mockResolvedValueOnce([[{ employee_code: 'EMP-DOC-001', department_code: 'DEP-HSTC' }]])
+          .mockResolvedValueOnce([[]])
+          .mockResolvedValueOnce([[]])
+          .mockResolvedValueOnce([{ affectedRows: 1 }]);
+
+        const res = await request(app).post('/api/shifts/batch').send({
+          staff_id: 'EMP-DOC-001',
+          work_type: workType,
+          start_date: '2026-10-05',
+          end_date: '2026-10-05',
+          days_of_week: [1],
+          custom_start_time: '22:00',
+          custom_end_time: '06:00'
+        });
+        expect(res.status).toBe(201);
+        expect(res.body.data.created_count).toBe(1);
+      }
+
+      // Conflict skipping (day 1 on leave, day 2 overlaps existing shift) & empty days check
+      pool.query.mockResolvedValueOnce([[{ employee_code: 'EMP-DOC-001', department_code: 'DEP-HSTC' }]]);
+      const emptyDays = await request(app).post('/api/shifts/batch').send({
+        staff_id: 'EMP-DOC-001',
+        start_date: '2026-10-05',
+        end_date: '2026-10-05',
+        days_of_week: [0]
+      });
+      expect(emptyDays.status).toBe(201);
+      expect(emptyDays.body.data.count).toBe(0);
+
+      pool.query
+        .mockResolvedValueOnce([[{ employee_code: 'EMP-DOC-001', department_code: 'DEP-HSTC' }]])
+        .mockResolvedValueOnce([[{ id: 'ex-1', start_time: '2026-10-06 07:00:00', end_time: '2026-10-06 15:00:00' }]])
+        .mockResolvedValueOnce([[{ leave_type: 'ANNUAL', start_date: '2026-10-05', end_date: '2026-10-05' }]]);
+      const conflictRes = await request(app).post('/api/shifts/batch').send({
+        staff_id: 'EMP-DOC-001',
+        work_type: 'CA1',
+        start_date: '2026-10-05',
+        end_date: '2026-10-06',
+        days_of_week: [1, 2]
+      });
+      expect(conflictRes.status).toBe(201);
+      expect(conflictRes.body.data.conflicts_count).toBe(2);
+    });
+
+    it('updates shift fields via PATCH /api/shifts/:id, enforces 404/409 guards, and blocks deleting settled shifts', async () => {
+      pool.query.mockResolvedValueOnce([[]]);
+      const nf = await request(app).patch('/api/shifts/sh-missing').send({ team_code: 'TEAM_B' });
+      expect(nf.status).toBe(404);
+
+      pool.query.mockResolvedValueOnce([[{
+        id: 'sh-paid',
+        staff_id: 'EMP-DOC-001',
+        department_code: 'DEP-HSTC',
+        status: 'COMPLETED',
+        settled_run_id: 'run-2026-10',
+        start_time: '2026-10-01 07:00:00',
+        end_time: '2026-10-01 14:00:00'
+      }]]);
+      const paidRes = await request(app).patch('/api/shifts/sh-paid').send({ team_code: 'TEAM_B' });
+      expect(paidRes.status).toBe(409);
+
+      const curShift = {
+        id: 'sh-upd',
+        staff_id: 'EMP-DOC-001',
+        department_code: 'DEP-HSTC',
+        status: 'SCHEDULED',
+        settled_run_id: null,
+        start_time: '2026-10-10 07:00:00',
+        end_time: '2026-10-10 14:00:00',
+        shift_type: 'MORNING',
+        on_call_tier: 'CLINICAL',
+        team_code: 'TEAM_A',
+        is_24h_on_call: 0,
+        requires_handover: 0
+      };
+      pool.query
+        .mockResolvedValueOnce([[curShift]])
+        .mockResolvedValueOnce([[{ leave_type: 'ANNUAL', start_date: '2026-10-11', end_date: '2026-10-11', day_part: 'FULL' }]]);
+      const lvConflict = await request(app).patch('/api/shifts/sh-upd').send({
+        start_time: '2026-10-11 07:00:00',
+        end_time: '2026-10-11 14:00:00'
+      });
+      expect(lvConflict.status).toBe(409);
+
+      pool.query
+        .mockResolvedValueOnce([[curShift]])
+        .mockResolvedValueOnce([[]])
+        .mockResolvedValueOnce([[]])
+        .mockResolvedValueOnce([[{ ...curShift, start_time: '2026-10-12 07:00:00', end_time: '2026-10-12 14:00:00' }]]);
+      pool.execute.mockResolvedValue([{ affectedRows: 1 }]);
+      const okUpd = await request(app).patch('/api/shifts/sh-upd').send({
+        start_time: '2026-10-12 07:00:00',
+        end_time: '2026-10-12 14:00:00',
+        requires_handover: true
+      });
+      expect(okUpd.status).toBe(200);
+      expect(okUpd.body.success).toBe(true);
+
+      // DELETE settled shift -> 409 SHIFT_ALREADY_PAYROLLED
+      pool.query.mockResolvedValueOnce([[{ settled_run_id: 'run-2026-10', handover_count: 0, attendance_count: 1 }]]);
+      const delPaid = await request(app).delete('/api/shifts/sh-paid');
+      expect(delPaid.status).toBe(409);
+    });
+  });
 });

@@ -13,6 +13,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { payrollApi } from '../../api/payrollApi';
 import { exportTimesheetsToCsv, exportBankDisbursementToCsv } from '../../utils/payrollCsv';
 import { TheoryOfNextLoader } from '../common/TheoryOfNextLoader';
+import { useTranslation } from '../../i18n/useTranslation';
 
 interface RunInspectionModalProps {
   runId: string | null;
@@ -29,6 +30,7 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
   onOpenImport,
   onStatusUpdated
 }) => {
+  const { t, locale } = useTranslation();
   const queryClient = useQueryClient();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [bankWarning, setBankWarning] = useState<string | null>(null);
@@ -49,10 +51,10 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
       queryClient.invalidateQueries({ queryKey: ['runSlips', runId] });
       queryClient.invalidateQueries({ queryKey: ['payslips'] });
       setErrorMsg(null);
-      onStatusUpdated(`Đã cập nhật trạng thái đợt lương ${runId} thành ${updated?.status}.`);
+      onStatusUpdated(`${t('payroll.inspect.status_updated_prefix')} ${runId} ${t('payroll.inspect.status_updated_mid')} ${updated?.status}.`);
     },
     onError: (err: any) => {
-      setErrorMsg(err?.response?.data?.message || err.message || 'Không thể cập nhật trạng thái.');
+      setErrorMsg(err?.response?.data?.message || err.message || t('payroll.inspect.status_err'));
     }
   });
 
@@ -63,9 +65,9 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
       setErrorMsg(null);
       const exportData = await payrollApi.exportTimesheets(runId);
       exportTimesheetsToCsv(exportData);
-      onStatusUpdated(`Đã xuất bảng tổng hợp công, trực đêm, vượt trực & KPI cho Kế toán (${exportData?.count || 0} nhân sự).`);
+      onStatusUpdated(`${t('payroll.inspect.export_ts_ok')} (${exportData?.count || 0} ${t('payroll.inspect.staff_unit')}).`);
     } catch (err: any) {
-      setErrorMsg(err?.response?.data?.message || err.message || 'Lỗi khi xuất bảng công.');
+      setErrorMsg(err?.response?.data?.message || err.message || t('payroll.inspect.export_ts_err'));
     } finally {
       setExporting(false);
     }
@@ -82,21 +84,21 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
       const missingCount = disbursement?.summary?.missing_bank_count || 0;
       if (missingCount > 0) {
         setBankWarning(
-          `Lưu ý: Có ${missingCount} nhân sự trong danh sách chuyển khoản chưa khai báo tài khoản ngân hàng chính (cột account_number đang trống).`
+          `${t('payroll.inspect.bank_missing_prefix')} ${missingCount} ${t('payroll.inspect.bank_missing_suffix')}`
         );
       }
       onStatusUpdated(
-        `Đã xuất file Ủy nhiệm chi ngân hàng (${disbursement?.summary?.ready_count || 0}/${disbursement?.summary?.total_slips || 0} nhân sự đủ STK).`
+        `${t('payroll.inspect.bank_ok_prefix')} (${disbursement?.summary?.ready_count || 0}/${disbursement?.summary?.total_slips || 0} ${t('payroll.inspect.bank_ok_suffix')}`
       );
     } catch (err: any) {
-      setErrorMsg(err?.response?.data?.message || err.message || 'Lỗi khi xuất danh sách chuyển khoản ngân hàng.');
+      setErrorMsg(err?.response?.data?.message || err.message || t('payroll.inspect.bank_err'));
     } finally {
       setExportingBank(false);
     }
   };
 
   const formatVnd = (val: number) =>
-    new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val || 0);
+    new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(val || 0);
 
   const run = data?.run;
   const summary = data?.summary;
@@ -110,11 +112,11 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
           <FileSpreadsheet size={20} style={{ color: 'var(--wd-blue)' }} />
           <div>
             <Modal.Title className="fw-bold fs-6 text-dark mb-0">
-              Kiểm Tra & Đối Soát Đợt Quyết Toán Lương
+              {t('payroll.inspect.title')}
             </Modal.Title>
             <div className="text-muted font-mono" style={{ fontSize: '11px' }}>
               {run
-                ? `${run.id} (${run.start_date} - ${run.end_date})${run.attendance_cutoff_at ? ` | Chốt công: ${String(run.attendance_cutoff_at).slice(0, 16)}` : ''} | Trạng thái: ${run.status}`
+                ? `${run.id} (${run.start_date} - ${run.end_date})${run.attendance_cutoff_at ? ` | ${t('payroll.inspect.cutoff_lbl')} ${String(run.attendance_cutoff_at).slice(0, 16)}` : ''} | ${t('payroll.inspect.status_lbl')} ${run.status}`
                 : runId}
             </div>
           </div>
@@ -144,25 +146,25 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               <Row className="g-3 mb-4">
                 <Col xs={6} md={3}>
                   <div className="wd-card mb-0 p-3">
-                    <div className="text-muted fw-semibold" style={{ fontSize: '11px' }}>SỐ PHIẾU LƯƠNG</div>
+                    <div className="text-muted fw-semibold" style={{ fontSize: '11px' }}>{t('payroll.inspect.kpi_slips')}</div>
                     <div className="fw-bold fs-5 font-mono text-dark mt-1">{summary.total_slips}</div>
                   </div>
                 </Col>
                 <Col xs={6} md={3}>
                   <div className="wd-card mb-0 p-3">
-                    <div className="text-muted fw-semibold" style={{ fontSize: '11px' }}>TỔNG THU NHẬP (GROSS)</div>
+                    <div className="text-muted fw-semibold" style={{ fontSize: '11px' }}>{t('payroll.inspect.kpi_gross')}</div>
                     <div className="fw-bold fs-6 font-mono text-dark mt-1">{formatVnd(summary.total_gross)}</div>
                   </div>
                 </Col>
                 <Col xs={6} md={3}>
                   <div className="wd-card mb-0 p-3">
-                    <div className="text-muted fw-semibold" style={{ fontSize: '11px' }}>TỔNG KHẤU TRỪ (BHXH/THUẾ)</div>
+                    <div className="text-muted fw-semibold" style={{ fontSize: '11px' }}>{t('payroll.inspect.kpi_deductions')}</div>
                     <div className="fw-bold fs-6 font-mono text-danger mt-1">-{formatVnd(summary.total_deductions)}</div>
                   </div>
                 </Col>
                 <Col xs={6} md={3}>
                   <div className="wd-card mb-0 p-3">
-                    <div className="text-muted fw-semibold" style={{ fontSize: '11px' }}>TỔNG THỰC LĨNH CHI TRẢ</div>
+                    <div className="text-muted fw-semibold" style={{ fontSize: '11px' }}>{t('payroll.inspect.kpi_net')}</div>
                     <div className="fw-bold fs-6 font-mono mt-1" style={{ color: 'var(--wd-green)' }}>
                       {formatVnd(summary.total_net_pay)}
                     </div>
@@ -175,7 +177,7 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               <Alert variant="warning" className="small py-2 mb-3 d-flex align-items-center gap-2">
                 <AlertTriangle size={16} />
                 <span>
-                  Phát hiện {summary.mismatch_count} nhân sự có dữ liệu vượt trực / ca đêm đã duyệt nhưng tiền phụ cấp tương ứng bằng 0. Vui lòng đối chiếu lại với Kế toán trước khi duyệt chi.
+                  {t('payroll.inspect.mismatch_prefix')} {summary.mismatch_count} {t('payroll.inspect.mismatch_suffix')}
                 </span>
               </Alert>
             )}
@@ -184,21 +186,21 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               <table className="wd-table mb-0" style={{ fontSize: '12px' }}>
                 <thead>
                   <tr>
-                    <th>NHÂN SỰ</th>
-                    <th className="text-end">LƯƠNG CƠ BẢN</th>
-                    <th className="text-end">TRỰC ĐÊM + THƯỜNG TRỰC</th>
-                    <th className="text-end">PHẪU THUẬT</th>
-                    <th className="text-end">OT + KPI</th>
-                    <th className="text-end">BHXH + THUẾ</th>
-                    <th className="text-end">THỰC LĨNH</th>
-                    <th>ĐỐI SOÁT / NGUỒN</th>
+                    <th>{t('payroll.inspect.col_staff')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_base')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_night_oncall')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_surgery')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_ot_kpi')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_tax_ins')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_net')}</th>
+                    <th>{t('payroll.inspect.col_source')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {slips.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="text-center py-4 text-muted">
-                        Đợt quyết toán này chưa có phiếu lương nào. Hãy xuất bảng công cho Kế toán hoặc nhập bảng lương từ Kế toán vào.
+                        {t('payroll.inspect.empty_slips')}
                       </td>
                     </tr>
                   ) : (
@@ -225,21 +227,21 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
                         <td>
                           <div className="d-flex flex-column gap-1">
                             <span className={s.import_source === 'ACCOUNTING_IMPORT' ? 'wd-badge-blue' : 'wd-badge-neutral'}>
-                              {s.import_source === 'ACCOUNTING_IMPORT' ? 'Kế Toán Nhập' : 'Hệ Thống'}
+                              {s.import_source === 'ACCOUNTING_IMPORT' ? t('payroll.inspect.src_accounting') : t('payroll.inspect.src_system')}
                             </span>
                             {Number(s.pending_overtime_hours || 0) > 0 && (
                               <span className="text-warning fw-semibold font-mono" style={{ fontSize: '10.5px' }}>
-                                OT chờ duyệt: {s.pending_overtime_hours}h
+                                {t('payroll.inspect.pending_ot')} {s.pending_overtime_hours}h
                               </span>
                             )}
                             {Number(s.deferred_post_cutoff_hours || 0) > 0 && (
                               <span className="text-info fw-semibold font-mono" style={{ fontSize: '10.5px' }}>
-                                Chuyển kỳ sau cutoff: {s.deferred_post_cutoff_hours}h
+                                {t('payroll.inspect.deferred_ot')} {s.deferred_post_cutoff_hours}h
                               </span>
                             )}
                             {Number(s.retroactive_overtime_hours || 0) > 0 && (
                               <span className="text-primary fw-semibold font-mono" style={{ fontSize: '10.5px' }}>
-                                OT truy lĩnh: +{s.retroactive_overtime_hours}h
+                                {t('payroll.inspect.retro_ot')} +{s.retroactive_overtime_hours}h
                               </span>
                             )}
                             {s.discrepancy_warning && (
@@ -268,7 +270,7 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
             onClick={handleExportTimesheets}
           >
             <Download size={14} />
-            <span>{exporting ? 'Đang xuất...' : 'Xuất Bảng Công & Trực Cho Kế Toán (CSV)'}</span>
+            <span>{exporting ? t('payroll.inspect.exporting') : t('payroll.inspect.btn_export_ts')}</span>
           </button>
           {slips.length > 0 && (
             <button
@@ -278,7 +280,7 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               onClick={handleExportBankDisbursement}
             >
               <Landmark size={14} />
-              <span>{exportingBank ? 'Đang tạo UNC...' : 'Xuất DS Chuyển Khoản NH (CSV)'}</span>
+              <span>{exportingBank ? t('payroll.inspect.exporting_bank') : t('payroll.inspect.btn_export_bank')}</span>
             </button>
           )}
           {!isLocked && runId && (
@@ -291,13 +293,13 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               }}
             >
               <FileSpreadsheet size={14} />
-              <span>Nhập Bảng Lương Kế Toán</span>
+              <span>{t('payroll.inspect.btn_import')}</span>
             </button>
           )}
           {isLocked && (
             <span className="d-inline-flex align-items-center gap-1 text-muted small px-2">
               <Lock size={14} />
-              <span>Đợt lương đã khóa bất biến ({run?.status})</span>
+              <span>{t('payroll.inspect.locked_prefix')} ({run?.status})</span>
             </span>
           )}
         </div>
@@ -310,7 +312,7 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               disabled={statusMutation.isPending}
               onClick={() => statusMutation.mutate('CANCELLED')}
             >
-              <span>Hủy Đợt &amp; Nhả Chốt Công</span>
+              <span>{t('payroll.inspect.btn_cancel_release')}</span>
             </button>
           )}
           {canApprove && run && run.status === 'PROCESSING' && (
@@ -321,7 +323,7 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               onClick={() => statusMutation.mutate('APPROVED')}
             >
               <ShieldCheck size={14} />
-              <span>Phê Duyệt Đợt Lương</span>
+              <span>{t('payroll.inspect.btn_approve')}</span>
             </button>
           )}
           {canApprove && run && (run.status === 'APPROVED' || run.status === 'PROCESSING') && slips.length > 0 && (
@@ -332,11 +334,11 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               onClick={() => statusMutation.mutate('COMPLETED')}
             >
               <CheckCircle2 size={14} />
-              <span>Hoàn Tất Chi Trả & Phát Hành</span>
+              <span>{t('payroll.inspect.btn_complete')}</span>
             </button>
           )}
           <button type="button" className="wd-pill-btn-outline" onClick={onHide}>
-            Đóng
+            {t('common.close')}
           </button>
         </div>
       </Modal.Footer>

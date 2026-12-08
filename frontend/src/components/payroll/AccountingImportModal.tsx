@@ -8,6 +8,7 @@ import {
   downloadAccountingTemplateCsv,
   parseAccountingSpreadsheetText
 } from '../../utils/payrollCsv';
+import { useTranslation } from '../../i18n/useTranslation';
 
 interface AccountingImportModalProps {
   show: boolean;
@@ -28,6 +29,7 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
   initialRunId,
   onSuccess
 }) => {
+  const { t, locale } = useTranslation();
   const queryClient = useQueryClient();
   const editableRuns = useMemo(
     () => runs.filter((r) => !['APPROVED', 'COMPLETED', 'CANCELLED'].includes(r.status)),
@@ -117,12 +119,12 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
       setRawText('');
       setSourceFilename(null);
       onSuccess(
-        `Đã nhập thành công ${data?.imported_count || parsed.rows.length} phiếu lương từ Kế toán vào đợt ${selectedRunId}.`
+        `${t('payroll.import.success_prefix')} ${data?.imported_count || parsed.rows.length} ${t('payroll.import.success_mid')} ${selectedRunId}.`
       );
       onHide();
     },
     onError: (err: any) => {
-      setSubmitError(err?.response?.data?.message || err.message || 'Lỗi khi nhập bảng lương.');
+      setSubmitError(err?.response?.data?.message || err.message || t('payroll.import.err'));
     }
   });
 
@@ -138,7 +140,7 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
   };
 
   const formatVnd = (val: number) =>
-    new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val || 0);
+    new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(val || 0);
 
   const hasBlockingErrors =
     !selectedRunId ||
@@ -154,10 +156,10 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
           <FileSpreadsheet size={20} style={{ color: 'var(--wd-blue)' }} />
           <div>
             <Modal.Title className="fw-bold fs-6 text-dark mb-0">
-              Nhập Bảng Lương Từ Phòng Tài Chính Kế Toán
+              {t('payroll.import.title')}
             </Modal.Title>
             <div className="text-muted" style={{ fontSize: '11px' }}>
-              Tải file CSV chuẩn hoặc dán trực tiếp vùng bảng tính từ Excel của Kế toán
+              {t('payroll.import.subtitle')}
             </div>
           </div>
         </div>
@@ -174,14 +176,14 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
           <Alert variant="warning" className="small py-2 mb-3 d-flex align-items-center gap-2">
             <AlertTriangle size={16} />
             <span>
-              Không có đợt quyết toán nào ở trạng thái DRAFT hoặc PROCESSING. Vui lòng khởi tạo chu kỳ mới trước khi nhập bảng lương.
+              {t('payroll.import.no_runs')}
             </span>
           </Alert>
         )}
 
         <Row className="g-3 mb-3">
           <Col md={5}>
-            <label className="wd-label">1. Đợt Quyết Toán Tiếp Nhận</label>
+            <label className="wd-label">{t('payroll.import.lbl_run')}</label>
             <select
               value={selectedRunId}
               onChange={(e) => setSelectedRunId(e.target.value)}
@@ -196,31 +198,31 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
             </select>
           </Col>
           <Col md={4}>
-            <label className="wd-label">Chế Độ Nhập Dữ Liệu</label>
+            <label className="wd-label">{t('payroll.import.lbl_mode')}</label>
             <select
               value={importMode}
               onChange={(e) => setImportMode(e.target.value as 'UPSERT' | 'REPLACE_RUN_SLIPS')}
               className="wd-select w-100"
             >
-              <option value="UPSERT">Cập nhật / Bổ sung (An toàn, không trùng dòng)</option>
-              <option value="REPLACE_RUN_SLIPS">Thay thế toàn bộ phiếu cũ trong đợt</option>
+              <option value="UPSERT">{t('payroll.import.mode_upsert')}</option>
+              <option value="REPLACE_RUN_SLIPS">{t('payroll.import.mode_replace')}</option>
             </select>
           </Col>
           <Col md={3}>
-            <label className="wd-label">Trạng Thái Phát Hành</label>
+            <label className="wd-label">{t('payroll.import.lbl_status')}</label>
             <select
               value={slipStatus}
               onChange={(e) => setSlipStatus(e.target.value as 'CALCULATED' | 'DRAFT')}
               className="wd-select w-100"
             >
-              <option value="CALCULATED">Đã tính toán (Sẵn sàng kiểm tra)</option>
-              <option value="DRAFT">Bản nháp (Ẩn với Y Bác sĩ)</option>
+              <option value="CALCULATED">{t('payroll.import.status_calc')}</option>
+              <option value="DRAFT">{t('payroll.import.status_draft')}</option>
             </select>
           </Col>
         </Row>
 
         <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-          <label className="wd-label mb-0">2. Tải File CSV Hoặc Dán Dữ Liệu Bảng Tính Excel</label>
+          <label className="wd-label mb-0">{t('payroll.import.lbl_upload')}</label>
           <div className="d-flex gap-2">
             <button
               type="button"
@@ -228,11 +230,11 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
               onClick={downloadAccountingTemplateCsv}
             >
               <Download size={14} />
-              <span>Tải File Mẫu CSV</span>
+              <span>{t('payroll.import.btn_template')}</span>
             </button>
             <label className="wd-pill-btn mb-0" style={{ cursor: 'pointer' }}>
               <Upload size={14} />
-              <span>{sourceFilename ? sourceFilename : 'Chọn File CSV'}</span>
+              <span>{sourceFilename ? sourceFilename : t('payroll.import.btn_choose')}</span>
               <input
                 type="file"
                 accept=".csv,.tsv,.txt"
@@ -252,7 +254,7 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
           onChange={(e) => setRawText(e.target.value)}
         />
         <div className="text-muted mb-3" style={{ fontSize: '11.5px' }}>
-          Dòng 1 là tên cột kỹ thuật, dòng 2 là dòng dịch nghĩa tiếng Việt cho HR (có thể giữ nguyên dòng 2 khi tải file lên, hệ thống sẽ tự động bỏ qua).
+          {t('payroll.import.hint_rows')}
         </div>
 
         {(parsed.errors.length > 0 ||
@@ -263,10 +265,10 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
               <div key={i}>{err}</div>
             ))}
             {previewAnalysis.duplicateIds.length > 0 && (
-              <div>Mã nhân viên bị trùng trong file: {previewAnalysis.duplicateIds.join(', ')}</div>
+              <div>{t('payroll.import.dup_ids')} {previewAnalysis.duplicateIds.join(', ')}</div>
             )}
             {previewAnalysis.unknownIds.length > 0 && (
-              <div>Mã nhân viên không tồn tại trong danh bạ: {previewAnalysis.unknownIds.join(', ')}</div>
+              <div>{t('payroll.import.unknown_ids')} {previewAnalysis.unknownIds.join(', ')}</div>
             )}
           </Alert>
         )}
@@ -277,7 +279,7 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
               <div className="fw-semibold text-dark small d-flex align-items-center gap-1.5">
                 <CheckCircle2 size={15} style={{ color: 'var(--wd-green)' }} />
                 <span>
-                  Xem trước: {parsed.rows.length} nhân sự | Tổng thực lĩnh: {formatVnd(previewAnalysis.totalNet)}
+                  {t('payroll.import.preview_prefix')} {parsed.rows.length} {t('payroll.import.preview_mid')} {formatVnd(previewAnalysis.totalNet)}
                 </span>
               </div>
             </div>
@@ -285,14 +287,14 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
               <table className="wd-table mb-0" style={{ fontSize: '12px' }}>
                 <thead>
                   <tr>
-                    <th>MÃ NV</th>
-                    <th>HỌ VÀ TÊN</th>
-                    <th className="text-end">LƯƠNG CB</th>
-                    <th className="text-end">TRỰC ĐÊM + THƯỜNG TRỰC</th>
-                    <th className="text-end">PHẪU THUẬT</th>
-                    <th className="text-end">OT + KPI</th>
-                    <th className="text-end">BHXH + THUẾ</th>
-                    <th className="text-end">THỰC LĨNH</th>
+                    <th>{t('payroll.import.col_code')}</th>
+                    <th>{t('payroll.import.col_name')}</th>
+                    <th className="text-end">{t('payroll.import.col_base')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_night_oncall')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_surgery')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_ot_kpi')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_tax_ins')}</th>
+                    <th className="text-end">{t('payroll.inspect.col_net')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -303,7 +305,7 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
                     return (
                       <tr key={`${r.staff_id}-${idx}`} style={isInvalid || isDup ? { backgroundColor: '#fef2f2' } : undefined}>
                         <td className="font-mono fw-semibold">{r.staff_id}</td>
-                        <td>{emp ? `${emp.full_name} (${emp.department_code})` : 'Không tìm thấy'}</td>
+                        <td>{emp ? `${emp.full_name} (${emp.department_code})` : t('payroll.import.not_found')}</td>
                         <td className="text-end font-mono">{formatVnd(r.base_pay)}</td>
                         <td className="text-end font-mono">{formatVnd(r.night_differential + r.on_call_allowance)}</td>
                         <td className="text-end font-mono">{formatVnd(r.surgery_allowance)}</td>
@@ -324,11 +326,11 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
 
       <Modal.Footer className="border-top py-2.5 d-flex justify-content-between" style={{ borderColor: 'var(--wd-border)' }}>
         <div className="text-muted small">
-          Dữ liệu nhập sẽ tự động ghi nhận vào nhật ký kiểm toán (Audit Log).
+          {t('payroll.import.audit_note')}
         </div>
         <div className="d-flex gap-2">
           <button type="button" className="wd-pill-btn-outline" onClick={onHide}>
-            Hủy
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -337,8 +339,8 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
             onClick={() => importMutation.mutate()}
           >
             {importMutation.isPending
-              ? 'Đang nhập dữ liệu...'
-              : `Xác Nhận Nhập ${parsed.rows.length} Phiếu Lương`}
+              ? t('payroll.import.submitting')
+              : `${t('payroll.import.btn_confirm_prefix')} ${parsed.rows.length} ${t('payroll.import.btn_confirm_suffix')}`}
           </button>
         </div>
       </Modal.Footer>

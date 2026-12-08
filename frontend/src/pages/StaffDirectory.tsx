@@ -134,15 +134,15 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
   const getRoleWeights = (role?: string) => {
     const r = (role || '').toUpperCase();
     if (r.includes('DOC') || r === 'DEPARTMENT_HEAD' || r === 'HOSPITAL_DIRECTOR' || r === 'VICE_DIRECTOR') {
-      return { discipline: 0.15, task_completion: 0.20, work_quality: 0.25, communication: 0.15, competence: 0.15, innovation: 0.10, title: 'Bác Sĩ' };
+      return { discipline: 0.15, task_completion: 0.20, work_quality: 0.25, communication: 0.15, competence: 0.15, innovation: 0.10, title: t('directory.role_group_doc') };
     }
     if (r.includes('NUR') || r === 'CHIEF_NURSE') {
-      return { discipline: 0.20, task_completion: 0.15, work_quality: 0.20, communication: 0.25, competence: 0.10, innovation: 0.10, title: 'Điều Dưỡng' };
+      return { discipline: 0.20, task_completion: 0.15, work_quality: 0.20, communication: 0.25, competence: 0.10, innovation: 0.10, title: t('directory.role_group_nur') };
     }
     if (r.includes('TECH') || r.includes('PHAR')) {
-      return { discipline: 0.20, task_completion: 0.25, work_quality: 0.25, communication: 0.10, competence: 0.15, innovation: 0.05, title: 'Kỹ Thuật Viên / Dược Sĩ' };
+      return { discipline: 0.20, task_completion: 0.25, work_quality: 0.25, communication: 0.10, competence: 0.15, innovation: 0.05, title: t('directory.role_group_tech') };
     }
-    return { discipline: 0.25, task_completion: 0.30, work_quality: 0.15, communication: 0.15, competence: 0.10, innovation: 0.05, title: 'Hành Chính' };
+    return { discipline: 0.25, task_completion: 0.30, work_quality: 0.15, communication: 0.15, competence: 0.10, innovation: 0.05, title: t('directory.role_group_admin') };
   };
 
   const calculatePreviewScore = (data: typeof kpiEvalFormData, role?: string) => {
@@ -216,13 +216,20 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       lang === 'vi'
         ? `${emp.last_name || ''} ${emp.first_name || ''}`.trim()
         : `${emp.first_name || ''} ${emp.last_name || ''}`.trim();
-    const prefix = getClinicalTitlePrefix(emp.role, emp.highest_degree_level, emp.clinical_title_prefix);
-    if (!prefix || /^(TS\.|ThS\.|BS\.|ĐD\.|CN\.|KTV\.)/i.test(baseName)) {
-      return <span>{baseName}</span>;
+    const prefix = getClinicalTitlePrefix(emp.role, emp.highest_degree_level, emp.clinical_title_prefix, lang);
+    const displayName = formatClinicalName(baseName, {
+      prefix,
+      role: emp.role,
+      degreeLevel: emp.highest_degree_level,
+      lang
+    });
+    if (!prefix) {
+      return <span>{displayName}</span>;
     }
+    const core = displayName.startsWith(prefix) ? displayName.slice(prefix.length).trim() : baseName;
     return (
       <span>
-        <span style={{ color: '#1e40af' }}>{prefix}</span> {baseName}
+        <span style={{ color: '#1e40af' }}>{prefix}</span> {core}
       </span>
     );
   };
@@ -312,7 +319,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
         email: e.email,
         phone: e.phone || '',
         avatar_url: e.avatar_url || null,
-        clinical_title_prefix: e.clinical_title_prefix || getClinicalTitlePrefix(e.role, e.highest_degree_level),
+        clinical_title_prefix: e.clinical_title_prefix || getClinicalTitlePrefix(e.role, e.highest_degree_level, undefined, lang),
         highest_degree_level: e.highest_degree_level || null,
         department_code: e.department_code,
         department_id: e.department_id,
@@ -892,7 +899,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
             <div>
               <h2 className="h5 fw-bold mb-1 text-dark">{t('directory.tab_dept_kpi', 'Đánh Giá & Xếp Loại KPI Khoa Hàng Tháng')}</h2>
               <p className="text-muted small mb-0">
-                Đánh giá toàn diện: Chuyên cần & đi ca đúng giờ (20%), Tuân thủ bàn giao ca (20%), Năng lực chuyên môn lâm sàng (30%), Sự hài lòng người bệnh (30%).
+                {t('directory.kpi_desc_full')}
               </p>
             </div>
             <div className="d-flex align-items-center flex-wrap gap-2">
@@ -905,17 +912,17 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               />
               {isDeptLeader ? (
                 <span className="badge bg-primary-subtle text-primary border border-primary px-2.5 py-1.5 fw-medium small">
-                  Khoa: {serverDepartments.find(d => d.department_code === kpiDeptFilter)?.name || kpiDeptFilter}
+                  {t('directory.kpi_dept_prefix')} {serverDepartments.find(d => d.department_code === kpiDeptFilter)?.name || kpiDeptFilter}
                 </span>
               ) : (
                 <select
-                  aria-label="Lọc theo khoa phòng"
+                  aria-label={t('directory.kpi_dept_aria')}
                   className="form-select form-select-sm"
                   style={{ width: '180px' }}
                   value={kpiDeptFilter}
                   onChange={(e) => setKpiDeptFilter(e.target.value)}
                 >
-                  <option value="ALL">Tất Cả Khoa Phòng</option>
+                  <option value="ALL">{t('directory.kpi_all_depts')}</option>
                   {serverDepartments.map((d) => (
                     <option key={d.department_code} value={d.department_code}>
                       {d.name}
@@ -969,10 +976,10 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               <thead>
                 <tr>
                   <th>{t('directory.th_staff', 'CÁN BỘ Y TẾ')}</th>
-                  <th>KHỐI LƯỢNG TRỰC</th>
-                  <th>KỶ LUẬT CA TRỰC</th>
-                  <th>BÀN GIAO CA</th>
-                  <th>6 NHÓM TIÊU CHÍ (KPI.MD)</th>
+                  <th>{t('directory.kpi_col_workload')}</th>
+                  <th>{t('directory.kpi_col_discipline')}</th>
+                  <th>{t('directory.kpi_col_handover')}</th>
+                  <th>{t('directory.kpi_col_6criteria')}</th>
                   <th>{t('directory.kpi_grade_col', 'TỔNG ĐIỂM & XẾP LOẠI')}</th>
                   <th className="text-end">{t('common.actions', 'THAO TÁC')}</th>
                 </tr>
@@ -983,7 +990,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                 ) : deptMonthlyKpis.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-4 text-muted">
-                      Chưa có dữ liệu KPI cho tháng {kpiMonthFilter}. Hãy bấm &quot;Tính Toán Tự Động KPI&quot; hoặc &quot;Đánh Giá Thủ Công&quot; để tạo bảng đánh giá!
+                      {t('directory.kpi_empty_prefix')} {kpiMonthFilter}{t('directory.kpi_empty_suffix')}
                     </td>
                   </tr>
                 ) : (
@@ -999,13 +1006,13 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     const getGradeBadge = (g: string) => {
                       switch (g) {
                         case 'A':
-                          return <Badge bg="success" className="px-2 py-1">Hạng A - Xuất Sắc</Badge>;
+                          return <Badge bg="success" className="px-2 py-1">{t('directory.kpi_grade_a')}</Badge>;
                         case 'B':
-                          return <Badge bg="primary" className="px-2 py-1">Hạng B - Tốt</Badge>;
+                          return <Badge bg="primary" className="px-2 py-1">{t('directory.kpi_grade_b')}</Badge>;
                         case 'C':
-                          return <Badge bg="warning" text="dark" className="px-2 py-1">Hạng C - Đạt</Badge>;
+                          return <Badge bg="warning" text="dark" className="px-2 py-1">{t('directory.kpi_grade_c')}</Badge>;
                         case 'D':
-                          return <Badge bg="danger" className="px-2 py-1">Hạng D - Kém</Badge>;
+                          return <Badge bg="danger" className="px-2 py-1">{t('directory.kpi_grade_d')}</Badge>;
                         default:
                           return <Badge bg="secondary">{g}</Badge>;
                       }
@@ -1018,34 +1025,34 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           <div className="text-muted small">{kpi.staff_id} | {kpi.department_name}</div>
                         </td>
                         <td>
-                          <div className="fw-bold font-mono text-dark">{shiftsCount} ca trực</div>
-                          <div className="text-muted small">{hoursCount} giờ làm việc</div>
+                          <div className="fw-bold font-mono text-dark">{shiftsCount} {t('directory.kpi_shifts_unit')}</div>
+                          <div className="text-muted small">{hoursCount} {t('directory.kpi_hours_unit')}</div>
                         </td>
                         <td>
-                          <div className="font-mono">{onTimeRate}% đúng giờ</div>
+                          <div className="font-mono">{onTimeRate}{t('directory.kpi_ontime_suffix')}</div>
                           {onTimeRate < 90 && (
-                            <div className="text-warning small">Có phát sinh trễ ca</div>
+                            <div className="text-warning small">{t('directory.kpi_late_flag')}</div>
                           )}
                         </td>
                         <td>
-                          <div className="fw-medium text-dark">{handoverRate}% hoàn thành</div>
-                          <div className="text-muted small">Biên bản an toàn BN</div>
+                          <div className="fw-medium text-dark">{handoverRate}{t('directory.kpi_handover_suffix')}</div>
+                          <div className="text-muted small">{t('directory.kpi_safety_log')}</div>
                         </td>
                         <td>
                           <div className="small font-mono">
-                            Kỷ luật: <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100)}</strong> | Nhiệm vụ: <strong>{Number(kpi.score_task_completion ?? 90)}</strong>
+                            {t('directory.kpi_s1')} <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100)}</strong> | {t('directory.kpi_s2')} <strong>{Number(kpi.score_task_completion ?? 90)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            Chuyên môn: <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90)}</strong> | Giao tiếp: <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95)}</strong>
+                            {t('directory.kpi_s3')} <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90)}</strong> | {t('directory.kpi_s4')} <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            Năng lực: <strong>{Number(kpi.score_competence ?? 90)}</strong> | Cải tiến: <strong>{Number(kpi.score_innovation ?? 80)}</strong>
+                            {t('directory.kpi_s5')} <strong>{Number(kpi.score_competence ?? 90)}</strong> | {t('directory.kpi_s6')} <strong>{Number(kpi.score_innovation ?? 80)}</strong>
                           </div>
                           {kpi.incident_cause && kpi.incident_cause !== 'NONE' && (
                             <div className={`badge mt-1 ${kpi.incident_cause === 'INDIVIDUAL_ERROR' ? 'bg-danger-subtle text-danger border border-danger' : 'bg-info-subtle text-info border border-info'}`} style={{ fontSize: '10px' }}>
-                              {kpi.incident_cause === 'INDIVIDUAL_ERROR' ? `Lỗi cá nhân (-${kpi.incident_penalty_points || 0}đ)` :
-                               kpi.incident_cause === 'SYSTEM_PROCESS' ? 'Lỗi quy trình (0đ)' :
-                               kpi.incident_cause === 'FACILITY_EQUIPMENT' ? 'Thiếu thiết bị (0đ)' : 'Near-miss (0đ)'}
+                              {kpi.incident_cause === 'INDIVIDUAL_ERROR' ? `${t('directory.kpi_err_individual')}${kpi.incident_penalty_points || 0}${lang === 'en' ? ' pts)' : 'đ)'}` :
+                               kpi.incident_cause === 'SYSTEM_PROCESS' ? t('directory.kpi_err_system') :
+                               kpi.incident_cause === 'FACILITY_EQUIPMENT' ? t('directory.kpi_err_equip') : t('directory.kpi_err_nearmiss')}
                             </div>
                           )}
                         </td>
@@ -1388,7 +1395,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
 
           const activeRoleWeights = getRoleWeights(activeStaff.role);
           const previewScore = calculatePreviewScore(kpiEvalFormData, activeStaff.role);
-          const previewGrade = previewScore >= 90 ? 'Hạng A (Xuất Sắc)' : previewScore >= 80 ? 'Hạng B (Tốt)' : previewScore >= 70 ? 'Hạng C (Hoàn Thành)' : 'Hạng D (Không Đạt)';
+          const previewGrade = previewScore >= 90 ? t('directory.kpi_prev_a') : previewScore >= 80 ? t('directory.kpi_prev_b') : previewScore >= 70 ? t('directory.kpi_prev_c') : t('directory.kpi_prev_d');
           const previewVariant = previewScore >= 90 ? 'success' : previewScore >= 80 ? 'primary' : previewScore >= 70 ? 'warning' : 'danger';
 
           return (
@@ -1414,10 +1421,10 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       <Badge bg="secondary" className="px-2 py-1 font-mono">{activeStaff.code}</Badge>
                     </div>
                     <div className="text-muted small mt-0.5">
-                      Tháng {selectedKpiRecord?.kpi_month || selectedKpiRecord?.month || kpiMonthFilter} | Chức vụ: <strong>{activeRoleWeights.title}</strong>
+                      {t('directory.kpi_month_word')} {selectedKpiRecord?.kpi_month || selectedKpiRecord?.month || kpiMonthFilter} | {t('directory.kpi_role_word')} <strong>{activeRoleWeights.title}</strong>
                     </div>
                     <div className="text-muted small mt-1 font-mono">
-                      Ca trực thực tế: {selectedKpiRecord?.actual_shifts ?? 20} ca | Giờ trực: {selectedKpiRecord?.actual_hours ?? 160}h | Đúng giờ: {selectedKpiRecord?.on_time_attendance_rate ?? 100}% | Giao ca: {selectedKpiRecord?.handover_compliance_rate ?? 100}%
+                      {t('directory.kpi_actual_shifts')} {selectedKpiRecord?.actual_shifts ?? 20} | {t('directory.kpi_actual_hours')} {selectedKpiRecord?.actual_hours ?? 160}h | {t('directory.kpi_actual_ontime')} {selectedKpiRecord?.on_time_attendance_rate ?? 100}% | {t('directory.kpi_actual_handover')} {selectedKpiRecord?.handover_compliance_rate ?? 100}%
                     </div>
                   </div>
                 ) : (
@@ -1439,7 +1446,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         </Form.Select>
                       </Col>
                       <Col md={4}>
-                        <Form.Label className="small fw-semibold text-dark">Tháng Đánh Giá</Form.Label>
+                        <Form.Label className="small fw-semibold text-dark">{t('directory.kpi_eval_month')}</Form.Label>
                         <Form.Control
                           type="month"
                           value={kpiMonthFilter}
@@ -1450,13 +1457,13 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       </Col>
                     </Row>
                     <div className="text-muted small mt-2">
-                      Áp dụng khung trọng số chức danh: <strong className="text-primary">{activeRoleWeights.title}</strong>
+                      {t('directory.kpi_weights_applied')} <strong className="text-primary">{activeRoleWeights.title}</strong>
                     </div>
                   </div>
                 )}
 
                 <div className="fw-bold text-dark small text-uppercase tracking-wider mb-2">
-                  1. Đánh Giá 6 Nhóm Tiêu Chí Chuẩn KPI.md
+                  {t('directory.kpi_sec1')}
                 </div>
 
                 <Row className="g-3 mb-3">
@@ -1467,7 +1474,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g1_discipline', 'Nhóm 1: Chấp hành kỷ luật lao động')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.discipline * 100}% trọng số
+                          {activeRoleWeights.discipline * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -1480,7 +1487,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        Đi làm đúng giờ, không bỏ vị trí, chấp hành ca trực (0-100)
+                        {t('directory.kpi_g1_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -1492,7 +1499,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g2_task_completion', 'Nhóm 2: Hoàn thành nhiệm vụ')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.task_completion * 100}% trọng số
+                          {activeRoleWeights.task_completion * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -1505,7 +1512,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        Khối lượng ca trực, theo dõi người bệnh, hồ sơ đúng hạn (0-100)
+                        {t('directory.kpi_g2_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -1517,7 +1524,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g3_work_quality', 'Nhóm 3: Chất lượng & Chuyên môn')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.work_quality * 100}% trọng số
+                          {activeRoleWeights.work_quality * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -1530,7 +1537,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        Tuân thủ quy trình lâm sàng, ký bàn giao ca an toàn (0-100)
+                        {t('directory.kpi_g3_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -1542,7 +1549,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g4_communication', 'Nhóm 4: Giao tiếp & Ứng xử')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.communication * 100}% trọng số
+                          {activeRoleWeights.communication * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -1555,7 +1562,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        Thái độ phục vụ người bệnh, người nhà, hợp tác đồng nghiệp (0-100)
+                        {t('directory.kpi_g4_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -1567,7 +1574,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g5_competence', 'Nhóm 5: Năng lực & Trách nhiệm')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.competence * 100}% trọng số
+                          {activeRoleWeights.competence * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -1580,7 +1587,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        Trình độ chuyên môn, chủ động xử lý ca bệnh khó (0-100)
+                        {t('directory.kpi_g5_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -1592,7 +1599,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g6_innovation', 'Nhóm 6: Đóng góp & Cải tiến')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.innovation * 100}% trọng số
+                          {activeRoleWeights.innovation * 100}{t('directory.kpi_weight_suffix')}
                         </span>
                       </div>
                       <Form.Control
@@ -1605,7 +1612,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         className="wd-input font-monospace"
                       />
                       <Form.Text className="text-muted small" style={{ fontSize: '11px' }}>
-                        NCKH, sáng kiến cải tiến, hướng dẫn nhân viên mới (0-100)
+                        {t('directory.kpi_g6_hint')}
                       </Form.Text>
                     </Form.Group>
                   </Col>
@@ -1617,7 +1624,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
 
                 <Row className="g-2 mb-3">
                   <Col md={7}>
-                    <Form.Label className="small fw-semibold">Kết Luận Phân Loại Sự Cố</Form.Label>
+                    <Form.Label className="small fw-semibold">{t('directory.kpi_cause_conclusion')}</Form.Label>
                     <Form.Select
                       value={kpiEvalFormData.incident_cause}
                       onChange={(e) => setKpiEvalFormData({ ...kpiEvalFormData, incident_cause: e.target.value as IncidentCauseType })}
@@ -1636,7 +1643,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       {kpiEvalFormData.incident_cause === 'INDIVIDUAL_ERROR' ? (
                         <span className="text-danger fw-bold">{t('kpi.incident_penalty', 'Điểm Trừ Lỗi Cá Nhân (0-50)')}</span>
                       ) : (
-                        <span className="text-muted">Điểm Trừ Áp Dụng: 0đ</span>
+                        <span className="text-muted">{t('directory.kpi_zero_penalty')}</span>
                       )}
                     </Form.Label>
                     <Form.Control
@@ -1654,7 +1661,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     <Col xs={12}>
                       <Form.Control
                         type="text"
-                        placeholder="Mô tả kết luận thẩm định nguyên nhân sự cố y khoa..."
+                        placeholder={t('directory.kpi_incident_ph')}
                         value={kpiEvalFormData.incident_notes}
                         onChange={(e) => setKpiEvalFormData({ ...kpiEvalFormData, incident_notes: e.target.value })}
                         className="wd-input form-control-sm"
@@ -1664,20 +1671,20 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                 </Row>
 
                 <Form.Group className="mb-2">
-                  <Form.Label className="small fw-semibold">Nhận Xét & Đề Xuất Cải Tiến Của Trưởng Khoa</Form.Label>
+                  <Form.Label className="small fw-semibold">{t('directory.kpi_notes_lbl')}</Form.Label>
                   <Form.Control
                     as="textarea"
                     rows={2}
                     value={kpiEvalFormData.evaluation_notes}
                     onChange={(e) => setKpiEvalFormData({ ...kpiEvalFormData, evaluation_notes: e.target.value })}
-                    placeholder="Ghi nhận nỗ lực cấp cứu hoặc lưu ý cải tiến chất lượng chuyên môn..."
+                    placeholder={t('directory.kpi_notes_ph')}
                     className="wd-input"
                   />
                 </Form.Group>
               </Modal.Body>
               <Modal.Footer className="d-flex justify-content-between align-items-center py-2.5 bg-light border-top">
                 <div className="d-flex align-items-center gap-2">
-                  <span className="small text-muted">Tổng Điểm Dự Kiến:</span>
+                  <span className="small text-muted">{t('directory.kpi_preview_total')}</span>
                   <span className="fw-bold font-mono text-dark fs-6">{previewScore} / 100</span>
                   <Badge bg={previewVariant} className="px-2 py-1">{previewGrade}</Badge>
                 </div>
@@ -1686,7 +1693,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     {t('common.cancel', 'Hủy')}
                   </Button>
                   <Button type="submit" variant="primary" size="sm" disabled={saveKpiEvaluationMutation.isPending}>
-                    {saveKpiEvaluationMutation.isPending ? t('common.saving', 'Đang lưu...') : 'Lưu Kết Quả KPI'}
+                    {saveKpiEvaluationMutation.isPending ? t('common.saving', 'Đang lưu...') : t('directory.kpi_save_btn')}
                   </Button>
                 </div>
               </Modal.Footer>

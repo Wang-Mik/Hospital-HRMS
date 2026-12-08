@@ -1035,13 +1035,13 @@ export const SystemManagement: React.FC = () => {
                 style={{ width: '200px' }}
               >
                 <option value="ALL">{t('admin.filter_all_actions', 'Tất cả hành động')}</option>
-                <option value="UPDATE_IAM_ROLE">Cấp / Hạ Quyền IAM</option>
-                <option value="LOCK_ACCOUNT">Khóa Tài Khoản</option>
-                <option value="UNLOCK_ACCOUNT">Mở Khóa Tài Khoản</option>
-                <option value="RESET_PASSWORD">Đặt Lại Mật Khẩu</option>
-                <option value="DEPT_APPROVE_LEAVE">Trưởng Khoa Duyệt Phép</option>
-                <option value="HR_CONFIRM_LEAVE">HR Xác Nhận Nghỉ Phép</option>
-                <option value="REJECT_LEAVE">Từ Chối Nghỉ Phép</option>
+                <option value="UPDATE_IAM_ROLE">{t('admin.audit_act_iam')}</option>
+                <option value="LOCK_ACCOUNT">{t('admin.audit_act_lock')}</option>
+                <option value="UNLOCK_ACCOUNT">{t('admin.audit_act_unlock')}</option>
+                <option value="RESET_PASSWORD">{t('admin.audit_act_reset')}</option>
+                <option value="DEPT_APPROVE_LEAVE">{t('admin.audit_act_dept_leave')}</option>
+                <option value="HR_CONFIRM_LEAVE">{t('admin.audit_act_hr_leave')}</option>
+                <option value="REJECT_LEAVE">{t('admin.audit_act_rej_leave')}</option>
               </Form.Select>
 
               <button
@@ -1072,7 +1072,7 @@ export const SystemManagement: React.FC = () => {
                   <tr>
                     <td colSpan={6} className="text-center py-4 text-muted">
                       <RefreshCw size={18} className="spin-slow me-2" />
-                      <span>Đang tải nhật ký kiểm toán hệ thống...</span>
+                      <span>{t('admin.audit_loading')}</span>
                     </td>
                   </tr>
                 ) : auditLogs.length === 0 ? (
@@ -1086,7 +1086,7 @@ export const SystemManagement: React.FC = () => {
                   auditLogs.map((log: AuditLogItem) => (
                     <tr key={log.id}>
                       <td className="text-nowrap small text-muted font-monospace">
-                        {log.created_at ? new Date(log.created_at).toLocaleString('vi-VN') : '-'}
+                        {log.created_at ? new Date(log.created_at).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US') : '-'}
                       </td>
                       <td>
                         <div className="fw-semibold text-dark">{log.actor_name || log.actor_id}</div>
@@ -1099,49 +1099,49 @@ export const SystemManagement: React.FC = () => {
                               return (
                                 <span className="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-2 py-1 rounded-pill d-inline-flex align-items-center gap-1">
                                   <ShieldCheck size={12} />
-                                  <span>Cấp/Hạ Quyền IAM</span>
+                                  <span>{t('admin.audit_act_iam')}</span>
                                 </span>
                               );
                             case 'LOCK_ACCOUNT':
                               return (
                                 <span className="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 px-2 py-1 rounded-pill d-inline-flex align-items-center gap-1">
                                   <Lock size={12} />
-                                  <span>Khóa Tài Khoản</span>
+                                  <span>{t('admin.audit_act_lock')}</span>
                                 </span>
                               );
                             case 'UNLOCK_ACCOUNT':
                               return (
                                 <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-2 py-1 rounded-pill d-inline-flex align-items-center gap-1">
                                   <Unlock size={12} />
-                                  <span>Mở Khóa Tài Khoản</span>
+                                  <span>{t('admin.audit_act_unlock')}</span>
                                 </span>
                               );
                             case 'RESET_PASSWORD':
                               return (
                                 <span className="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 px-2 py-1 rounded-pill d-inline-flex align-items-center gap-1">
                                   <Key size={12} />
-                                  <span>Đặt Lại Mật Khẩu</span>
+                                  <span>{t('admin.audit_act_reset')}</span>
                                 </span>
                               );
                             case 'DEPT_APPROVE_LEAVE':
                               return (
                                 <span className="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 px-2 py-1 rounded-pill d-inline-flex align-items-center gap-1">
                                   <CheckCircle2 size={12} />
-                                  <span>Trưởng Khoa Duyệt Phép</span>
+                                  <span>{t('admin.audit_act_dept_leave')}</span>
                                 </span>
                               );
                             case 'HR_CONFIRM_LEAVE':
                               return (
                                 <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-2 py-1 rounded-pill d-inline-flex align-items-center gap-1">
                                   <CheckCircle2 size={12} />
-                                  <span>HR Xác Nhận Nghỉ Phép</span>
+                                  <span>{t('admin.audit_act_hr_leave')}</span>
                                 </span>
                               );
                             case 'REJECT_LEAVE':
                               return (
                                 <span className="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 px-2 py-1 rounded-pill d-inline-flex align-items-center gap-1">
                                   <AlertTriangle size={12} />
-                                  <span>Từ Chối Nghỉ Phép</span>
+                                  <span>{t('admin.audit_act_rej_leave')}</span>
                                 </span>
                               );
                             default:
@@ -1183,7 +1183,7 @@ export const SystemManagement: React.FC = () => {
           {auditTotalPages > 1 && (
             <div className="d-flex align-items-center justify-content-between pt-3 mt-3 border-top">
               <span className="small text-muted">
-                Tổng cộng <strong>{auditTotal}</strong> bản ghi nhật ký kiểm toán (Trang {auditPage} / {auditTotalPages})
+                {t('admin.audit_total_prefix')} <strong>{auditTotal}</strong> {t('admin.audit_total_mid')} {auditPage} / {auditTotalPages})
               </span>
               <div className="d-flex align-items-center gap-1.5">
                 <button
@@ -1192,7 +1192,7 @@ export const SystemManagement: React.FC = () => {
                   disabled={auditPage <= 1}
                   onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
                 >
-                  <ChevronLeft size={14} /> Trước
+                  <ChevronLeft size={14} /> {t('admin.page_prev')}
                 </button>
                 <button
                   type="button"
@@ -1200,7 +1200,7 @@ export const SystemManagement: React.FC = () => {
                   disabled={auditPage >= auditTotalPages}
                   onClick={() => setAuditPage((p) => Math.min(auditTotalPages, p + 1))}
                 >
-                  Sau <ChevronRight size={14} />
+                  {t('admin.page_next')} <ChevronRight size={14} />
                 </button>
               </div>
             </div>
@@ -1627,7 +1627,7 @@ export const SystemManagement: React.FC = () => {
                   </div>
 
                   <Alert variant="warning" className="small py-2.5 px-3 mb-0 border-0 bg-warning bg-opacity-10 text-dark">
-                    <div className="fw-semibold mb-1">Ranh Giới Quyền Hạn Quản Trị Viên:</div>
+                    <div className="fw-semibold mb-1">{t('admin.role_boundary_heading')}</div>
                     <div>{t('admin.role_boundary_note', 'Theo chuẩn bảo mật y tế, Quản trị viên chỉ chuyển đổi giữa Admin và Người dùng thường. Các chức danh chuyên môn (Bác sĩ, Điều dưỡng, Trưởng khoa, Dược sĩ, Kỹ thuật viên) do Phòng Tổ Chức Cán Bộ (HR) bổ nhiệm.')}</div>
                   </Alert>
                 </div>
@@ -1739,19 +1739,19 @@ export const SystemManagement: React.FC = () => {
               <div className="p-3 mb-3 rounded-2 bg-light border small">
                 <Row className="g-2">
                   <Col xs={6} md={3}>
-                    <span className="text-muted d-block">Thời gian:</span>
-                    <strong>{new Date(selectedAuditItem.created_at).toLocaleString('vi-VN')}</strong>
+                    <span className="text-muted d-block">{t('admin.audit_diff_time')}</span>
+                    <strong>{new Date(selectedAuditItem.created_at).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US')}</strong>
                   </Col>
                   <Col xs={6} md={3}>
-                    <span className="text-muted d-block">Người thực hiện:</span>
+                    <span className="text-muted d-block">{t('admin.audit_diff_actor')}</span>
                     <strong>{selectedAuditItem.actor_name || selectedAuditItem.actor_id}</strong>
                   </Col>
                   <Col xs={6} md={3}>
-                    <span className="text-muted d-block">Hành động:</span>
+                    <span className="text-muted d-block">{t('admin.audit_diff_action')}</span>
                     <span className="badge bg-primary">{selectedAuditItem.action}</span>
                   </Col>
                   <Col xs={6} md={3}>
-                    <span className="text-muted d-block">Đối tượng:</span>
+                    <span className="text-muted d-block">{t('admin.audit_diff_resource')}</span>
                     <strong>{selectedAuditItem.resource_type} ({selectedAuditItem.resource_id})</strong>
                   </Col>
                 </Row>
@@ -1764,7 +1764,7 @@ export const SystemManagement: React.FC = () => {
                       {t('admin.label_old_values', 'Giá trị trước thay đổi')}:
                     </span>
                     <pre className="p-2.5 rounded bg-light border text-dark font-monospace small mb-0" style={{ maxHeight: '250px', overflowY: 'auto' }}>
-                      {selectedAuditItem.old_values ? JSON.stringify(selectedAuditItem.old_values, null, 2) : 'null (Khởi tạo mới)'}
+                      {selectedAuditItem.old_values ? JSON.stringify(selectedAuditItem.old_values, null, 2) : t('admin.audit_null_init')}
                     </pre>
                   </div>
                 </Col>

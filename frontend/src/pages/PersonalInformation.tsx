@@ -279,11 +279,11 @@ export const PersonalInformation: React.FC = () => {
       setDegName('');
       setDegInstitution('');
       setDegNumber('');
-      setToastMsg({ type: 'success', text: 'Đã thêm văn bằng học vị vào hồ sơ thành công!' });
+      setToastMsg({ type: 'success', text: t('personal.deg_add_ok') });
       setTimeout(() => setToastMsg(null), 4000);
     },
     onError: (err: any) => {
-      setToastMsg({ type: 'danger', text: err.response?.data?.message || 'Lỗi khi lưu văn bằng' });
+      setToastMsg({ type: 'danger', text: err.response?.data?.message || t('personal.deg_add_err') });
     }
   });
 
@@ -292,7 +292,7 @@ export const PersonalInformation: React.FC = () => {
     mutationFn: (degreeId: string) => employeeApi.deleteDegree(currentStaffId, degreeId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['employeeDossier', currentStaffId] });
-      setToastMsg({ type: 'success', text: 'Đã xóa văn bằng khỏi hồ sơ.' });
+      setToastMsg({ type: 'success', text: t('personal.deg_del_ok') });
       setTimeout(() => setToastMsg(null), 4000);
     }
   });
@@ -306,11 +306,11 @@ export const PersonalInformation: React.FC = () => {
       setCertName('');
       setCertOrg('');
       setCertCode('');
-      setToastMsg({ type: 'success', text: 'Đã thêm chứng chỉ chuyên môn & CME vào hồ sơ!' });
+      setToastMsg({ type: 'success', text: t('personal.cert_add_ok') });
       setTimeout(() => setToastMsg(null), 4000);
     },
     onError: (err: any) => {
-      setToastMsg({ type: 'danger', text: err.response?.data?.message || 'Lỗi khi lưu chứng chỉ chuyên môn' });
+      setToastMsg({ type: 'danger', text: err.response?.data?.message || t('personal.cert_add_err') });
     }
   });
 
@@ -319,7 +319,7 @@ export const PersonalInformation: React.FC = () => {
     mutationFn: (certId: string) => employeeApi.deleteCertification(currentStaffId, certId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['employeeDossier', currentStaffId] });
-      setToastMsg({ type: 'success', text: 'Đã xóa chứng chỉ chuyên môn khỏi hồ sơ.' });
+      setToastMsg({ type: 'success', text: t('personal.cert_del_ok') });
       setTimeout(() => setToastMsg(null), 4000);
     }
   });
@@ -330,7 +330,7 @@ export const PersonalInformation: React.FC = () => {
       hrApi.updateSalaryIncrement(currentStaffId, { is_salary_increment_hidden: newHiddenState }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['employeeDossier', currentStaffId] });
-      setToastMsg({ type: 'success', text: 'Đã cập nhật chế độ bảo mật ngày nâng lương!' });
+      setToastMsg({ type: 'success', text: t('personal.privacy_updated') });
       setTimeout(() => setToastMsg(null), 4000);
     }
   });
@@ -415,10 +415,11 @@ export const PersonalInformation: React.FC = () => {
   const legalName = formatClinicalName(rawLegalName, {
     prefix: employeeData?.clinical_title_prefix,
     role: employeeData?.role || user?.role,
-    degreeLevel: employeeData?.highest_degree_level
+    degreeLevel: employeeData?.highest_degree_level,
+    lang
   });
 
-  const roleTitle = t(`role.${employeeData?.role || user?.role || 'STAFF'}`, employeeData?.role || 'Cán Bộ Y Tế');
+  const roleTitle = t(`role.${employeeData?.role || user?.role || 'STAFF'}`, employeeData?.role || t('shifts.cal_role_staff'));
   const departmentTitle = employeeData?.department_name || (employeeData?.department_code ? `${t('nav.department', 'Khoa')} ${employeeData.department_code}` : t('departments.clinical_dept', 'Khoa Lâm Sàng'));
   const workEmail = employeeData?.email || '-';
   const workPhone = employeeData?.phone || '-';
@@ -880,7 +881,7 @@ export const PersonalInformation: React.FC = () => {
           <div className="wd-card-header">
             <div>
               <span className="wd-card-title">{t('dossier.academic_degrees', 'Văn Bằng Học Vị Y Khoa & Chuyên Nghiệp')}</span>
-              <div className="text-muted small">Văn bằng cử nhân, bác sĩ, thạc sĩ, tiến sĩ, chuyên khoa I, chuyên khoa II theo chuẩn Bộ GD&ĐT & Bộ Y Tế.</div>
+              <div className="text-muted small">{t('personal.degrees_subtitle')}</div>
             </div>
             <button
               type="button"
@@ -888,7 +889,7 @@ export const PersonalInformation: React.FC = () => {
               onClick={() => setShowAddDegreeModal(true)}
             >
               <Plus size={14} />
-              <span>Thêm Văn Bằng</span>
+              <span>{t('personal.btn_add_degree')}</span>
             </button>
           </div>
 
@@ -896,20 +897,20 @@ export const PersonalInformation: React.FC = () => {
             <table className="wd-table">
               <thead>
                 <tr>
-                  <th>Loại Văn Bằng</th>
-                  <th>Tên Văn Bằng</th>
-                  <th>Cơ Sở Đào Tạo</th>
-                  <th>Năm Tốt Nghiệp</th>
-                  <th>Xếp Loại</th>
-                  <th>Số Hiệu Bằng</th>
-                  <th className="text-end">Thao Tác</th>
+                  <th>{t('personal.col_deg_type')}</th>
+                  <th>{t('personal.col_deg_name')}</th>
+                  <th>{t('personal.col_institution')}</th>
+                  <th>{t('personal.col_grad_year')}</th>
+                  <th>{t('personal.col_classification')}</th>
+                  <th>{t('personal.col_deg_number')}</th>
+                  <th className="text-end">{t('timeoff.col_actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {academicDegrees.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-4 text-muted">
-                      Chưa có dữ liệu văn bằng nào trong hồ sơ. Nhấn "+ Thêm Văn Bằng" để cập nhật.
+                      {t('personal.no_degrees')}
                     </td>
                   </tr>
                 ) : (
@@ -917,12 +918,12 @@ export const PersonalInformation: React.FC = () => {
                     <tr key={deg.id}>
                       <td>
                         <Badge bg="info" className="text-dark fw-semibold">
-                          {deg.degree_level === 'SPECIALIST_2' ? 'Bác Sĩ CKII'
-                            : deg.degree_level === 'SPECIALIST_1' ? 'Bác Sĩ CKI'
-                            : deg.degree_level === 'DOCTORATE' ? 'Tiến Sĩ'
-                            : deg.degree_level === 'MASTER' ? 'Thạc Sĩ'
-                            : deg.degree_level === 'RESIDENT' ? 'Bác Sĩ Nội Trú'
-                            : 'Cử Nhân / Bác Sĩ'}
+                          {deg.degree_level === 'SPECIALIST_2' ? t('personal.deg_ck2')
+                            : deg.degree_level === 'SPECIALIST_1' ? t('personal.deg_ck1')
+                            : deg.degree_level === 'DOCTORATE' ? t('personal.deg_phd')
+                            : deg.degree_level === 'MASTER' ? t('personal.deg_master')
+                            : deg.degree_level === 'RESIDENT' ? t('personal.deg_resident')
+                            : t('personal.deg_bachelor')}
                         </Badge>
                       </td>
                       <td className="fw-semibold text-dark">{deg.degree_name}</td>
@@ -935,7 +936,7 @@ export const PersonalInformation: React.FC = () => {
                           type="button"
                           className="btn btn-sm btn-link text-danger p-0"
                           onClick={() => deleteDegreeMutation.mutate(deg.id)}
-                          title="Xóa văn bằng này"
+                          title={t('personal.del_deg_title')}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -957,7 +958,7 @@ export const PersonalInformation: React.FC = () => {
           <div className="wd-card-header">
             <div>
               <span className="wd-card-title">{t('dossier.medical_licenses', 'Chứng Chỉ Hành Nghề Khám Bệnh, Chữa Bệnh (CCHN)')}</span>
-              <div className="text-muted small">Cấp bởi Bộ Y Tế hoặc Sở Y Tế theo Luật Khám bệnh, chữa bệnh 2023. Gating kiểm tra hợp lệ khi xếp ca trực lâm sàng.</div>
+              <div className="text-muted small">{t('personal.cchn_subtitle')}</div>
             </div>
           </div>
 
@@ -965,19 +966,19 @@ export const PersonalInformation: React.FC = () => {
             <table className="wd-table">
               <thead>
                 <tr>
-                  <th>Số Chứng Chỉ (CCHN)</th>
-                  <th>Phạm Vi Chuyên Môn CCHN</th>
-                  <th>Cơ Quan Cấp</th>
-                  <th>Ngày Cấp</th>
-                  <th>Hạn Sử Dụng</th>
-                  <th>Trạng Thái CCHN</th>
+                  <th>{t('personal.col_cchn_no')}</th>
+                  <th>{t('personal.col_cchn_scope')}</th>
+                  <th>{t('admin.col_issued_by')}</th>
+                  <th>{t('personal.col_issue_date')}</th>
+                  <th>{t('personal.col_expiry')}</th>
+                  <th>{t('personal.col_cchn_status')}</th>
                 </tr>
               </thead>
               <tbody>
                 {medicalLicenses.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="text-center py-4 text-muted">
-                      Chưa có thông tin chứng chỉ hành nghề nào được phê duyệt cho cán bộ này.
+                      {t('personal.no_cchn')}
                     </td>
                   </tr>
                 ) : (
@@ -988,25 +989,25 @@ export const PersonalInformation: React.FC = () => {
                       <tr key={lic.id}>
                         <td className="font-mono fw-bold text-primary">{lic.license_number}</td>
                         <td className="fw-semibold text-dark">{lic.license_type}</td>
-                        <td>{lic.issuing_authority || 'Bộ Y Tế / Sở Y Tế'}</td>
+                        <td>{lic.issuing_authority || t('admin.ministry_of_health')}</td>
                         <td className="font-mono">{lic.issue_date ? lic.issue_date.split('T')[0] : '-'}</td>
                         <td className="font-mono">
-                          {lic.expiration_date ? lic.expiration_date.split('T')[0] : 'Không thời hạn'}
+                          {lic.expiration_date ? lic.expiration_date.split('T')[0] : t('personal.no_expiry')}
                           {isExpiringSoon && (
-                            <span className="badge bg-warning text-dark ms-2">Hết hạn sau {lic.days_until_expiry} ngày</span>
+                            <span className="badge bg-warning text-dark ms-2">{t('personal.expires_in_prefix')} {lic.days_until_expiry} {t('timeoff.days_unit')}</span>
                           )}
                           {isExpired && (
-                            <span className="badge bg-danger ms-2">Đã hết hạn</span>
+                            <span className="badge bg-danger ms-2">{t('admin.badge_expired')}</span>
                           )}
                         </td>
                         <td>
                           {lic.verification_status === 'VERIFIED' ? (
                             <span className="badge bg-success-subtle text-success border border-success d-inline-flex align-items-center gap-1">
-                              <CheckCircle2 size={12} /> Hợp Lệ & Phê Duyệt
+                              <CheckCircle2 size={12} /> {t('personal.cchn_verified')}
                             </span>
                           ) : (
                             <span className="badge bg-warning-subtle text-warning border border-warning d-inline-flex align-items-center gap-1">
-                              <Clock size={12} /> Chờ Xác Thực
+                              <Clock size={12} /> {t('personal.cchn_pending')}
                             </span>
                           )}
                         </td>
@@ -1028,7 +1029,7 @@ export const PersonalInformation: React.FC = () => {
           <div className="wd-card-header">
             <div>
               <span className="wd-card-title">{t('dossier.specialized_certifications', 'Chứng Chỉ Chuyên Môn & Đào Tạo Y Khoa Liên Tục (CME)')}</span>
-              <div className="text-muted small">Chứng chỉ kỹ thuật thủ thuật, hồi sức cấp cứu nâng cao (ACLS/ATLS), nội soi, siêu âm và tích lũy giờ CME bắt buộc.</div>
+              <div className="text-muted small">{t('personal.cme_subtitle')}</div>
             </div>
             <button
               type="button"
@@ -1036,7 +1037,7 @@ export const PersonalInformation: React.FC = () => {
               onClick={() => setShowAddCertModal(true)}
             >
               <Plus size={14} />
-              <span>Thêm Chứng Chỉ CME</span>
+              <span>{t('personal.btn_add_cert')}</span>
             </button>
           </div>
 
@@ -1044,20 +1045,20 @@ export const PersonalInformation: React.FC = () => {
             <table className="wd-table">
               <thead>
                 <tr>
-                  <th>Tên Chứng Chỉ / Khóa Học</th>
-                  <th>Cơ Sở Cấp Đào Tạo</th>
-                  <th>Số Hiệu / Mã</th>
-                  <th>Giờ Tích Lũy CME</th>
-                  <th>Ngày Cấp</th>
-                  <th>Ngày Hết Hạn</th>
-                  <th className="text-end">Thao Tác</th>
+                  <th>{t('personal.col_cert_name')}</th>
+                  <th>{t('personal.col_cert_org')}</th>
+                  <th>{t('personal.col_cert_code')}</th>
+                  <th>{t('personal.col_cme_hours')}</th>
+                  <th>{t('personal.col_issue_date')}</th>
+                  <th>{t('personal.col_end_date')}</th>
+                  <th className="text-end">{t('timeoff.col_actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {specializedCerts.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-4 text-muted">
-                      Chưa có chứng chỉ chuyên môn / CME nào trong hồ sơ. Nhấn "+ Thêm Chứng Chỉ CME" để cập nhật.
+                      {t('personal.no_certs')}
                     </td>
                   </tr>
                 ) : (
@@ -1068,17 +1069,17 @@ export const PersonalInformation: React.FC = () => {
                       <td className="font-mono text-muted">{c.certificate_code || '-'}</td>
                       <td>
                         <span className="badge bg-primary-subtle text-primary border border-primary font-mono fw-bold">
-                          {c.cme_hours || 0} giờ CME
+                          {c.cme_hours || 0} {t('personal.cme_hours_unit')}
                         </span>
                       </td>
                       <td className="font-mono">{c.issue_date ? c.issue_date.split('T')[0] : '-'}</td>
-                      <td className="font-mono">{c.expiration_date ? c.expiration_date.split('T')[0] : 'Vô thời hạn'}</td>
+                      <td className="font-mono">{c.expiration_date ? c.expiration_date.split('T')[0] : t('personal.indefinite_word')}</td>
                       <td className="text-end">
                         <button
                           type="button"
                           className="btn btn-sm btn-link text-danger p-0"
                           onClick={() => deleteCertMutation.mutate(c.id)}
-                          title="Xóa chứng chỉ này"
+                          title={t('personal.del_cert_title')}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -1117,7 +1118,7 @@ export const PersonalInformation: React.FC = () => {
                     </span>
                   ) : (
                     <span className="fs-5 fw-bold font-mono text-dark">
-                      {lastSalaryIncrementDate || 'Chưa ghi nhận ngày tăng lương'}
+                      {lastSalaryIncrementDate || t('personal.no_increment_recorded')}
                     </span>
                   )}
                 </div>
@@ -1131,10 +1132,10 @@ export const PersonalInformation: React.FC = () => {
                   type="button"
                   className="wd-pill-btn-outline"
                   onClick={() => toggleSalaryPrivacyMutation.mutate(!isSalaryHidden)}
-                  title="Ẩn hoặc hiển thị thông tin ngày tăng lương trên hồ sơ"
+                  title={t('personal.toggle_privacy_title')}
                 >
                   {isSalaryHidden ? <Eye size={14} /> : <EyeOff size={14} />}
-                  <span>{isSalaryHidden ? 'Hiện Ngày Tăng Lương' : 'Ẩn Ngày Tăng Lương'}</span>
+                  <span>{isSalaryHidden ? t('personal.show_increment_btn') : t('personal.hide_increment_btn')}</span>
                 </button>
               </div>
             ) : (
@@ -1157,20 +1158,20 @@ export const PersonalInformation: React.FC = () => {
               <table className="wd-table">
                 <thead>
                   <tr>
-                    <th>Số Hợp Đồng</th>
-                    <th>Loại Hợp Đồng</th>
-                    <th>Chức Danh Ký HĐ</th>
-                    <th>Ngày Bắt Đầu</th>
-                    <th>Ngày Hết Hạn</th>
-                    <th>Trạng Thái</th>
-                    <th>Ghi Chú</th>
+                    <th>{t('personal.col_contract_no')}</th>
+                    <th>{t('personal.col_contract_type')}</th>
+                    <th>{t('personal.col_contract_title')}</th>
+                    <th>{t('personal.col_start_date')}</th>
+                    <th>{t('personal.col_end_date')}</th>
+                    <th>{t('timeoff.col_status')}</th>
+                    <th>{t('common.notes')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {employmentContracts.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="text-center py-4 text-muted">
-                        Chưa có hợp đồng lao động nào được liên kết với cán bộ này.
+                        {t('personal.no_contracts')}
                       </td>
                     </tr>
                   ) : (
@@ -1181,27 +1182,27 @@ export const PersonalInformation: React.FC = () => {
                           <td className="font-mono fw-bold text-dark">{con.contract_number}</td>
                           <td>
                             <Badge bg="secondary" className="fw-semibold">
-                              {con.contract_type === 'PROBATION' ? 'Thử Việc'
-                                : con.contract_type === 'APPRENTICESHIP' ? 'Học Việc'
-                                : con.contract_type === 'DEFINITE_1YR' ? 'Xác định 1 năm'
-                                : con.contract_type === 'DEFINITE_3YR' ? 'Xác định 3 năm'
-                                : con.contract_type === 'INDEFINITE' ? 'Không xác định thời hạn'
+                              {con.contract_type === 'PROBATION' ? t('personal.con_probation')
+                                : con.contract_type === 'APPRENTICESHIP' ? t('personal.con_apprentice')
+                                : con.contract_type === 'DEFINITE_1YR' ? t('personal.con_1yr')
+                                : con.contract_type === 'DEFINITE_3YR' ? t('personal.con_3yr')
+                                : con.contract_type === 'INDEFINITE' ? t('personal.con_indefinite')
                                 : con.contract_type}
                             </Badge>
                           </td>
                           <td className="fw-semibold text-dark">{con.job_title}</td>
                           <td className="font-mono">{con.start_date ? con.start_date.split('T')[0] : '-'}</td>
                           <td className="font-mono">
-                            {con.end_date ? con.end_date.split('T')[0] : 'Không xác định'}
+                            {con.end_date ? con.end_date.split('T')[0] : t('personal.con_indefinite')}
                             {isExpiringSoon && (
-                              <span className="badge bg-warning text-dark ms-2">Hết hạn sau {con.days_until_expiry} ngày</span>
+                              <span className="badge bg-warning text-dark ms-2">{t('personal.expires_in_prefix')} {con.days_until_expiry} {t('timeoff.days_unit')}</span>
                             )}
                           </td>
                           <td>
                             {con.status === 'ACTIVE' ? (
-                              <span className="badge bg-success">Đang hiệu lực</span>
+                              <span className="badge bg-success">{t('personal.con_active')}</span>
                             ) : (
-                              <span className="badge bg-secondary">Hết hiệu lực</span>
+                              <span className="badge bg-secondary">{t('personal.con_expired')}</span>
                             )}
                           </td>
                           <td className="text-muted small">{con.notes || '-'}</td>
@@ -1224,7 +1225,7 @@ export const PersonalInformation: React.FC = () => {
           <div className="wd-card-header">
             <div>
               <span className="wd-card-title">{t('dossier.social_insurances', 'Bảo Hiểm Xã Hội, Y Tế & Chế Độ Phúc Lợi Y Tế')}</span>
-              <div className="text-muted small">Căn cứ chế độ bảo hiểm bắt buộc theo Luật BHXH và BHYT Việt Nam cho cán bộ y tế.</div>
+              <div className="text-muted small">{t('personal.ins_subtitle')}</div>
             </div>
           </div>
 
@@ -1233,14 +1234,14 @@ export const PersonalInformation: React.FC = () => {
               <Row className="g-4">
                 <Col md={6}>
                   <div className="p-3 rounded-2 border bg-light">
-                    <div className="text-muted small fw-semibold text-uppercase mb-1">Mã Số Sổ BHXH</div>
+                    <div className="text-muted small fw-semibold text-uppercase mb-1">{t('personal.ins_bhxh_code')}</div>
                     <div className="fs-5 fw-bold font-mono text-dark">{socialInsurance.bhxh_book_number}</div>
                     <div className="text-muted small mt-2 d-flex align-items-center gap-2">
                       <span className={`badge ${socialInsurance.has_bhxh ? 'bg-success' : 'bg-danger'}`}>
-                        {socialInsurance.has_bhxh ? 'Đang đóng BHXH bắt buộc' : 'Chưa tham gia'}
+                        {socialInsurance.has_bhxh ? t('personal.ins_bhxh_active') : t('personal.ins_not_enrolled')}
                       </span>
                       <span className={`badge ${socialInsurance.has_bhtn ? 'bg-info text-dark' : 'bg-secondary'}`}>
-                        {socialInsurance.has_bhtn ? 'Có BHTN' : 'Không có BHTN'}
+                        {socialInsurance.has_bhtn ? t('personal.ins_bhtn_yes') : t('personal.ins_bhtn_no')}
                       </span>
                     </div>
                   </div>
@@ -1248,31 +1249,31 @@ export const PersonalInformation: React.FC = () => {
 
                 <Col md={6}>
                   <div className="p-3 rounded-2 border bg-light">
-                    <div className="text-muted small fw-semibold text-uppercase mb-1">Số Thẻ BHYT</div>
+                    <div className="text-muted small fw-semibold text-uppercase mb-1">{t('personal.ins_bhyt_code')}</div>
                     <div className="fs-5 fw-bold font-mono text-primary">{socialInsurance.bhyt_card_number}</div>
                     <div className="text-muted small mt-1">
-                      Nơi ĐK KCB Ban Đầu: <strong>{socialInsurance.primary_hospital_name}</strong>
+                      {t('personal.ins_hospital_reg')} <strong>{socialInsurance.primary_hospital_name}</strong>
                     </div>
                   </div>
                 </Col>
 
                 <Col md={12}>
                   <div className="p-3 rounded-2 border bg-white">
-                    <div className="fw-bold text-dark mb-2">Chế Độ Bảo Hiểm Tai Nạn Nghề Nghiệp & Bệnh Nghề Nghiệp Y Tế:</div>
+                    <div className="fw-bold text-dark mb-2">{t('personal.ins_tnld_title')}</div>
                     <div className="d-flex align-items-center gap-3">
                       <span className={`badge ${socialInsurance.has_occupational_accident ? 'bg-success' : 'bg-secondary'} p-2`}>
                         {socialInsurance.has_occupational_accident
-                          ? 'Đã tham gia Bảo hiểm Tai nạn Lao động & Bệnh Nghề nghiệp Lâm sàng'
-                          : 'Chưa kích hoạt gói TNLĐ-BNN'}
+                          ? t('personal.ins_tnld_yes')
+                          : t('personal.ins_tnld_no')}
                       </span>
-                      <span className="text-muted small">Mức lương đóng BHXH: <strong>{Number(socialInsurance.insurance_salary).toLocaleString('vi-VN')} VND</strong></span>
+                      <span className="text-muted small">{t('personal.ins_salary_base')} <strong>{Number(socialInsurance.insurance_salary).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US')} VND</strong></span>
                     </div>
                   </div>
                 </Col>
               </Row>
             ) : (
               <div className="text-center py-4 text-muted">
-                Chưa có dữ liệu sổ BHXH và BHYT được ghi nhận cho cán bộ này.
+                {t('personal.no_ins')}
               </div>
             )}
           </div>
@@ -1297,20 +1298,20 @@ export const PersonalInformation: React.FC = () => {
                 <table className="wd-table">
                   <thead>
                     <tr>
-                      <th>Tháng</th>
-                      <th>Khối Lượng Trực</th>
-                      <th>6 Nhóm Tiêu Chí (KPI.md)</th>
-                      <th>Sự Cố Y Khoa</th>
-                      <th>Điểm Tổng</th>
-                      <th>Xếp Loại</th>
-                      <th style={{ minWidth: '220px' }}>Nhận Xét</th>
+                      <th>{t('personal.kpi_col_month')}</th>
+                      <th>{t('personal.kpi_col_shifts')}</th>
+                      <th>{t('personal.kpi_col_6g')}</th>
+                      <th>{t('personal.kpi_col_incident')}</th>
+                      <th>{t('personal.kpi_col_total')}</th>
+                      <th>{t('personal.kpi_col_grade')}</th>
+                      <th style={{ minWidth: '220px' }}>{t('personal.kpi_col_notes')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {monthlyKpis.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="text-center py-3 text-muted">
-                          Chưa có dữ liệu KPI tháng nào được tính toán.
+                          {t('personal.no_kpis')}
                         </td>
                       </tr>
                     ) : (
@@ -1318,29 +1319,29 @@ export const PersonalInformation: React.FC = () => {
                         <tr key={k.id}>
                           <td className="font-mono fw-bold text-dark text-nowrap">{k.kpi_month}</td>
                           <td className="font-mono text-nowrap">
-                            <div>{k.actual_shifts} ca ({k.actual_hours}h)</div>
-                            <div className="small text-muted">{k.on_time_attendance_rate}% đúng giờ</div>
+                            <div>{k.actual_shifts} {t('personal.kpi_shifts_word')} ({k.actual_hours}h)</div>
+                            <div className="small text-muted">{k.on_time_attendance_rate}{t('directory.kpi_ontime_suffix')}</div>
                           </td>
                           <td className="text-nowrap">
                             <div className="small font-mono">
-                              Kỷ luật: <strong>{Number(k.score_discipline ?? k.on_time_attendance_rate ?? 100)}</strong> | Nhiệm vụ: <strong>{Number(k.score_task_completion ?? 90)}</strong>
+                              {t('directory.kpi_s1')} <strong>{Number(k.score_discipline ?? k.on_time_attendance_rate ?? 100)}</strong> | {t('directory.kpi_s2')} <strong>{Number(k.score_task_completion ?? 90)}</strong>
                             </div>
                             <div className="small font-mono text-muted">
-                              Chuyên môn: <strong>{Number(k.score_work_quality ?? k.clinical_performance_score ?? 90)}</strong> | Giao tiếp: <strong>{Number(k.score_communication ?? k.patient_satisfaction_score ?? 95)}</strong>
+                              {t('directory.kpi_s3')} <strong>{Number(k.score_work_quality ?? k.clinical_performance_score ?? 90)}</strong> | {t('directory.kpi_s4')} <strong>{Number(k.score_communication ?? k.patient_satisfaction_score ?? 95)}</strong>
                             </div>
                             <div className="small font-mono text-muted">
-                              Năng lực: <strong>{Number(k.score_competence ?? 90)}</strong> | Cải tiến: <strong>{Number(k.score_innovation ?? 80)}</strong>
+                              {t('directory.kpi_s5')} <strong>{Number(k.score_competence ?? 90)}</strong> | {t('directory.kpi_s6')} <strong>{Number(k.score_innovation ?? 80)}</strong>
                             </div>
                           </td>
                           <td className="text-nowrap">
                             {k.incident_cause && k.incident_cause !== 'NONE' ? (
                               <div className={`badge ${k.incident_cause === 'INDIVIDUAL_ERROR' ? 'bg-danger-subtle text-danger border border-danger' : 'bg-info-subtle text-info border border-info'}`} style={{ fontSize: '10px' }}>
-                                {k.incident_cause === 'INDIVIDUAL_ERROR' ? `Lỗi cá nhân (-${k.incident_penalty_points || 0}đ)` :
-                                 k.incident_cause === 'SYSTEM_PROCESS' ? 'Lỗi quy trình (0đ)' :
-                                 k.incident_cause === 'FACILITY_EQUIPMENT' ? 'Thiếu thiết bị (0đ)' : 'Near-miss (0đ)'}
+                                {k.incident_cause === 'INDIVIDUAL_ERROR' ? `${t('directory.kpi_err_individual')}${k.incident_penalty_points || 0}${lang === 'en' ? ' pts)' : 'đ)'}` :
+                                 k.incident_cause === 'SYSTEM_PROCESS' ? t('directory.kpi_err_system') :
+                                 k.incident_cause === 'FACILITY_EQUIPMENT' ? t('directory.kpi_err_equip') : t('directory.kpi_err_nearmiss')}
                               </div>
                             ) : (
-                              <span className="text-muted small">Không</span>
+                              <span className="text-muted small">{t('personal.none_word')}</span>
                             )}
                           </td>
                           <td className="font-mono fw-bold text-primary fs-6 text-nowrap">{k.total_kpi_score} / 100</td>
@@ -1354,14 +1355,14 @@ export const PersonalInformation: React.FC = () => {
                               }
                               className="px-2 py-1"
                             >
-                              {k.kpi_grade === 'GRADE_A' ? 'Hạng A (Xuất Sắc)'
-                                : k.kpi_grade === 'GRADE_B' ? 'Hạng B (Tốt)'
-                                : k.kpi_grade === 'GRADE_C' ? 'Hạng C (Hoàn Thành)'
-                                : 'Hạng D (Không Đạt)'}
+                              {k.kpi_grade === 'GRADE_A' ? t('directory.kpi_prev_a')
+                                : k.kpi_grade === 'GRADE_B' ? t('directory.kpi_prev_b')
+                                : k.kpi_grade === 'GRADE_C' ? t('directory.kpi_prev_c')
+                                : t('directory.kpi_prev_d')}
                             </Badge>
                           </td>
                           <td className="small text-muted">
-                            {k.evaluation_notes || 'Hoàn thành nhiệm vụ được giao trong tháng.'}
+                            {k.evaluation_notes || t('personal.kpi_default_note')}
                           </td>
                         </tr>
                       ))
@@ -1385,17 +1386,17 @@ export const PersonalInformation: React.FC = () => {
                 <table className="wd-table">
                   <thead>
                     <tr>
-                      <th>Phân Loại</th>
-                      <th>Quyết Định</th>
-                      <th>Tiêu Đề / Nội Dung</th>
-                      <th>Ngày Ký</th>
+                      <th>{t('personal.rd_col_type')}</th>
+                      <th>{t('personal.rd_col_decision')}</th>
+                      <th>{t('personal.rd_col_title')}</th>
+                      <th>{t('personal.rd_col_date')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {commendationsDisciplines.length === 0 ? (
                       <tr>
                         <td colSpan={4} className="text-center py-3 text-muted">
-                          Chưa có ghi nhận khen thưởng hoặc kỷ luật.
+                          {t('personal.no_rd')}
                         </td>
                       </tr>
                     ) : (
@@ -1403,7 +1404,7 @@ export const PersonalInformation: React.FC = () => {
                         <tr key={rec.id}>
                           <td>
                             <Badge bg={rec.record_type === 'COMMENDATION' ? 'success' : 'danger'}>
-                              {rec.record_type === 'COMMENDATION' ? 'Khen Thưởng' : 'Kỷ Luật'}
+                              {rec.record_type === 'COMMENDATION' ? t('personal.rd_commendation') : t('personal.rd_discipline')}
                             </Badge>
                           </td>
                           <td className="font-mono small">{rec.decision_number}</td>
@@ -1431,32 +1432,32 @@ export const PersonalInformation: React.FC = () => {
           <Modal.Header closeButton className="border-bottom py-3">
             <Modal.Title className="fw-bold fs-6 text-dark d-flex align-items-center gap-2">
               <GraduationCap size={18} style={{ color: 'var(--wd-blue)' }} />
-              <span>Thêm Văn Bằng & Học Vị Y Khoa</span>
+              <span>{t('personal.modal_deg_title')}</span>
             </Modal.Title>
           </Modal.Header>
           <Modal.Body className="p-4">
             <Form.Group className="mb-3">
-              <label className="wd-label">Cấp Bậc Học Vị</label>
+              <label className="wd-label">{t('personal.modal_deg_level')}</label>
               <select
                 className="wd-select w-100"
                 value={degLevel}
                 onChange={(e) => setDegLevel(e.target.value)}
               >
-                <option value="BACHELOR">Cử Nhân / Bác Sĩ Đa Khoa</option>
-                <option value="RESIDENT">Bác Sĩ Nội Trú</option>
-                <option value="SPECIALIST_1">Bác Sĩ Chuyên Khoa I (CK1)</option>
-                <option value="MASTER">Thạc Sĩ Y Học / Dược Học</option>
-                <option value="SPECIALIST_2">Bác Sĩ Chuyên Khoa II (CK2)</option>
-                <option value="DOCTORATE">Tiến Sĩ Y Khoa</option>
+                <option value="BACHELOR">{t('personal.opt_deg_bachelor')}</option>
+                <option value="RESIDENT">{t('personal.deg_resident')}</option>
+                <option value="SPECIALIST_1">{t('personal.opt_deg_ck1')}</option>
+                <option value="MASTER">{t('personal.opt_deg_master')}</option>
+                <option value="SPECIALIST_2">{t('personal.opt_deg_ck2')}</option>
+                <option value="DOCTORATE">{t('personal.opt_deg_phd')}</option>
               </select>
             </Form.Group>
 
             <Form.Group className="mb-3">
-              <label className="wd-label">Tên Văn Bằng / Chuyên Ngành</label>
+              <label className="wd-label">{t('personal.modal_deg_name')}</label>
               <input
                 type="text"
                 className="wd-input w-100"
-                placeholder="VD: Bác sĩ Chuyên khoa 1 Hồi sức cấp cứu"
+                placeholder={t('personal.modal_deg_name_ph')}
                 value={degName}
                 onChange={(e) => setDegName(e.target.value)}
                 required
@@ -1464,11 +1465,11 @@ export const PersonalInformation: React.FC = () => {
             </Form.Group>
 
             <Form.Group className="mb-3">
-              <label className="wd-label">Cơ Sở Đào Tạo (Đại Học / Học Viện)</label>
+              <label className="wd-label">{t('personal.modal_deg_inst')}</label>
               <input
                 type="text"
                 className="wd-input w-100"
-                placeholder="VD: Đại học Y Dược TP.HCM"
+                placeholder={t('personal.modal_deg_inst_ph')}
                 value={degInstitution}
                 onChange={(e) => setDegInstitution(e.target.value)}
                 required
@@ -1477,7 +1478,7 @@ export const PersonalInformation: React.FC = () => {
 
             <Row className="g-2 mb-3">
               <Col sm={6}>
-                <label className="wd-label">Năm Tốt Nghiệp</label>
+                <label className="wd-label">{t('personal.col_grad_year')}</label>
                 <input
                   type="number"
                   className="wd-input w-100"
@@ -1487,22 +1488,22 @@ export const PersonalInformation: React.FC = () => {
                 />
               </Col>
               <Col sm={6}>
-                <label className="wd-label">Xếp Loại Tốt Nghiệp</label>
+                <label className="wd-label">{t('personal.modal_deg_class')}</label>
                 <select
                   className="wd-select w-100"
                   value={degClass}
                   onChange={(e) => setDegClass(e.target.value)}
                 >
-                  <option value="Xuất sắc">Xuất sắc</option>
-                  <option value="Giỏi">Giỏi</option>
-                  <option value="Khá">Khá</option>
-                  <option value="Trung bình">Trung bình</option>
+                  <option value="Xuất sắc">{t('personal.class_excellent')}</option>
+                  <option value="Giỏi">{t('personal.class_good')}</option>
+                  <option value="Khá">{t('personal.class_fair')}</option>
+                  <option value="Trung bình">{t('personal.class_average')}</option>
                 </select>
               </Col>
             </Row>
 
             <Form.Group className="mb-2">
-              <label className="wd-label">Số Hiệu Văn Bằng</label>
+              <label className="wd-label">{t('personal.modal_deg_num')}</label>
               <input
                 type="text"
                 className="wd-input w-100"
@@ -1518,14 +1519,14 @@ export const PersonalInformation: React.FC = () => {
               className="wd-pill-btn-outline"
               onClick={() => setShowAddDegreeModal(false)}
             >
-              Hủy
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={addDegreeMutation.isPending}
               className="wd-pill-btn-primary"
             >
-              {addDegreeMutation.isPending ? 'Đang lưu...' : 'Lưu Văn Bằng'}
+              {addDegreeMutation.isPending ? t('common.saving') : t('personal.save_deg_btn')}
             </button>
           </Modal.Footer>
         </Form>
@@ -1539,16 +1540,16 @@ export const PersonalInformation: React.FC = () => {
           <Modal.Header closeButton className="border-bottom py-3">
             <Modal.Title className="fw-bold fs-6 text-dark d-flex align-items-center gap-2">
               <FileText size={18} style={{ color: 'var(--wd-blue)' }} />
-              <span>Thêm Chứng Chỉ Chuyên Môn / Đào Tạo CME</span>
+              <span>{t('personal.modal_cert_title')}</span>
             </Modal.Title>
           </Modal.Header>
           <Modal.Body className="p-4">
             <Form.Group className="mb-3">
-              <label className="wd-label">Tên Chứng Chỉ / Khóa CME</label>
+              <label className="wd-label">{t('personal.modal_cert_name')}</label>
               <input
                 type="text"
                 className="wd-input w-100"
-                placeholder="VD: Hồi sức tim phổi nâng cao (ACLS)"
+                placeholder={t('personal.modal_cert_name_ph')}
                 value={certName}
                 onChange={(e) => setCertName(e.target.value)}
                 required
@@ -1556,11 +1557,11 @@ export const PersonalInformation: React.FC = () => {
             </Form.Group>
 
             <Form.Group className="mb-3">
-              <label className="wd-label">Cơ Quan Cấp / Đơn Vị Đào Tạo</label>
+              <label className="wd-label">{t('personal.modal_cert_org')}</label>
               <input
                 type="text"
                 className="wd-input w-100"
-                placeholder="VD: Bệnh viện Chợ Rẫy / Đại học Y Dược"
+                placeholder={t('personal.modal_cert_org_ph')}
                 value={certOrg}
                 onChange={(e) => setCertOrg(e.target.value)}
                 required
@@ -1569,7 +1570,7 @@ export const PersonalInformation: React.FC = () => {
 
             <Row className="g-2 mb-3">
               <Col sm={6}>
-                <label className="wd-label">Ngày Cấp</label>
+                <label className="wd-label">{t('personal.col_issue_date')}</label>
                 <input
                   type="date"
                   className="wd-input w-100"
@@ -1579,7 +1580,7 @@ export const PersonalInformation: React.FC = () => {
                 />
               </Col>
               <Col sm={6}>
-                <label className="wd-label">Ngày Hết Hạn (nếu có)</label>
+                <label className="wd-label">{t('personal.modal_cert_exp')}</label>
                 <input
                   type="date"
                   className="wd-input w-100"
@@ -1591,7 +1592,7 @@ export const PersonalInformation: React.FC = () => {
 
             <Row className="g-2 mb-2">
               <Col sm={6}>
-                <label className="wd-label">Mã Chứng Chỉ</label>
+                <label className="wd-label">{t('personal.modal_cert_code')}</label>
                 <input
                   type="text"
                   className="wd-input w-100"
@@ -1601,7 +1602,7 @@ export const PersonalInformation: React.FC = () => {
                 />
               </Col>
               <Col sm={6}>
-                <label className="wd-label">Số Giờ Tích Lũy CME</label>
+                <label className="wd-label">{t('personal.modal_cert_hours')}</label>
                 <input
                   type="number"
                   className="wd-input w-100"
@@ -1618,14 +1619,14 @@ export const PersonalInformation: React.FC = () => {
               className="wd-pill-btn-outline"
               onClick={() => setShowAddCertModal(false)}
             >
-              Hủy
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={addCertMutation.isPending}
               className="wd-pill-btn-primary"
             >
-              {addCertMutation.isPending ? 'Đang lưu...' : 'Lưu Chứng Chỉ CME'}
+              {addCertMutation.isPending ? t('common.saving') : t('personal.save_cert_btn')}
             </button>
           </Modal.Footer>
         </Form>
@@ -1655,7 +1656,7 @@ export const PersonalInformation: React.FC = () => {
                 <div>
                   <div className="fw-bold text-dark mb-0.5">{t('personal.modal_guideline_title', 'Quy định cập nhật thông tin hồ sơ:')}</div>
                   <div className="text-muted" style={{ fontSize: '12px', lineHeight: 1.5 }}>
-                    Cán bộ y tế được chủ động cập nhật tình trạng hôn nhân và thông tin liên hệ cư trú. Thông tin định danh pháp lý được quản lý bởi Phòng Tổ Chức Cán Bộ.
+                    {t('personal.modal_guideline_body')}
                   </div>
                 </div>
               </div>

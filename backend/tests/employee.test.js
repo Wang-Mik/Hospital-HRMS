@@ -275,4 +275,116 @@ describe('Backend Employee Routes & Controller Tests', () => {
       expect(res.body.data).toHaveLength(1);
     });
   });
+
+  describe('Directory Filters, Profile, Avatar, Licenses & Certifications', () => {
+    it('GET /api/employees filters by department_code/role/status/search and handles 500 error', async () => {
+      pool.query.mockResolvedValueOnce([[{
+        id: 2,
+        employee_code: 'EMP-DOC-002',
+        first_name: 'Hung',
+        last_name: 'Tran',
+        role: 'DOCTOR',
+        highest_degree_level: 'SPECIALIST_1'
+      }]]);
+
+      const ok = await request(app).get('/api/employees?department_code=DEP-HSTC&role=DOCTOR&status=ACTIVE&search=Hung');
+      expect(ok.status).toBe(200);
+      expect(ok.body.count).toBe(1);
+      expect(ok.body.data[0].clinical_title_prefix).toBeDefined();
+
+      pool.query.mockRejectedValueOnce(new Error('Pool failure'));
+      const fail = await request(app).get('/api/employees');
+      expect(fail.status).toBe(500);
+    });
+
+    it('updates self profile, avatar, admin fields, and deletes emergency contact', async () => {
+      pool.query
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[{ id: 1, employee_code: 'EMP-DOC-001', personal_phone: '0909123456', role: 'DOCTOR' }]])
+        .mockResolvedValueOnce([[]]);
+      const prof = await request(app)
+        .patch('/api/employees/EMP-DOC-001/profile')
+        .send({ personal_phone: '0909123456', home_address: '123 Le Loi' });
+      expect(prof.status).toBe(200);
+      expect(prof.body.data.personal_phone).toBe('0909123456');
+
+      pool.query
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[{ id: 1, employee_code: 'EMP-DOC-001', avatar_url: '/avatars/doc1.png', role: 'DOCTOR' }]])
+        .mockResolvedValueOnce([[]]);
+      const av = await request(app)
+        .post('/api/employees/EMP-DOC-001/avatar')
+        .send({ avatar_url: '/avatars/doc1.png' });
+      expect(av.status).toBe(200);
+      expect(av.body.data.avatar_url).toBe('/avatars/doc1.png');
+
+      pool.query
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[{ id: 1, employee_code: 'EMP-DOC-001', department_code: 'DEP-NOI', role: 'DEPARTMENT_HEAD' }]])
+        .mockResolvedValueOnce([[]]);
+      const adm = await request(app)
+        .patch('/api/employees/EMP-DOC-001/admin-update')
+        .send({ department_code: 'DEP-NOI', role: 'DEPARTMENT_HEAD' });
+      expect(adm.status).toBe(200);
+      expect(adm.body.data.department_code).toBe('DEP-NOI');
+
+      pool.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+      const delEc = await request(app).delete('/api/employees/EMP-DOC-001/emergency-contacts/ec-1');
+      expect(delEc.status).toBe(200);
+    });
+
+    it('lists, creates, and verifies medical licenses & specialized certifications', async () => {
+      pool.query.mockResolvedValueOnce([[{ id: 10, license_number: 'CCHN-777', verification_status: 'VERIFIED' }]]);
+      const licList = await request(app).get('/api/employees/licenses?status=VERIFIED&search=777');
+      expect(licList.status).toBe(200);
+      expect(licList.body.data).toHaveLength(1);
+
+      pool.query
+        .mockResolvedValueOnce([[{ id: 5 }]]) // staff_code -> employee_id
+        .mockResolvedValueOnce([{ insertId: 11 }])
+        .mockResolvedValueOnce([[{ id: 11, staff_code: 'EMP-DOC-002', license_number: 'CCHN-NEW-11' }]]);
+      const licCreate = await request(app)
+        .post('/api/employees/licenses')
+        .send({
+          staff_code: 'EMP-DOC-002',
+          license_type: 'Bác sĩ Đa khoa',
+          license_number: 'CCHN-NEW-11',
+          expiration_date: '2030-01-01'
+        });
+      expect(licCreate.status).toBe(201);
+      expect(licCreate.body.data.license_number).toBe('CCHN-NEW-11');
+
+      const badStatus = await request(app)
+        .patch('/api/employees/licenses/11/status')
+        .send({ status: 'INVALID' });
+      expect(badStatus.status).toBe(400);
+
+      pool.query
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[{ id: 11, verification_status: 'EXPIRED' }]]);
+      const okStatus = await request(app)
+        .patch('/api/employees/licenses/11/status')
+        .send({ status: 'EXPIRED' });
+      expect(okStatus.status).toBe(200);
+      expect(okStatus.body.data.verification_status).toBe('EXPIRED');
+
+      // Specialized certification add + delete
+      pool.query
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[{ id: 'cert-1', certificate_name: 'ACLS Advanced' }]]);
+      const certAdd = await request(app)
+        .post('/api/employees/EMP-DOC-001/certifications')
+        .send({
+          certificate_name: 'ACLS Advanced',
+          issuing_organization: 'Hội Hồi sức',
+          issue_date: '2026-01-15',
+          cme_hours: 24
+        });
+      expect(certAdd.status).toBe(201);
+
+      pool.query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+      const certDel = await request(app).delete('/api/employees/EMP-DOC-001/certifications/cert-1');
+      expect(certDel.status).toBe(200);
+    });
+  });
 });

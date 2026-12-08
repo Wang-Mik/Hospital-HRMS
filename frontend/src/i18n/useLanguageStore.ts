@@ -22,6 +22,10 @@ const getInitialLanguage = (): Language => {
 const syncDocumentLang = (lang: Language) => {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = lang;
+    document.title =
+      lang === 'en'
+        ? 'Hospital HRMS - Clinical Workforce & Shift Management'
+        : 'Hospital HRMS - Quản Lý Nhân Sự & Quy Trình Bệnh Viện';
   }
 };
 

@@ -452,7 +452,7 @@ export const Dashboard: React.FC = () => {
                 <div className="p-3 bg-light rounded-2 border mb-3">
                   <div className="text-muted small mb-1">{t('dashboard.total_net_payroll', 'Tổng Lũy Kế Chi Lương Thực Nhận')}</div>
                   <div className="h4 fw-bold text-success mb-1">
-                    {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(kpis.total_disbursed_vnd || 0))}
+                    {new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-US', { style: 'currency', currency: 'VND' }).format(Number(kpis.total_disbursed_vnd || 0))}
                   </div>
                   <div className="text-muted small">{t('dashboard.payroll_hours_note', 'Quy chuẩn 176 giờ làm việc / tháng tiêu chuẩn Việt Nam')}</div>
                 </div>
@@ -672,15 +672,15 @@ export const Dashboard: React.FC = () => {
                               {t('dashboard.dept_leave_awaiting', 'Đơn nghỉ phép chờ Trưởng khoa duyệt')}: {dl.staff_name || dl.staff_id}
                             </div>
                             <div className="text-muted small mt-0.5" style={{ fontSize: '12.5px' }}>
-                              {dl.leave_type} | {dl.days_requested || 1} ngày ({dl.start_date?.slice(0, 10)}) | {dl.reason || '-'}
+                              {dl.leave_type} | {dl.days_requested || 1} {t('dashboard.days_unit')} ({dl.start_date?.slice(0, 10)}) | {dl.reason || '-'}
                             </div>
                             <div className="mt-2">
-                              <span className="badge bg-warning bg-opacity-10 text-dark fw-normal">CHỜ TRƯỞNG KHOA DUYỆT</span>
+                              <span className="badge bg-warning bg-opacity-10 text-dark fw-normal">{t('dashboard.pending_dept_head_badge')}</span>
                             </div>
                           </div>
                         </div>
                         <Link to="/leave" className="wd-pill-btn-primary flex-shrink-0" style={{ fontSize: '12px', padding: '5px 14px' }}>
-                          Xét duyệt &gt;
+                          {t('dashboard.review_link')} &gt;
                         </Link>
                       </Card.Body>
                     </Card>
@@ -914,7 +914,7 @@ export const Dashboard: React.FC = () => {
                     <span className="badge bg-secondary-subtle text-secondary border px-1.5 py-0.5" style={{ fontSize: '10px' }}>
                       {t('dashboard.doc_type_handover', 'Biên Bản Giao Ca')}
                     </span>
-                    <span className="text-muted" style={{ fontSize: '11px' }}>24/7 ICU & Cấp Cứu</span>
+                    <span className="text-muted" style={{ fontSize: '11px' }}>{t('dashboard.icu_emergency_hours')}</span>
                   </div>
                   <div className="fw-semibold text-dark" style={{ fontSize: '12.5px' }}>
                     {t('dashboard.doc_item_1_title', 'Bàn giao thiết bị y sinh & hồ sơ bệnh án')}
@@ -929,7 +929,7 @@ export const Dashboard: React.FC = () => {
                     <span className="badge bg-primary-subtle text-primary border border-primary-subtle px-1.5 py-0.5" style={{ fontSize: '10px' }}>
                       {t('dashboard.doc_type_briefing', 'Giao Ban Viện')}
                     </span>
-                    <span className="text-muted" style={{ fontSize: '11px' }}>07:30 Sáng</span>
+                    <span className="text-muted" style={{ fontSize: '11px' }}>{t('dashboard.briefing_time')}</span>
                   </div>
                   <div className="fw-semibold text-dark" style={{ fontSize: '12.5px' }}>
                     {t('dashboard.doc_item_2_title', 'Biên bản giao ban chuyên môn lâm sàng')}

@@ -230,4 +230,34 @@ describe('Backend Leave Routes & Controller Tests', () => {
       expect(res.body.success).toBe(false);
     });
   });
+
+  describe('Leave Filters, Balance Overdraft Guard & Half-Day Normalization', () => {
+    it('supports all filter query params on GET /api/leave and handles 500 error', async () => {
+      pool.query.mockResolvedValueOnce([[{ id: 'lv-1', status: 'PENDING', leave_type: 'ANNUAL' }]]);
+      const ok = await request(app).get(
+        '/api/leave?status=PENDING&leave_type=ANNUAL&staff_id=EMP-DOC-001&department_code=DEP-HSTC'
+      );
+      expect(ok.status).toBe(200);
+      expect(ok.body.count).toBe(1);
+
+      pool.query.mockRejectedValueOnce(new Error('DB failure'));
+      const fail = await request(app).get('/api/leave');
+      expect(fail.status).toBe(500);
+    });
+
+    it('rejects ANNUAL leave request when exceeding available remaining balance (400)', async () => {
+      pool.query.mockResolvedValueOnce([[{ total_days: 12, used_days: 11 }]]);
+      const res = await request(app)
+        .post('/api/leave')
+        .send({
+          staff_id: 'EMP-DOC-001',
+          start_date: '2026-10-10',
+          end_date: '2026-10-12',
+          leave_type: 'ANNUAL',
+          days_requested: 3
+        });
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('Quỹ phép năm không đủ');
+    });
+  });
 });

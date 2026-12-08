@@ -505,9 +505,10 @@ export const shiftController = {
       });
     } catch (error) {
       console.error('[shiftController.deleteShift Error]:', error);
-      return res.status(500).json({
+      return res.status(error.statusCode || 500).json({
         success: false,
-        message: 'Không thể xóa ca trực.',
+        code: error.code,
+        message: error.message || 'Không thể xóa ca trực.',
         error: error.message
       });
     }

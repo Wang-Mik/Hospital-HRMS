@@ -29,6 +29,8 @@ import { shiftApi } from '../api/shiftApi';
 import { employeeApi } from '../api/employeeApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
+import type { Language } from '../i18n/useLanguageStore';
+import { getRoleAwareShiftLabel } from '../constants/shiftCategories';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 
 export interface AttendanceRecord {
@@ -59,17 +61,23 @@ export interface AttendanceRecord {
 /**
  * Resolves professional clinical & administrative shift description based on employee role and scheduled duty
  */
-function resolveAttendanceShiftLabel(r: any, serverEmployees?: any[]): string {
+function resolveAttendanceShiftLabel(r: any, serverEmployees?: any[], lang: Language = 'vi'): string {
   const emp = serverEmployees?.find((e: any) => e.employee_code === r.staff_id);
   const role = r.staff_role || emp?.role;
   const deptCode = r.department_code || emp?.department_code;
-  const deptName = r.department_name || (deptCode === 'DEP-HSTC' ? 'Khoa Hồi Sức Tích Cực' : deptCode === 'DEP-NOI' ? 'Khoa Nội Tổng Hợp' : deptCode === 'DEP-NGOAI' ? 'Khoa Ngoại Phẫu Thuật' : deptCode === 'DEP-KHTH' ? 'Phòng Kế Hoạch Tổng Hợp' : deptCode === 'DEP-SANNHI' ? 'Khoa Phụ Sản & Nhi' : deptCode === 'DEP-CDHA' ? 'Khoa Chẩn Đoán Hình Ảnh' : deptCode === 'DEP-DUOC' ? 'Khoa Dược Bệnh Viện' : 'Khoa Khám Bệnh');
-
-  const isDoc = role === 'DOCTOR' || role === 'DEPARTMENT_HEAD';
-  const isNur = role === 'NURSE';
-  const isTech = role === 'TECHNICIAN';
-  const isPharm = deptCode === 'DEP-DUOC' || role === 'STAFF';
-  const isHRorAdmin = role === 'HR_MANAGER' || role === 'SUPER_ADMIN' || deptCode === 'DEP-KHTH';
+  const deptFallbackMap: Record<string, { vi: string; en: string }> = {
+    'DEP-HSTC': { vi: 'Khoa Hồi Sức Tích Cực', en: 'Intensive Care Unit (ICU)' },
+    'DEP-NOI': { vi: 'Khoa Nội Tổng Hợp', en: 'Internal Medicine Dept.' },
+    'DEP-NGOAI': { vi: 'Khoa Ngoại Phẫu Thuật', en: 'Surgery Department' },
+    'DEP-KHTH': { vi: 'Phòng Kế Hoạch Tổng Hợp', en: 'General Planning Dept.' },
+    'DEP-SANNHI': { vi: 'Khoa Phụ Sản & Nhi', en: 'OB/GYN & Pediatrics Dept.' },
+    'DEP-CDHA': { vi: 'Khoa Chẩn Đoán Hình Ảnh', en: 'Diagnostic Imaging Dept.' },
+    'DEP-DUOC': { vi: 'Khoa Dược Bệnh Viện', en: 'Hospital Pharmacy' },
+  };
+  const deptFallback = deptFallbackMap[deptCode]
+    ? deptFallbackMap[deptCode][lang]
+    : (lang === 'en' ? 'Outpatient Department' : 'Khoa Khám Bệnh');
+  const deptName = r.department_name || deptFallback;
 
   const timeSlot = (r.clock_in_time || '').slice(11, 16);
   const isNight = r.shift_type === 'NIGHT' || (r.scheduled_start && r.scheduled_start.includes('21:00')) || (r.clock_in_time && (timeSlot >= '20:30' || timeSlot < '06:00'));
@@ -78,41 +86,23 @@ function resolveAttendanceShiftLabel(r: any, serverEmployees?: any[]): string {
 
   let shiftName = '';
   if (isLeadership) {
-    shiftName = 'Trực Lãnh Đạo Viện (16:30 - 07:30)';
+    shiftName = `${getRoleAwareShiftLabel('LEADERSHIP', role, deptCode, lang)} (16:30 - 07:30)`;
   } else if (isNight) {
-    if (isDoc) shiftName = 'Ca 3: Trực Đêm Lâm Sàng (21:00 - 07:00)';
-    else if (isNur) shiftName = 'Ca 3: Trực Đêm Điều Dưỡng (21:00 - 07:00)';
-    else if (isTech) shiftName = 'Ca 3: Trực Đêm CĐHA 24/7 (21:00 - 07:00)';
-    else shiftName = 'Ca 3: Trực Đêm (21:00 - 07:00)';
+    shiftName = `${getRoleAwareShiftLabel('CA3', role, deptCode, lang)} (21:00 - 07:00)`;
   } else if (isAfternoon) {
-    if (isDoc) shiftName = 'Ca 2: Chiều Khám Bệnh (14:00 - 21:00)';
-    else if (isNur) shiftName = 'Ca 2: Chiều Điều Dưỡng (14:00 - 21:00)';
-    else if (isTech) shiftName = 'Ca 2: Chiều Kỹ Thuật (14:00 - 21:00)';
-    else shiftName = 'Ca 2: Chiều (14:00 - 21:00)';
+    shiftName = `${getRoleAwareShiftLabel('CA2', role, deptCode, lang)} (14:00 - 21:00)`;
   } else {
-    // Daytime
-    const isMorningCa1 = (r.scheduled_start && r.scheduled_start.includes('07:00') && r.scheduled_end && r.scheduled_end.includes('14:00'));
-    if (isMorningCa1) {
-      if (isDoc) shiftName = 'Ca 1: Sáng Khám Lâm Sàng (07:00 - 14:00)';
-      else if (isNur) shiftName = 'Ca 1: Sáng Chăm Sóc Buồng Bệnh (07:00 - 14:00)';
-      else if (isTech) shiftName = 'Ca 1: Sáng Chụp X-Quang / CT (07:00 - 14:00)';
-      else shiftName = 'Ca 1: Sáng (07:00 - 14:00)';
-    } else {
-      // Standard daytime
-      if (isDoc) shiftName = 'Khám Bệnh Hành Chính (07:30 - 16:30)';
-      else if (isNur) shiftName = 'Hành Chính Điều Dưỡng (07:30 - 16:30)';
-      else if (isTech) shiftName = 'Kỹ Thuật Cận Lâm Sàng (07:30 - 16:30)';
-      else if (isPharm) shiftName = 'Cấp Phát Dược Phẩm BHYT (07:30 - 16:30)';
-      else if (isHRorAdmin) shiftName = 'Làm Việc Hành Chính (07:30 - 16:30)';
-      else shiftName = 'Làm Việc Hành Chính (07:30 - 16:30)';
-    }
+    const isMorningCa1 = Boolean(r.scheduled_start && r.scheduled_start.includes('07:00') && r.scheduled_end && r.scheduled_end.includes('14:00'));
+    shiftName = isMorningCa1
+      ? `${getRoleAwareShiftLabel('CA1', role, deptCode, lang)} (07:00 - 14:00)`
+      : `${getRoleAwareShiftLabel('OFFICE', role, deptCode, lang)} (07:30 - 16:30)`;
   }
 
   return `${shiftName} | ${deptName}`;
 }
 
 export const AttendanceClock: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, lang, locale } = useTranslation();
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const isManager = ['SUPER_ADMIN', 'HR_MANAGER', 'ADMIN', 'DEPARTMENT_HEAD', 'CHIEF_NURSE'].includes(user?.role || '');
@@ -155,7 +145,7 @@ export const AttendanceClock: React.FC = () => {
   const [selectedRecordToOut, setSelectedRecordToOut] = useState<AttendanceRecord | null>(null);
   const [handoverNotes, setHandoverNotes] = useState<string>('');
   const [overtimeExtra, setOvertimeExtra] = useState<number>(0);
-  const [clockOutReason, setClockOutReason] = useState<string>('Bàn giao buồng bệnh Bedside SBAR cho ca sau');
+  const [clockOutReason, setClockOutReason] = useState<string>(t('attendance.default_sbar_reason'));
   const [clockOutCaseRef, setClockOutCaseRef] = useState<string>('');
 
   // Table options: Hide past shifts, Hide colleagues, Search query
@@ -170,7 +160,7 @@ export const AttendanceClock: React.FC = () => {
   }, []);
 
   const [hours, minutes, seconds] = currentTime.toTimeString().slice(0, 8).split(':');
-  const dateStr = currentTime.toLocaleDateString('vi-VN', {
+  const dateStr = currentTime.toLocaleDateString(locale, {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -226,7 +216,7 @@ export const AttendanceClock: React.FC = () => {
           on_call_tier: r.on_call_tier,
           scheduled_start: r.scheduled_start,
           scheduled_end: r.scheduled_end,
-          shift_label: resolveAttendanceShiftLabel(r, serverEmployees),
+          shift_label: resolveAttendanceShiftLabel(r, serverEmployees, lang),
           clock_in_time: r.clock_in_time,
           clock_out_time: r.clock_out_time,
           clock_in_method: r.clock_in_method || 'BIOMETRIC',
@@ -666,7 +656,7 @@ export const AttendanceClock: React.FC = () => {
                 type="text"
                 className="wd-input py-1 ps-4 pe-2"
                 style={{ fontSize: '11px', height: '30px' }}
-                placeholder="Tìm cán bộ, mã NV, khoa..."
+                placeholder={t('attendance.search_placeholder')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -677,7 +667,7 @@ export const AttendanceClock: React.FC = () => {
               />
             </div>
 
-            {/* Option 1: Ẩn các ca cũ */}
+            {/* Option 1: Hide old shifts */}
             <button
               type="button"
               className={`wd-pill-btn py-1 px-2.5 d-flex align-items-center gap-1.5 ${
@@ -685,14 +675,14 @@ export const AttendanceClock: React.FC = () => {
               }`}
               style={{ fontSize: '11px', height: '30px' }}
               onClick={() => setHidePastShifts(!hidePastShifts)}
-              title="Chỉ hiển thị các ca trực hôm nay hoặc đang mở"
+              title={t('attendance.hide_old_title')}
             >
               <Clock size={12} />
-              <span>Ẩn Các Ca Cũ</span>
+              <span>{t('attendance.hide_old_btn')}</span>
               {hidePastShifts && <Check size={11} className="ms-0.5" />}
             </button>
 
-            {/* Option 2: Ẩn đồng nghiệp */}
+            {/* Option 2: Hide colleagues */}
             <button
               type="button"
               className={`wd-pill-btn py-1 px-2.5 d-flex align-items-center gap-1.5 ${
@@ -700,10 +690,10 @@ export const AttendanceClock: React.FC = () => {
               }`}
               style={{ fontSize: '11px', height: '30px' }}
               onClick={() => setHideColleagues(!hideColleagues)}
-              title="Chỉ hiển thị các ca trực của riêng tài khoản này"
+              title={t('attendance.hide_peers_title')}
             >
               <UserCheck size={12} />
-              <span>Ẩn Đồng Nghiệp</span>
+              <span>{t('attendance.hide_peers_btn')}</span>
               {hideColleagues && <Check size={11} className="ms-0.5" />}
             </button>
 
@@ -720,7 +710,7 @@ export const AttendanceClock: React.FC = () => {
                 }}
               >
                 <RotateCcw size={11} />
-                <span>Hiện Tất Cả</span>
+                <span>{t('attendance.show_all_btn')}</span>
               </button>
             )}
           </div>
@@ -797,17 +787,17 @@ export const AttendanceClock: React.FC = () => {
                             <span className="wd-badge-blue font-mono">+{r.overtime_minutes}m</span>
                             {r.overrun_approval_status === 'APPROVED' && (
                               <span className="badge bg-success-subtle text-success border border-success" style={{ fontSize: '9px', fontWeight: 600 }}>
-                                Đã duyệt
+                                {t('attendance.ot_approved')}
                               </span>
                             )}
                             {r.overrun_approval_status === 'AUTO_APPROVED' && (
                               <span className="badge bg-info-subtle text-info border border-info" style={{ fontSize: '9px', fontWeight: 600 }}>
-                                Tự động
+                                {t('attendance.ot_auto')}
                               </span>
                             )}
                             {r.overrun_approval_status === 'PENDING_APPROVAL' && (
                               <span className="badge bg-warning-subtle text-warning-emphasis border border-warning" style={{ fontSize: '9px', fontWeight: 600 }}>
-                                Chờ duyệt
+                                {t('attendance.ot_pending')}
                               </span>
                             )}
                           </div>
@@ -833,10 +823,10 @@ export const AttendanceClock: React.FC = () => {
                     <div className="d-flex flex-column align-items-center justify-content-center text-muted">
                       <Filter size={28} className="text-secondary opacity-50 mb-2" />
                       <div className="fw-semibold text-dark mb-1" style={{ fontSize: '13px' }}>
-                        Không có bản ghi điểm danh nào phù hợp
+                        {t('attendance.empty_filtered')}
                       </div>
                       <div className="small mb-3" style={{ fontSize: '11px' }}>
-                        Thử tắt bộ lọc "Ẩn các ca cũ", "Ẩn đồng nghiệp" hoặc xóa từ khóa tìm kiếm.
+                        {t('attendance.empty_filtered_hint')}
                       </div>
                       <button
                         type="button"
@@ -848,7 +838,7 @@ export const AttendanceClock: React.FC = () => {
                           setSearchQuery('');
                         }}
                       >
-                        Bỏ Lọc & Hiện Tất Cả ({records.length} ca)
+                        {t('attendance.clear_filters_prefix')}{records.length} {t('attendance.clear_filters_suffix')}
                       </button>
                     </div>
                   </td>
@@ -880,8 +870,8 @@ export const AttendanceClock: React.FC = () => {
                 style={{ fontSize: '11px' }}
               >
                 {overtimeExtra <= 30
-                  ? 'Tự động phê duyệt (<= 30 phút)'
-                  : 'Chờ Trưởng khoa duyệt (> 30 phút)'}
+                  ? t('attendance.ot_auto_badge')
+                  : t('attendance.ot_head_badge')}
               </span>
             </div>
             <div className="d-flex gap-1 mb-2 flex-wrap">
@@ -893,7 +883,7 @@ export const AttendanceClock: React.FC = () => {
                   style={{ fontSize: '11.5px' }}
                   onClick={() => setOvertimeExtra(m)}
                 >
-                  +{m} phút
+                  +{m} {t('attendance.minute_unit')}
                 </button>
               ))}
             </div>
@@ -908,13 +898,13 @@ export const AttendanceClock: React.FC = () => {
           </div>
 
           <Form.Group className="mb-3">
-            <label className="wd-label">Lý Do Chuyên Môn Lâm Sàng</label>
+            <label className="wd-label">{t('attendance.reason_label')}</label>
             <div className="d-flex gap-1 mb-2 flex-wrap">
               {[
-                { label: 'CPR Ngừng Tuần Hoàn', full: 'Cấp cứu CPR / Ngừng tuần hoàn hô hấp' },
-                { label: 'Phẫu Thuật Kéo Dài', full: 'Phẫu thuật cấp cứu kéo dài ngoài giờ' },
-                { label: 'Bệnh Nhân Nguy Kịch', full: 'Bệnh nhân nặng nguy kịch đột xuất' },
-                { label: 'Bàn Giao Bedside SBAR', full: 'Bàn giao buồng bệnh Bedside SBAR cho ca sau' }
+                { label: t('attendance.preset_cpr_lbl'), full: t('attendance.preset_cpr_full') },
+                { label: t('attendance.preset_surg_lbl'), full: t('attendance.preset_surg_full') },
+                { label: t('attendance.preset_crit_lbl'), full: t('attendance.preset_crit_full') },
+                { label: t('attendance.preset_sbar_lbl'), full: t('attendance.default_sbar_reason') }
               ].map((r) => (
                 <button
                   key={r.label}
@@ -932,18 +922,18 @@ export const AttendanceClock: React.FC = () => {
               value={clockOutReason}
               onChange={(e) => setClockOutReason(e.target.value)}
               className="wd-input w-100"
-              placeholder="Nhập chi tiết lý do lâm sàng..."
+              placeholder={t('attendance.reason_placeholder')}
             />
           </Form.Group>
 
           <Form.Group className="mb-3">
-            <label className="wd-label">Mã Bệnh Án / Ca Mổ (Đối chiếu BHYT & Giám Định)</label>
+            <label className="wd-label">{t('attendance.case_ref_label')}</label>
             <input
               type="text"
               value={clockOutCaseRef}
               onChange={(e) => setClockOutCaseRef(e.target.value)}
               className="wd-input w-100 font-mono"
-              placeholder="VD: BA-2026-0812 hoặc PT-ICU-04"
+              placeholder={t('attendance.case_ref_placeholder')}
             />
           </Form.Group>
 

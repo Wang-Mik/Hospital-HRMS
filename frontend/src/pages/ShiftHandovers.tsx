@@ -231,7 +231,7 @@ export const ShiftHandovers: React.FC = () => {
       return (
         <span className="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle d-inline-flex align-items-center gap-1 px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
           <AlertTriangle size={11} />
-          <span>Hết Hiệu Lực (Stale)</span>
+          <span>{t('handovers.status_stale')}</span>
         </span>
       );
     }
@@ -253,7 +253,7 @@ export const ShiftHandovers: React.FC = () => {
       case 'CANCELLED':
         return (
           <span className="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle d-inline-flex align-items-center gap-1 px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
-            <span>Đã Hủy</span>
+            <span>{t('handovers.status_cancelled')}</span>
           </span>
         );
       case 'DRAFT':
@@ -560,7 +560,7 @@ export const ShiftHandovers: React.FC = () => {
                 <Alert variant="danger" className="small py-2 mb-3 d-flex align-items-center gap-2">
                   <AlertTriangle size={16} />
                   <span>
-                    Biên bản đã hết hiệu lực hoặc ca trực liên quan đã bị hủy/thay đổi ({selectedHandover.stale_reason || 'STALE'}). Không thể ký xác nhận trên biên bản cũ này.
+                    {t('handovers.stale_blocked_prefix')} ({selectedHandover.stale_reason || 'STALE'}). {t('handovers.stale_blocked_suffix')}
                   </span>
                 </Alert>
               )}
@@ -629,9 +629,9 @@ export const ShiftHandovers: React.FC = () => {
                     <div className="text-muted" style={{ fontSize: '11px' }}>{t('common.status', 'Trạng Thái Xác Nhận')}</div>
                     <div className="mt-0.5">
                       {selectedHandover.status === 'COMPLETED' ? (
-                        <span className="text-success fw-medium">Đã đối chiếu lâm sàng và ký nhận an toàn</span>
+                        <span className="text-success fw-medium">{t('handovers.detail_verified_msg')}</span>
                       ) : (
-                        <span className="text-warning-emphasis fw-medium">Đang chờ cán bộ ca sau đối chiếu và ký nhận</span>
+                        <span className="text-warning-emphasis fw-medium">{t('handovers.detail_waiting_msg')}</span>
                       )}
                     </div>
                   </Col>
@@ -832,8 +832,8 @@ export const ShiftHandovers: React.FC = () => {
                   onChange={(e) => setFormStatus(e.target.value as HandoverStatus)}
                   className="wd-select w-100"
                 >
-                  <option value="PENDING_SIGNATURE">{t('handovers.status_pending', 'Chờ Ký Nhận')} (Mặc định)</option>
-                  <option value="COMPLETED">{t('handovers.status_completed', 'Đã Hoàn Tất')} (Đã ký sổ giấy)</option>
+                  <option value="PENDING_SIGNATURE">{t('handovers.status_pending', 'Chờ Ký Nhận')} {t('handovers.opt_default_suffix')}</option>
+                  <option value="COMPLETED">{t('handovers.status_completed', 'Đã Hoàn Tất')} {t('handovers.opt_paper_suffix')}</option>
                 </select>
               </Col>
             </Row>
@@ -1003,20 +1003,16 @@ export const ShiftHandovers: React.FC = () => {
                   className="btn btn-sm btn-link text-primary p-0 text-decoration-none small fw-medium"
                   style={{ fontSize: '12px' }}
                   onClick={() => {
-                    const sbarTemplate =
-`[S - Tình Hình Hiện Tại]: Buồng bệnh ổn định, có ... bệnh nhân nặng đang thở máy.
-[B - Tiền Sử & Diễn Biến Ca]: Không có tai biến bất thường trong ca trực vừa qua.
-[A - Đánh Giá & Cảnh Báo]: Monitor phòng cấp cứu cần theo dõi sát huyết áp BN #...
-[R - Y Lệnh & Bàn Giao]: Ca sau tiếp tục truyền dịch và kiểm tra khí máu lúc 06:00.`;
+                    const sbarTemplate = t('handovers.sbar_template');
                     setCriticalNotes(prev => prev ? `${prev}\n\n${sbarTemplate}` : sbarTemplate);
                   }}
                 >
-                  + Chèn Mẫu Chuẩn SBAR (BYT)
+                  {t('handovers.insert_sbar_btn')}
                 </button>
               </div>
               <textarea
                 rows={5}
-                placeholder={t('handovers.notes_placeholder', 'Ghi nhận số lượng bệnh nhân nặng thở máy, các ca phẫu thuật cấp cứu cần theo dõi, thuốc đặc trị... Hoặc nhấn "+ Chèn Mẫu Chuẩn SBAR (BYT)"')}
+                placeholder={t('handovers.notes_placeholder')}
                 value={criticalNotes}
                 onChange={(e) => setCriticalNotes(e.target.value)}
                 className="wd-input w-100"
