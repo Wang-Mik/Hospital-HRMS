@@ -24,6 +24,7 @@ frontend/vite.config.d.ts
 .env
 .env.*
 !.env.example
+!.env.demo.example
 backend/.env
 frontend/.env
 
@@ -59,6 +60,7 @@ Desktop.ini
 # 6. Defense Media, Thesis Workspace & Temporary Tool Exports
 # ============================================================================
 vid/
+artifacts/demo/
 *.mp4
 *.mp3
 docs/master_plan_bao_ve_do_an_va_market_research.md

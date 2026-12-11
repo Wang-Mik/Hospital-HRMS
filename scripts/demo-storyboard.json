@@ -1,0 +1,149 @@
+{
+  "title": "Hospital HRMS - 13-Minute Online Thesis Defense Demo (Full English)",
+  "version": "1.1.0",
+  "defaultLanguage": "en",
+  "targetDurationMinutes": 13,
+  "viewport": { "width": 1920, "height": 1080 },
+  "modules": [
+    {
+      "id": 0,
+      "name": "Opening: English Parity & Real-Time Architecture",
+      "durationMs": 45000,
+      "beats": [
+        {
+          "id": "0.1-login-en",
+          "captionTitle": "Opening | Bilingual Switch & Authentication",
+          "captionText": "Activating Full-English UI parity (en-US) on deployed cloud web and signing in as Operations Admin (admin).",
+          "dwellMs": 20000,
+          "zoomTarget": "#main-content > div"
+        },
+        {
+          "id": "0.2-dashboard",
+          "captionTitle": "Opening | Real-Time Clinical Dashboard",
+          "captionText": "Live metrics pulled directly from MySQL/TiDB Cloud (zero synthetic stats): active staff, 24/7 ICU shifts, and compliance alerts.",
+          "dwellMs": 25000,
+          "zoomTarget": ".row.g-3"
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "name": "Module 1: Rapid Shift Scheduling & Calendar Governance",
+      "durationMs": 255000,
+      "beats": [
+        {
+          "id": "1.1-calendar-views",
+          "captionTitle": "Module 1 (Flow 1A) | Google Calendar 24/7 Parity",
+          "captionText": "Switching Week, Month, and Agenda views with overnight shift splitting (21:00 -> 07:00) and English clinical titles (Dr., MD, PhD, RN).",
+          "dwellMs": 60000,
+          "zoomTarget": ".gcal-view-area"
+        },
+        {
+          "id": "1.2-overrun-and-delegate",
+          "captionTitle": "Module 1 (Flow 1B) | Clinical Overrun & Ward Secretary Governance (Dept Head dr.b)",
+          "captionText": "Switching to Dept Head (dr.b): inspecting Appoint Ward Secretary delegation, extending shift via Cardiac Arrest CPR preset (+60m), and Reviewing Overruns.",
+          "dwellMs": 70000,
+          "zoomTarget": ".modal-content"
+        },
+        {
+          "id": "1.3-studio-single-batch",
+          "captionTitle": "Module 1 (Flow 1C-1) | Rapid Single & Recurring Batch Scheduling (Admin)",
+          "captionText": "HR full-width Roster Studio: role-aware shift slots, rest-rule validation, and fast recurring weekday batch setup.",
+          "dwellMs": 55000,
+          "zoomTarget": ".wd-card"
+        },
+        {
+          "id": "1.4-autorotate-benchmark",
+          "captionTitle": "Module 1 (Flow 1C-2) | 4-Phase Auto-Rotate & Strategy Benchmark (No Deliberate Review)",
+          "captionText": "Computing DEP-HSTC 24/7 rotation and jumping straight into Coverage Matrix, Workload & Fairness, and S0..S3 Scenario Benchmark Lab.",
+          "dwellMs": 70000,
+          "zoomTarget": ".table-responsive"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Module 2: Multi-Stage Surge Dispatch Command Center",
+      "durationMs": 270000,
+      "beats": [
+        {
+          "id": "2.1-surge-scoring",
+          "captionTitle": "Module 2 (Flow 2A) | 4-Pillar Suitability Scoring & Multi-Role Team",
+          "captionText": "Evaluating Standby, Specialty, Workload, Reliability pillars, Ranking Rationale, and Multi-Role Rapid Response Team + Decree 73 allowance.",
+          "dwellMs": 60000,
+          "zoomTarget": ".modal-content"
+        },
+        {
+          "id": "2.2-surge-fallback",
+          "captionTitle": "Module 2 (Flow 2B) | No-Answer Auto-Promotion Fallback",
+          "captionText": "Launching dispatch to Rank #1, logging 'No Answer', and observing automated fallback promotion to Standby Candidate #2.",
+          "dwellMs": 60000,
+          "zoomTarget": ".modal-content"
+        },
+        {
+          "id": "2.3-doctor-sla-banner",
+          "captionTitle": "Module 2 (Flow 2C) | Standby Responder Switch & Live 15-Min SLA Banner",
+          "captionText": "Switching live to promoted clinician (rn.f): viewing Live Red Alert Banner countdown and acknowledging within 15 minutes.",
+          "dwellMs": 60000,
+          "zoomTarget": "[role='alert']"
+        },
+        {
+          "id": "2.4-surge-escalate-team",
+          "captionTitle": "Module 2 (Flow 2D) | Cross-Dept Level 2 Escalation",
+          "captionText": "Returning to HR Cockpit: verifying responder confirmation and escalating Level 1 -> Level 2 cross-department standby pool.",
+          "dwellMs": 40000,
+          "zoomTarget": ".modal-content"
+        },
+        {
+          "id": "2.5-surge-analytics-resolve",
+          "captionTitle": "Module 2 (Flow 2E) | SLA Analytics Benchmark & Clean Session Close",
+          "captionText": "Confirming responder ETA in Admin Cockpit, comparing Algorithm vs Manual Phone Tree safety metrics, and resolving session cleanly.",
+          "dwellMs": 40000,
+          "zoomTarget": ".modal-content"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Module 3: Role-Weighted Clinical KPI Governance & RBAC",
+      "durationMs": 180000,
+      "beats": [
+        {
+          "id": "3.1-kpi-autocompute",
+          "captionTitle": "Module 3 (Flow 3A) | Automated Monthly KPI Computation",
+          "captionText": "Aggregating shift volume, on-time attendance %, and handover compliance % directly from hospital logs for DEP-HSTC.",
+          "dwellMs": 45000,
+          "zoomTarget": ".wd-table"
+        },
+        {
+          "id": "3.2-kpi-weights-safety",
+          "captionTitle": "Module 3 (Flow 3B) | Dynamic Role Weights & Safety-II Incident Taxonomy",
+          "captionText": "Comparing Physician vs Nurse weight matrices and testing blame-free Near-Miss (0 pts) vs Individual Negligence (-15 pts) live score drop.",
+          "dwellMs": 70000,
+          "zoomTarget": ".modal-content"
+        },
+        {
+          "id": "3.3-doctor-kpi-rbac",
+          "captionTitle": "Module 3 (Flow 3C) | Clinician Self-Service KPI & RBAC 403 Proof",
+          "captionText": "Doctor views personal Monthly KPI scorecard in /profile and verifies 403 Forbidden isolation on privileged HR/Payroll endpoints.",
+          "dwellMs": 65000,
+          "zoomTarget": ".wd-card"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Closing: Clean Online State & Architecture Recap",
+      "durationMs": 30000,
+      "beats": [
+        {
+          "id": "4.1-wrapup",
+          "captionTitle": "Closing | Verification Summary & Non-Destructive Cleanup",
+          "captionText": "Temporary demo dispatches resolved cleanly; returning to Dashboard with 0 HTTP 5xx and 0 Console JS errors.",
+          "dwellMs": 30000,
+          "zoomTarget": ".wd-card"
+        }
+      ]
+    }
+  ]
+}

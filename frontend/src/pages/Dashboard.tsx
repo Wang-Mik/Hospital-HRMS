@@ -397,7 +397,7 @@ export const Dashboard: React.FC = () => {
             </div>
           </Col>
 
-          {/* RIGHT COLUMN: Broadcast Feed & Compensation Summary */}
+          {/* RIGHT COLUMN: Broadcast Feed & Quick Shortcuts */}
           <Col lg={5} xl={4}>
             {/* Card: Announcements */}
             <Card className="wd-card mb-4">
@@ -438,28 +438,6 @@ export const Dashboard: React.FC = () => {
                   </Link>
                   <Link to="/admin?tab=broadcast" className="btn btn-sm btn-outline-primary py-0.5 px-2" style={{ fontSize: '11.5px' }}>
                     {t('dashboard.publish_notice', 'Phát thông báo')}
-                  </Link>
-                </div>
-              </Card.Body>
-            </Card>
-
-            {/* Card: Payroll Fund Summary */}
-            <Card className="wd-card mb-4">
-              <Card.Header className="wd-card-header">
-                <span className="wd-card-title">{t('dashboard.payroll_summary_title', 'Quỹ Lương & Đãi Ngộ Cán Bộ')}</span>
-              </Card.Header>
-              <Card.Body className="p-3">
-                <div className="p-3 bg-light rounded-2 border mb-3">
-                  <div className="text-muted small mb-1">{t('dashboard.total_net_payroll', 'Tổng Lũy Kế Chi Lương Thực Nhận')}</div>
-                  <div className="h4 fw-bold text-success mb-1">
-                    {new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-US', { style: 'currency', currency: 'VND' }).format(Number(kpis.total_disbursed_vnd || 0))}
-                  </div>
-                  <div className="text-muted small">{t('dashboard.payroll_hours_note', 'Quy chuẩn 176 giờ làm việc / tháng tiêu chuẩn Việt Nam')}</div>
-                </div>
-
-                <div className="d-flex align-items-center justify-content-between">
-                  <Link to="/payroll" className="text-decoration-none fw-semibold text-primary small">
-                    {t('dashboard.manage_payroll_btn', 'Quản lý kỳ lương & phiếu lương')} &gt;
                   </Link>
                 </div>
               </Card.Body>
