@@ -116,6 +116,29 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     requires_handover: false
   });
 
+  // Keep Single Shift and Batch Staff selectors in sync whenever department filter or employee list updates
+  const resolveValidStaffId = (currentId: string) => {
+    if (modalEmployees.length === 0) return currentId;
+    return modalEmployees.some((e: any) => e.employee_code === currentId)
+      ? currentId
+      : modalEmployees[0].employee_code;
+  };
+
+  useEffect(() => {
+    if (modalEmployees.length === 0) return;
+    const firstCode = modalEmployees[0].employee_code;
+    setCreateForm((prev) =>
+      modalEmployees.some((e: any) => e.employee_code === prev.staff_id)
+        ? prev
+        : { ...prev, staff_id: firstCode }
+    );
+    setBatchForm((prev) =>
+      modalEmployees.some((e: any) => e.employee_code === prev.staff_id)
+        ? prev
+        : { ...prev, staff_id: firstCode }
+    );
+  }, [modalEmployees]);
+
   const [rotateForm, setRotateForm] = useState({
     rotation_model: '3CA_4KIP' as '3CA_4KIP' | '2CA_3KIP',
     department_code: resolvedDefaultDept,
@@ -289,13 +312,14 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     }
     const fullEnd = `${endDateStr} ${createForm.end_time}:00`;
 
-    const assignedEmp = employees.find((emp: any) => emp.employee_code === createForm.staff_id);
+    const effectiveStaffId = resolveValidStaffId(createForm.staff_id);
+    const assignedEmp = employees.find((emp: any) => emp.employee_code === effectiveStaffId);
     const actualDeptCode = assignedEmp?.department_code || resolvedDefaultDept;
 
     try {
       setIsSubmitting(true);
       await shiftApi.create({
-        staff_id: createForm.staff_id,
+        staff_id: effectiveStaffId,
         department_code: actualDeptCode,
         start_time: fullStart,
         end_time: fullEnd,
@@ -346,13 +370,14 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
       return;
     }
 
-    const assignedEmp = employees.find((emp: any) => emp.employee_code === batchForm.staff_id);
+    const effectiveStaffId = resolveValidStaffId(batchForm.staff_id);
+    const assignedEmp = employees.find((emp: any) => emp.employee_code === effectiveStaffId);
     const actualDeptCode = assignedEmp?.department_code || resolvedDefaultDept;
 
     try {
       setIsSubmitting(true);
       const res = await shiftApi.createBatch({
-        staff_id: batchForm.staff_id,
+        staff_id: effectiveStaffId,
         department_code: actualDeptCode,
         work_type: batchForm.work_type,
         start_date: batchForm.start_date,
