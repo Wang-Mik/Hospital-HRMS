@@ -35,6 +35,63 @@ import {
   countMatchingDays
 } from '../constants/shiftCategories';
 
+const DEPT_ROTATE_PRESETS: Record<
+  string,
+  {
+    model: '3CA_4KIP' | '2CA_3KIP' | 'HYBRID_OFFICE_NIGHT';
+    min_doctors: number;
+    min_nurses: number;
+    min_technicians: number;
+    night_slot_mode?: 'NIGHT_21_07' | 'NIGHT_1630_0730';
+    weekend_24h?: boolean;
+  }
+> = {
+  'DEP-CDHA': {
+    model: 'HYBRID_OFFICE_NIGHT',
+    min_doctors: 0,
+    min_nurses: 0,
+    min_technicians: 1,
+    night_slot_mode: 'NIGHT_1630_0730',
+    weekend_24h: true
+  },
+  'DEP-NOI': {
+    model: 'HYBRID_OFFICE_NIGHT',
+    min_doctors: 1,
+    min_nurses: 2,
+    min_technicians: 0,
+    night_slot_mode: 'NIGHT_1630_0730',
+    weekend_24h: true
+  },
+  'DEP-NGOAI': {
+    model: 'HYBRID_OFFICE_NIGHT',
+    min_doctors: 1,
+    min_nurses: 2,
+    min_technicians: 0,
+    night_slot_mode: 'NIGHT_1630_0730',
+    weekend_24h: true
+  },
+  'DEP-SANNHI': {
+    model: 'HYBRID_OFFICE_NIGHT',
+    min_doctors: 1,
+    min_nurses: 2,
+    min_technicians: 0,
+    night_slot_mode: 'NIGHT_1630_0730',
+    weekend_24h: true
+  },
+  'DEP-KHB': {
+    model: 'HYBRID_OFFICE_NIGHT',
+    min_doctors: 1,
+    min_nurses: 1,
+    min_technicians: 0,
+    night_slot_mode: 'NIGHT_21_07',
+    weekend_24h: false
+  },
+  'DEP-HSTC': { model: '3CA_4KIP', min_doctors: 1, min_nurses: 2, min_technicians: 0 },
+  'DEP-CC-HSTC': { model: '3CA_4KIP', min_doctors: 1, min_nurses: 2, min_technicians: 0 },
+  'DEP-EMERG': { model: '3CA_4KIP', min_doctors: 1, min_nurses: 2, min_technicians: 0 },
+  'DEP-ICU': { model: '3CA_4KIP', min_doctors: 1, min_nurses: 2, min_technicians: 0 }
+};
+
 export interface RosterStudioWorkspaceProps {
   isModalMode?: boolean;
   defaultStaffId?: string;
@@ -113,8 +170,11 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     days_of_week: [1, 2, 3, 4, 5],
     custom_start: '07:30',
     custom_end: '16:30',
-    requires_handover: false
+    requires_handover: false,
+    exclude_dates: [] as string[],
+    enforce_post_night_rest: true
   });
+  const [batchExcludeInput, setBatchExcludeInput] = useState<string>(todayStr);
 
   // Keep Single Shift and Batch Staff selectors in sync whenever department filter or employee list updates
   const resolveValidStaffId = (currentId: string) => {
@@ -140,15 +200,20 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
   }, [modalEmployees]);
 
   const [rotateForm, setRotateForm] = useState({
-    rotation_model: '3CA_4KIP' as '3CA_4KIP' | '2CA_3KIP',
+    rotation_model: '3CA_4KIP' as '3CA_4KIP' | '2CA_3KIP' | 'HYBRID_OFFICE_NIGHT',
     department_code: resolvedDefaultDept,
     start_date: todayStr,
     end_date: offsetDateString(todayStr, 28),
     min_doctors: 1,
     min_nurses: 1,
     min_technicians: 0,
-    enable_auto_backfill: true
+    enable_auto_backfill: true,
+    hybrid_night_slot_mode: 'NIGHT_1630_0730' as 'NIGHT_21_07' | 'NIGHT_1630_0730',
+    hybrid_weekend_24h: true,
+    hybrid_min_day_office: 1,
+    exclude_dates: [] as string[]
   });
+  const [rotateExcludeInput, setRotateExcludeInput] = useState<string>(todayStr);
 
   const [selectedStaffForRotate, setSelectedStaffForRotate] = useState<string[]>([]);
   const [rotatePreviewData, setRotatePreviewData] = useState<any | null>(null);
@@ -246,8 +311,20 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
   }, [rotatePreviewData, previewFilterSearch]);
 
   const batchPreviewCount = useMemo(() => {
-    return countMatchingDays(batchForm.start_date, batchForm.end_date, batchForm.days_of_week);
-  }, [batchForm.start_date, batchForm.end_date, batchForm.days_of_week]);
+    const rawCount = countMatchingDays(batchForm.start_date, batchForm.end_date, batchForm.days_of_week);
+    if (!batchForm.exclude_dates || batchForm.exclude_dates.length === 0) return rawCount;
+    const dowSet = new Set(batchForm.days_of_week);
+    let excludedMatching = 0;
+    for (const dt of batchForm.exclude_dates) {
+      if (dt >= batchForm.start_date && dt <= batchForm.end_date) {
+        const dObj = parseDateYMD(dt);
+        if (!isNaN(dObj.getTime()) && dowSet.has(dObj.getDay())) {
+          excludedMatching += 1;
+        }
+      }
+    }
+    return Math.max(0, rawCount - excludedMatching);
+  }, [batchForm.start_date, batchForm.end_date, batchForm.days_of_week, batchForm.exclude_dates]);
 
   useEffect(() => {
     if (isDeptHeadLocked && resolvedDefaultDept) {
@@ -385,16 +462,26 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
         days_of_week: batchForm.days_of_week,
         requires_handover: batchForm.requires_handover,
         custom_start_time: batchForm.work_type === 'CUSTOM' ? batchForm.custom_start : undefined,
-        custom_end_time: batchForm.work_type === 'CUSTOM' ? batchForm.custom_end : undefined
+        custom_end_time: batchForm.work_type === 'CUSTOM' ? batchForm.custom_end : undefined,
+        exclude_dates: batchForm.exclude_dates,
+        enforce_post_night_rest: batchForm.enforce_post_night_rest
       });
 
       await queryClient.invalidateQueries({ queryKey: ['shifts'] });
       const createdCount = res.data?.created_count ?? res.created_count ?? 0;
       const conflictsCount = res.data?.conflicts_count ?? res.conflicts_count ?? 0;
+      const breakdown = res.data?.breakdown || res.breakdown || {};
 
       let msg = `${t('roster.studio.batch_ok_prefix')} ${createdCount} ${t('roster.studio.batch_ok_suffix')}`;
       if (conflictsCount > 0) {
-        msg += ` (${conflictsCount} ${t('roster.studio.batch_conflicts_prefix')})`;
+        const parts: string[] = [];
+        if (breakdown.rest_off_count > 0) parts.push(`${breakdown.rest_off_count} ${t('roster.studio.batch_bk_rest')}`);
+        if (breakdown.excluded_date_count > 0) parts.push(`${breakdown.excluded_date_count} ${t('roster.studio.batch_bk_excl')}`);
+        if (breakdown.leave_count > 0) parts.push(`${breakdown.leave_count} ${t('roster.studio.batch_bk_leave')}`);
+        if (breakdown.overlap_count > 0) parts.push(`${breakdown.overlap_count} ${t('roster.studio.batch_bk_ov')}`);
+        msg += parts.length > 0
+          ? ` (${conflictsCount} ${t('roster.studio.batch_conflicts_prefix')}: ${parts.join(', ')})`
+          : ` (${conflictsCount} ${t('roster.studio.batch_conflicts_prefix')})`;
       }
       setFormSuccess(msg);
       if (isModalMode && onClose) {
@@ -426,13 +513,27 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     setFormError(null);
     setFormSuccess(null);
 
-    const minRequired = rotateForm.rotation_model === '2CA_3KIP' ? 3 : 4;
+    const minRequired =
+      rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT'
+        ? 2
+        : rotateForm.rotation_model === '2CA_3KIP'
+          ? 3
+          : 4;
     if (selectedStaffForRotate.length < minRequired) {
       setFormError(
         `${t('roster.studio.err_min_staff_prefix')} ${minRequired} ${t('roster.studio.err_min_staff_suffix')}`
       );
       return;
     }
+
+    const hybridPayload =
+      rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT'
+        ? {
+            night_slot_mode: rotateForm.hybrid_night_slot_mode,
+            weekend_24h: rotateForm.hybrid_weekend_24h,
+            min_day_office: rotateForm.hybrid_min_day_office
+          }
+        : undefined;
 
     try {
       setIsGeneratingPreview(true);
@@ -447,6 +548,8 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
         min_technicians: rotateForm.min_technicians,
         enable_auto_backfill: rotateForm.enable_auto_backfill,
         policy_constraints: buildCleanPolicyPayload(),
+        exclude_dates: rotateForm.exclude_dates,
+        hybrid_config: hybridPayload,
         include_benchmark: true,
         preview_only: true
       });
@@ -483,6 +586,15 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
         min_technicians: rotateForm.min_technicians,
         custom_shifts: customShifts,
         policy_constraints: buildCleanPolicyPayload(),
+        exclude_dates: rotateForm.exclude_dates,
+        hybrid_config:
+          rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT'
+            ? {
+                night_slot_mode: rotateForm.hybrid_night_slot_mode,
+                weekend_24h: rotateForm.hybrid_weekend_24h,
+                min_day_office: rotateForm.hybrid_min_day_office
+              }
+            : undefined,
         expected_shift_count_snapshot: rotatePreviewData?.snapshot_token || null
       });
     } finally {
@@ -568,6 +680,15 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
         min_technicians: rotateForm.min_technicians,
         enable_auto_backfill: rotateForm.enable_auto_backfill,
         policy_constraints: buildCleanPolicyPayload(),
+        exclude_dates: rotateForm.exclude_dates,
+        hybrid_config:
+          rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT'
+            ? {
+                night_slot_mode: rotateForm.hybrid_night_slot_mode,
+                weekend_24h: rotateForm.hybrid_weekend_24h,
+                min_day_office: rotateForm.hybrid_min_day_office
+              }
+            : undefined,
         expected_shift_count_snapshot: rotatePreviewData?.snapshot_token || null,
         deliberate_review_meta: {
           approved_count: shiftsList.length,
@@ -597,6 +718,71 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const renderExcludeDatesPicker = (
+    datesList: string[],
+    inputValue: string,
+    setInputValue: (val: string) => void,
+    onUpdateDates: (next: string[]) => void,
+    idSuffix: string
+  ) => {
+    const normalizedDates = Array.isArray(datesList) ? datesList : [];
+    const handleAddDate = () => {
+      const cleaned = String(inputValue || '').trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(cleaned) || normalizedDates.includes(cleaned)) return;
+      onUpdateDates([...normalizedDates, cleaned].sort());
+    };
+
+    return (
+      <div className="p-2.5 rounded-2 border bg-light d-flex flex-column gap-2" data-testid={`exclude-dates-${idSuffix}`}>
+        <Form.Label className="fw-semibold small text-dark mb-0" style={{ fontSize: '12px' }}>
+          {t('roster.studio.batch_exclude_label')}
+        </Form.Label>
+        <div className="d-flex gap-2 align-items-center">
+          <Form.Control
+            type="date"
+            size="sm"
+            value={inputValue}
+            onChange={(e) => setInputValue(e.target.value)}
+            style={{ maxWidth: '180px', fontSize: '12px' }}
+            aria-label={`${t('roster.studio.batch_exclude_label')} (${idSuffix})`}
+          />
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-primary"
+            style={{ fontSize: '12px' }}
+            onClick={handleAddDate}
+          >
+            {t('roster.studio.batch_exclude_add')}
+          </button>
+        </div>
+        {normalizedDates.length === 0 ? (
+          <div className="text-muted" style={{ fontSize: '11px' }}>
+            {t('roster.studio.batch_exclude_empty')}
+          </div>
+        ) : (
+          <div className="d-flex flex-wrap gap-1.5">
+            {normalizedDates.map((dStr) => (
+              <span
+                key={dStr}
+                className="badge bg-warning-subtle text-dark border border-warning d-inline-flex align-items-center gap-1 font-mono"
+                style={{ fontSize: '11px' }}
+              >
+                <span>{dStr}</span>
+                <button
+                  type="button"
+                  className="btn-close"
+                  style={{ fontSize: '7px' }}
+                  aria-label={`Remove excluded date ${dStr}`}
+                  onClick={() => onUpdateDates(normalizedDates.filter((item) => item !== dStr))}
+                />
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -1109,6 +1295,14 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                 </div>
               </div>
 
+              {renderExcludeDatesPicker(
+                batchForm.exclude_dates,
+                batchExcludeInput,
+                setBatchExcludeInput,
+                (next) => setBatchForm((prev) => ({ ...prev, exclude_dates: next })),
+                isModalMode ? 'batch-modal' : 'batch-hr'
+              )}
+
               <div className="p-2.5 rounded-2 border bg-light text-secondary d-flex align-items-center gap-2" style={{ fontSize: '12.5px' }}>
                 <CalendarDays size={16} className="text-primary flex-shrink-0" />
                 <span>
@@ -1116,6 +1310,15 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                   <strong className="text-primary">{batchPreviewCount}</strong> {t('roster.studio.batch_summary_3')}
                 </span>
               </div>
+
+              <Form.Check
+                type="checkbox"
+                id={`post-night-rest-batch-${isModalMode ? 'modal' : 'hr'}`}
+                label={t('roster.studio.batch_rest_skip_label')}
+                checked={batchForm.enforce_post_night_rest}
+                onChange={(e) => setBatchForm({ ...batchForm, enforce_post_night_rest: e.target.checked })}
+                className="small text-dark"
+              />
 
               <Form.Check
                 type="checkbox"
@@ -1178,7 +1381,14 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                     style={{ fontSize: '11px' }}
                     onClick={() => {
                       skipNextPreviewResetRef.current = true;
-                      setRotateForm(restoredDraft.rotateForm);
+                      setRotateForm((prev) => ({
+                        ...prev,
+                        ...restoredDraft.rotateForm,
+                        hybrid_night_slot_mode: restoredDraft.rotateForm.hybrid_night_slot_mode || 'NIGHT_1630_0730',
+                        hybrid_weekend_24h: restoredDraft.rotateForm.hybrid_weekend_24h ?? true,
+                        hybrid_min_day_office: restoredDraft.rotateForm.hybrid_min_day_office ?? 1,
+                        exclude_dates: restoredDraft.rotateForm.exclude_dates || []
+                      }));
                       setPolicyConstraints(restoredDraft.policyConstraints);
                       setSelectedStaffForRotate(restoredDraft.selectedStaffForRotate);
                       setRotatePreviewData(restoredDraft.rotatePreviewData);
@@ -1216,6 +1426,8 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       <span className="badge bg-primary-subtle text-primary border border-primary-subtle" style={{ fontSize: '11px' }}>
                         {rotatePreviewData.rotation_model === '2CA_3KIP'
                           ? t('roster.studio.model_2ca')
+                          : rotatePreviewData.rotation_model === 'HYBRID_OFFICE_NIGHT'
+                          ? t('roster.studio.model_hybrid')
                           : t('roster.studio.model_3ca')}
                       </span>
                       <span className="badge bg-light text-secondary border font-mono" style={{ fontSize: '11px' }}>
@@ -1272,7 +1484,11 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                           {rotatePreviewData.shifts?.length || rotatePreviewData.count || 0} {t('roster.studio.shift_unit')}
                         </div>
                         <div className="text-muted font-mono" style={{ fontSize: '10px' }}>
-                          {rotatePreviewData.rotation_model === '2CA_3KIP' ? t('roster.studio.model_2ca_sub') : t('roster.studio.model_3ca_sub')}
+                          {rotatePreviewData.rotation_model === '2CA_3KIP'
+                            ? t('roster.studio.model_2ca_sub')
+                            : rotatePreviewData.rotation_model === 'HYBRID_OFFICE_NIGHT'
+                            ? t('roster.studio.model_hybrid_sub')
+                            : t('roster.studio.model_3ca_sub')}
                         </div>
                       </div>
                     </div>
@@ -1394,6 +1610,11 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                               <th>{t('roster.studio.cov_day_shift')}</th>
                               <th>{t('roster.studio.cov_night_shift')}</th>
                             </>
+                          ) : rotatePreviewData.rotation_model === 'HYBRID_OFFICE_NIGHT' ? (
+                            <>
+                              <th>{t('roster.studio.cov_office_col')}</th>
+                              <th>{t('roster.studio.cov_duty_col')}</th>
+                            </>
                           ) : (
                             <>
                               <th>{t('roster.studio.cov_ca1')}</th>
@@ -1407,10 +1628,24 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         {(rotatePreviewData.coverage_matrix || []).map((day: any) => (
                           <tr key={day.date}>
                             <td className="font-mono fw-semibold">
-                              {day.date}{' '}
-                              {day.is_weekend ? (
-                                <span className="badge bg-light text-secondary border ms-1">{t('roster.studio.cov_weekend')}</span>
-                              ) : null}
+                              <div>{day.date}</div>
+                              <div className="d-flex flex-wrap gap-1 mt-0.5">
+                                {day.is_weekend ? (
+                                  <span className="badge bg-light text-secondary border" style={{ fontSize: '9.5px' }}>
+                                    {t('roster.studio.cov_weekend')}
+                                  </span>
+                                ) : null}
+                                {day.is_excluded_date ? (
+                                  <span className="badge bg-warning-subtle text-dark border border-warning" style={{ fontSize: '9.5px' }}>
+                                    OFF
+                                  </span>
+                                ) : null}
+                                {day.post_night_off_count > 0 ? (
+                                  <span className="badge bg-info-subtle text-dark border border-info-subtle" style={{ fontSize: '9.5px' }}>
+                                    {t('roster.studio.wl_ra_truc')}: {day.post_night_off_count}
+                                  </span>
+                                ) : null}
+                              </div>
                             </td>
                             {(day.slots || []).map((sl: any) => {
                               const bg =
@@ -1455,8 +1690,17 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         <tr>
                           <th>{t('roster.studio.wl_staff')}</th>
                           <th>{t('roster.studio.wl_role')}</th>
-                          <th className="text-center">{t('roster.studio.wl_morning')}</th>
-                          <th className="text-center">{t('roster.studio.wl_afternoon')}</th>
+                          {rotatePreviewData.rotation_model === 'HYBRID_OFFICE_NIGHT' ? (
+                            <>
+                              <th className="text-center">{t('roster.studio.wl_office')}</th>
+                              <th className="text-center">{t('roster.studio.wl_ra_truc')}</th>
+                            </>
+                          ) : (
+                            <>
+                              <th className="text-center">{t('roster.studio.wl_morning')}</th>
+                              <th className="text-center">{t('roster.studio.wl_afternoon')}</th>
+                            </>
+                          )}
                           <th className="text-center">{t('roster.studio.wl_night')}</th>
                           <th className="text-center">{t('roster.studio.wl_weekend')}</th>
                           <th className="text-center">{t('roster.studio.wl_backfill')}</th>
@@ -1476,8 +1720,17 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                             <td>
                               <span className="badge bg-light text-secondary border">{w.role}</span>
                             </td>
-                            <td className="text-center font-mono">{w.morning_shifts}</td>
-                            <td className="text-center font-mono">{w.afternoon_shifts}</td>
+                            {rotatePreviewData.rotation_model === 'HYBRID_OFFICE_NIGHT' ? (
+                              <>
+                                <td className="text-center font-mono">{w.office_shifts || 0}</td>
+                                <td className="text-center font-mono text-secondary">{w.post_night_off_days || 0}</td>
+                              </>
+                            ) : (
+                              <>
+                                <td className="text-center font-mono">{w.morning_shifts}</td>
+                                <td className="text-center font-mono">{w.afternoon_shifts}</td>
+                              </>
+                            )}
                             <td className="text-center font-mono fw-semibold text-primary">{w.night_shifts}</td>
                             <td className="text-center font-mono">{w.weekend_shifts}</td>
                             <td className="text-center font-mono">{w.backfill_shifts}</td>
@@ -1592,6 +1845,24 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                             {t('roster.studio.model_2ca_desc')}
                           </div>
                         </button>
+
+                        <button
+                          type="button"
+                          className={`btn btn-sm flex-fill text-start p-2.5 rounded-2 border ${
+                            rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT'
+                              ? 'border-primary bg-primary-subtle text-primary fw-semibold'
+                              : 'bg-white text-dark'
+                          }`}
+                          onClick={() => setRotateForm({ ...rotateForm, rotation_model: 'HYBRID_OFFICE_NIGHT' })}
+                        >
+                          <div className="d-flex align-items-center justify-content-between mb-1">
+                            <span style={{ fontSize: '13px' }}>{t('roster.studio.model_hybrid_title')}</span>
+                            {rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT' && <Check size={14} className="text-primary" />}
+                          </div>
+                          <div className="small text-muted fw-normal" style={{ fontSize: '11px', lineHeight: '1.4' }}>
+                            {t('roster.studio.model_hybrid_desc')}
+                          </div>
+                        </button>
                       </div>
                     </Form.Group>
 
@@ -1604,7 +1875,25 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                           </Form.Label>
                           <Form.Select
                             value={rotateForm.department_code}
-                            onChange={(e) => setRotateForm({ ...rotateForm, department_code: e.target.value })}
+                            onChange={(e) => {
+                              const nextDept = e.target.value;
+                              const preset = DEPT_ROTATE_PRESETS[nextDept];
+                              if (preset) {
+                                setRotateForm((prev) => ({
+                                  ...prev,
+                                  department_code: nextDept,
+                                  rotation_model: preset.model,
+                                  min_doctors: preset.min_doctors,
+                                  min_nurses: preset.min_nurses,
+                                  min_technicians: preset.min_technicians,
+                                  hybrid_night_slot_mode: preset.night_slot_mode || prev.hybrid_night_slot_mode,
+                                  hybrid_weekend_24h:
+                                    preset.weekend_24h !== undefined ? preset.weekend_24h : prev.hybrid_weekend_24h
+                                }));
+                              } else {
+                                setRotateForm((prev) => ({ ...prev, department_code: nextDept }));
+                              }
+                            }}
                             disabled={isDeptHeadLocked}
                             required
                             style={{ fontSize: '13px' }}
@@ -1713,6 +2002,70 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         style={{ fontSize: '11.5px' }}
                       />
                     </div>
+
+                    {rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT' && (
+                      <div className="p-2.5 rounded-2 border bg-white d-flex flex-column gap-2" data-testid="hybrid-config-box">
+                        <div className="fw-semibold text-primary small" style={{ fontSize: '12px' }}>
+                          {t('roster.studio.hybrid_cfg_title')}
+                        </div>
+                        <div className="row g-2">
+                          <div className="col-md-8">
+                            <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
+                              {t('roster.studio.hybrid_night_slot')}
+                            </Form.Label>
+                            <Form.Select
+                              size="sm"
+                              value={rotateForm.hybrid_night_slot_mode}
+                              onChange={(e) =>
+                                setRotateForm({
+                                  ...rotateForm,
+                                  hybrid_night_slot_mode: e.target.value as 'NIGHT_21_07' | 'NIGHT_1630_0730'
+                                })
+                              }
+                            >
+                              <option value="NIGHT_1630_0730">{t('roster.studio.hybrid_night_1630')}</option>
+                              <option value="NIGHT_21_07">{t('roster.studio.hybrid_night_21')}</option>
+                            </Form.Select>
+                          </div>
+                          <div className="col-md-4">
+                            <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
+                              {t('roster.studio.hybrid_min_day')}
+                            </Form.Label>
+                            <Form.Control
+                              type="number"
+                              min={0}
+                              max={20}
+                              size="sm"
+                              value={rotateForm.hybrid_min_day_office}
+                              onChange={(e) =>
+                                setRotateForm({
+                                  ...rotateForm,
+                                  hybrid_min_day_office: Math.max(0, Number(e.target.value) || 0)
+                                })
+                              }
+                              className="font-mono"
+                            />
+                          </div>
+                        </div>
+                        <Form.Check
+                          type="checkbox"
+                          id={`hybrid-weekend-24h-${isModalMode ? 'modal' : 'hr'}`}
+                          label={t('roster.studio.hybrid_weekend_24h')}
+                          checked={rotateForm.hybrid_weekend_24h}
+                          onChange={(e) => setRotateForm({ ...rotateForm, hybrid_weekend_24h: e.target.checked })}
+                          className="small text-dark"
+                          style={{ fontSize: '11.5px' }}
+                        />
+                      </div>
+                    )}
+
+                    {renderExcludeDatesPicker(
+                      rotateForm.exclude_dates,
+                      rotateExcludeInput,
+                      setRotateExcludeInput,
+                      (next) => setRotateForm((prev) => ({ ...prev, exclude_dates: next })),
+                      isModalMode ? 'rotate-modal' : 'rotate-hr'
+                    )}
 
                     <div className="p-2.5 rounded-2 border bg-light d-flex flex-column gap-2">
                       <div className="fw-semibold text-dark small" style={{ fontSize: '12px' }}>
@@ -1943,12 +2296,16 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                         <span>
                           {rotateForm.rotation_model === '2CA_3KIP'
                             ? t('roster.studio.card_2ca_title')
+                            : rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT'
+                            ? t('roster.studio.model_hybrid_title')
                             : t('roster.studio.card_3ca_title')}
                         </span>
                       </div>
                       <div className="text-muted small" style={{ fontSize: '11.5px', lineHeight: '1.5' }}>
                         {rotateForm.rotation_model === '2CA_3KIP'
                           ? t('roster.studio.card_2ca_desc')
+                          : rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT'
+                          ? t('roster.studio.model_hybrid_desc')
                           : t('roster.studio.card_3ca_desc')}
                       </div>
                     </div>

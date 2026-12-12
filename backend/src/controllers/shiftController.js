@@ -179,7 +179,9 @@ export const shiftController = {
         shift_type,
         on_call_tier,
         team_code,
-        requires_handover
+        requires_handover,
+        exclude_dates,
+        enforce_post_night_rest
       } = req.body;
 
       if (!staff_id || !start_date || !end_date) {
@@ -202,12 +204,15 @@ export const shiftController = {
         shift_type,
         on_call_tier,
         team_code,
-        requires_handover
+        requires_handover,
+        exclude_dates,
+        enforce_post_night_rest
       });
 
+      const bd = result.breakdown || {};
       return res.status(201).json({
         success: true,
-        message: `Đã phân bổ thành công ${result.count} buổi làm việc (Bỏ qua ${result.conflicts_count} buổi trùng lịch).`,
+        message: `Đã phân bổ thành công ${result.count} buổi làm việc (Bỏ qua ${result.conflicts_count} buổi: ${bd.rest_off_count || 0} nghỉ ra trực 24h, ${bd.excluded_date_count || 0} ngày loại trừ, ${bd.leave_count || 0} nghỉ phép, ${bd.overlap_count || 0} trùng giờ).`,
         data: result
       });
     } catch (error) {
@@ -243,7 +248,9 @@ export const shiftController = {
         custom_shifts = null,
         policy_constraints = null,
         deliberate_review_meta = null,
-        expected_shift_count_snapshot = null
+        expected_shift_count_snapshot = null,
+        exclude_dates = [],
+        hybrid_config = null
       } = req.body;
       const dept = department_code || department_id;
       if (!dept || !start_date || !end_date) {
@@ -283,6 +290,8 @@ export const shiftController = {
         policy_constraints,
         deliberate_review_meta,
         expected_shift_count_snapshot,
+        exclude_dates,
+        hybrid_config,
         actor: req.user
       });
 

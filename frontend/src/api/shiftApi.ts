@@ -17,6 +17,8 @@ export interface BatchSchedulePayload {
   on_call_tier?: OnCallTier;
   team_code?: TeamCode;
   requires_handover?: boolean;
+  exclude_dates?: string[];
+  enforce_post_night_rest?: boolean;
 }
 
 export interface FillGapCandidate {
@@ -136,13 +138,19 @@ export const shiftApi = {
     end_date: string;
     teams?: Record<string, string[]>;
     staff_ids?: string[];
-    rotation_model?: '3CA_4KIP' | '2CA_3KIP';
+    rotation_model?: '3CA_4KIP' | '2CA_3KIP' | 'HYBRID_OFFICE_NIGHT';
     preview_only?: boolean;
     min_doctors?: number;
     min_nurses?: number;
     min_technicians?: number;
     enable_auto_backfill?: boolean;
     include_benchmark?: boolean;
+    exclude_dates?: string[];
+    hybrid_config?: {
+      night_slot_mode?: 'NIGHT_21_07' | 'NIGHT_1630_0730';
+      weekend_24h?: boolean;
+      min_day_office?: number;
+    };
     custom_shifts?: Array<{
       staff_id: string;
       start_time: string;
@@ -174,12 +182,14 @@ export const shiftApi = {
     department_code: string;
     start_date: string;
     end_date: string;
-    rotation_model?: '3CA_4KIP' | '2CA_3KIP';
+    rotation_model?: '3CA_4KIP' | '2CA_3KIP' | 'HYBRID_OFFICE_NIGHT';
     min_doctors?: number;
     min_nurses?: number;
     min_technicians?: number;
     custom_shifts: any[];
     policy_constraints?: any;
+    exclude_dates?: string[];
+    hybrid_config?: any;
     expected_shift_count_snapshot?: string | null;
   }) => {
     const res = await axiosClient.post('/shifts/validate-draft', data);

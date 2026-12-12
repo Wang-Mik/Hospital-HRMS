@@ -4,7 +4,8 @@ import {
   optimizeClinicalRoster,
   validateCustomDraftRoster,
   buildAutoShiftTemplates,
-  CLINICAL_LICENSE_ROLES
+  CLINICAL_LICENSE_ROLES,
+  hasRest24hViolation
 } from './rosterOptimizerService.js';
 import { doesLeaveOverlapShift } from '../utils/leaveOverlap.js';
 import { mapDbConcurrencyError } from '../utils/dbTx.js';
@@ -392,7 +393,9 @@ export const shiftService = {
       shift_type = 'SWING',
       on_call_tier = 'CLINICAL',
       team_code = 'GENERAL',
-      requires_handover = false
+      requires_handover = false,
+      exclude_dates = [],
+      enforce_post_night_rest = true
     } = payload;
 
     if (!staff_id || !start_date || !end_date) {
@@ -503,26 +506,40 @@ export const shiftService = {
       curr.setDate(curr.getDate() + 1);
     }
 
+    const excludeDateSet = new Set(
+      (Array.isArray(exclude_dates) ? exclude_dates : [])
+        .map((dt) => String(dt || '').trim().slice(0, 10))
+        .filter((dt) => /^\d{4}-\d{2}-\d{2}$/.test(dt))
+    );
+
     if (candidateDates.length === 0) {
       return {
         success: true,
         count: 0,
+        created_count: 0,
+        conflicts_count: 0,
+        breakdown: {
+          overlap_count: 0,
+          rest_off_count: 0,
+          leave_count: 0,
+          excluded_date_count: 0
+        },
         message: 'Không tìm thấy ngày nào khớp với các thứ đã chọn.',
         created_shifts: [],
         conflicts: []
       };
     }
 
-    // Query existing shifts for staff_id across the entire range to test conflicts
-    const rangeStart = `${candidateDates[0]} 00:00:00`;
+    // Query existing shifts across +/- 2 days around the requested range to evaluate both overlap and 24h post-night rest
+    const rangeStart = `${offsetDateString(candidateDates[0], -2)} 00:00:00`;
     const lastDate = candidateDates[candidateDates.length - 1];
     const rangeEnd = `${offsetDateString(lastDate, 2)} 23:59:59`;
 
     const [existingShifts] = await pool.query(
-      `SELECT id, start_time, end_time 
+      `SELECT id, start_time, end_time, shift_type, on_call_tier, is_24h_on_call
        FROM Shifts 
        WHERE staff_id = ? 
-         AND status IN ('SCHEDULED', 'IN_PROGRESS')
+         AND status IN ('SCHEDULED', 'IN_PROGRESS', 'EMERGENCY_ACTIVE', 'ON_CALL')
          AND end_time > ? AND start_time < ?`,
       [staff_id, rangeStart, rangeEnd]
     );
@@ -530,7 +547,7 @@ export const shiftService = {
     let existingLeaves = [];
     try {
       const [leaveRows] = await pool.query(
-        `SELECT leave_type, start_date, end_date 
+        `SELECT leave_type, start_date, end_date, day_part
          FROM Leave_Requests 
          WHERE staff_id = ? 
            AND status IN ('APPROVED', 'DEPT_APPROVED')
@@ -542,8 +559,23 @@ export const shiftService = {
       // In minimal mock test environments, safely fallback to empty
     }
 
+    const normalizedExisting = (existingShifts || []).map((es) => ({
+      ...es,
+      start_time: typeof es.start_time === 'string' ? es.start_time : normalizeDateTime(es.start_time),
+      end_time: typeof es.end_time === 'string' ? es.end_time : normalizeDateTime(es.end_time),
+      shift_type: es.shift_type || 'SWING',
+      is_24h_on_call: Boolean(es.is_24h_on_call)
+    }));
+
     const validInserts = [];
+    const validShiftObjects = [];
     const conflicts = [];
+    const breakdown = {
+      overlap_count: 0,
+      rest_off_count: 0,
+      leave_count: 0,
+      excluded_date_count: 0
+    };
 
     for (const dateStr of candidateDates) {
       let shiftEndDateStr = dateStr;
@@ -554,43 +586,102 @@ export const shiftService = {
       const shiftStart = `${dateStr} ${startTimeStr}`;
       const shiftEnd = `${shiftEndDateStr} ${endTimeStr}`;
 
-      // Check leave conflict
-      const leaveConflict = existingLeaves.find(lv => {
-        const lvStart = typeof lv.start_date === 'string' ? lv.start_date.slice(0, 10) : normalizeDateTime(lv.start_date).slice(0, 10);
-        const lvEnd = typeof lv.end_date === 'string' ? lv.end_date.slice(0, 10) : normalizeDateTime(lv.end_date).slice(0, 10);
-        return dateStr >= lvStart && dateStr <= lvEnd;
-      });
-
-      if (leaveConflict) {
-        conflicts.push({ date: dateStr, start: shiftStart, end: shiftEnd, reason: `STAFF_ON_LEAVE (${leaveConflict.leave_type})` });
+      // 1. Manual excluded dates (e.g., holiday / hospital event chosen manually by HR)
+      if (excludeDateSet.has(dateStr)) {
+        breakdown.excluded_date_count += 1;
+        conflicts.push({
+          date: dateStr,
+          start: shiftStart,
+          end: shiftEnd,
+          reason: 'MANUAL_EXCLUDED_DATE'
+        });
         continue;
       }
 
-      // Check conflict using direct lexicographical comparison (immune to timezone/Date parsing discrepancies)
-      const hasConflict = existingShifts.some(es => {
-        const esStart = typeof es.start_time === 'string' ? es.start_time : normalizeDateTime(es.start_time);
-        const esEnd = typeof es.end_time === 'string' ? es.end_time : normalizeDateTime(es.end_time);
-        return esStart < shiftEnd && esEnd > shiftStart;
+      // 2. Check approved leave conflict (half-day aware)
+      const leaveConflict = existingLeaves.find((lv) => {
+        const normLv = {
+          ...lv,
+          start_date: typeof lv.start_date === 'string' ? lv.start_date.slice(0, 10) : normalizeDateTime(lv.start_date).slice(0, 10),
+          end_date: typeof lv.end_date === 'string' ? lv.end_date.slice(0, 10) : normalizeDateTime(lv.end_date).slice(0, 10)
+        };
+        return doesLeaveOverlapShift(normLv, shiftStart, shiftEnd);
       });
 
+      if (leaveConflict) {
+        breakdown.leave_count += 1;
+        conflicts.push({
+          date: dateStr,
+          start: shiftStart,
+          end: shiftEnd,
+          reason: `STAFF_ON_LEAVE (${leaveConflict.leave_type})`
+        });
+        continue;
+      }
+
+      // 3. Direct overlap check against existing DB shifts and earlier shifts in this batch
+      const hasConflict =
+        normalizedExisting.some((es) => es.start_time < shiftEnd && es.end_time > shiftStart) ||
+        validShiftObjects.some((vs) => vs.start_time < shiftEnd && vs.end_time > shiftStart);
+
       if (hasConflict) {
-        conflicts.push({ date: dateStr, start: shiftStart, end: shiftEnd });
-      } else {
-        const id = randomUUID();
-        validInserts.push([
-          id,
-          staff_id,
-          resolvedDeptCode,
+        breakdown.overlap_count += 1;
+        conflicts.push({
+          date: dateStr,
+          start: shiftStart,
+          end: shiftEnd,
+          reason: 'TIME_OVERLAP'
+        });
+        continue;
+      }
+
+      // 4. Biological 24h post-night rest check (skips D+1 morning after NIGHT / 24h ON_CALL, keeps same-day D OFFICE)
+      if (enforce_post_night_rest !== false) {
+        const restIssue = hasRest24hViolation(
+          normalizedExisting,
+          validShiftObjects,
           shiftStart,
           shiftEnd,
           effectiveShiftType,
-          effectiveOnCallTier,
-          team_code || 'GENERAL',
-          is24hOnCall,
-          'SCHEDULED',
-          effectiveHandover ? 1 : 0
-        ]);
+          { strict11hTurnaround: false }
+        );
+        if (restIssue) {
+          breakdown.rest_off_count += 1;
+          conflicts.push({
+            date: dateStr,
+            start: shiftStart,
+            end: shiftEnd,
+            reason:
+              restIssue.direction === 'BACKWARD_POST_NIGHT'
+                ? 'POST_NIGHT_REST_OFF'
+                : 'PRE_NIGHT_REST_BUFFER',
+            rest_hours: restIssue.rest_hours
+          });
+          continue;
+        }
       }
+
+      const id = randomUUID();
+      validInserts.push([
+        id,
+        staff_id,
+        resolvedDeptCode,
+        shiftStart,
+        shiftEnd,
+        effectiveShiftType,
+        effectiveOnCallTier,
+        team_code || 'GENERAL',
+        is24hOnCall,
+        'SCHEDULED',
+        effectiveHandover ? 1 : 0
+      ]);
+      validShiftObjects.push({
+        id,
+        start_time: shiftStart,
+        end_time: shiftEnd,
+        shift_type: effectiveShiftType,
+        is_24h_on_call: Boolean(is24hOnCall)
+      });
     }
 
     // Multi-row batch insert into MySQL
@@ -609,6 +700,7 @@ export const shiftService = {
       count: validInserts.length,
       created_count: validInserts.length,
       conflicts_count: conflicts.length,
+      breakdown,
       conflicts
     };
   },
@@ -637,6 +729,8 @@ export const shiftService = {
       policy_constraints = null,
       deliberate_review_meta = null,
       expected_shift_count_snapshot = null,
+      exclude_dates = [],
+      hybrid_config = null,
       actor = null
     } = payload;
 
@@ -668,7 +762,14 @@ export const shiftService = {
     }
 
     const resolvedDeptCode = department_code || resolveDeptCode(department_id);
-    const is2Ca3Kip = rotation_model === '2CA_3KIP';
+    const normalizedModel =
+      rotation_model === '2CA_3KIP'
+        ? '2CA_3KIP'
+        : rotation_model === 'HYBRID_OFFICE_NIGHT'
+          ? 'HYBRID_OFFICE_NIGHT'
+          : '3CA_4KIP';
+    const is2Ca3Kip = normalizedModel === '2CA_3KIP';
+    const isHybridModel = normalizedModel === 'HYBRID_OFFICE_NIGHT';
     const teamKeys = is2Ca3Kip ? ['TEAM_A', 'TEAM_B', 'TEAM_C'] : ['TEAM_A', 'TEAM_B', 'TEAM_C', 'TEAM_D'];
     const resolvedManualTeams = {};
     let totalManualAssigned = 0;
@@ -895,15 +996,17 @@ export const shiftService = {
         })),
         rawStaff,
         dates,
-        templates: buildAutoShiftTemplates(rotation_model),
+        templates: buildAutoShiftTemplates(normalizedModel, hybrid_config || {}),
         leaveMap,
         existingShiftMap,
         historyStatsMap,
         busySurgeSet,
         resolvedDeptCode,
-        rotationModel: rotation_model,
+        rotationModel: normalizedModel,
         minCrewConfig: customMinCrew,
-        policyConstraints: policy_constraints || {}
+        policyConstraints: policy_constraints || {},
+        exclude_dates,
+        hybridConfig: hybrid_config || {}
       });
 
       if (!draftValidation.is_valid) {
@@ -929,9 +1032,9 @@ export const shiftService = {
         item.shift_type || 'MORNING',
         item.on_call_tier || 'CLINICAL',
         item.team_code || 'TEAM_A',
-        0,
+        item.is_24h_on_call ? 1 : 0,
         'SCHEDULED',
-        1
+        item.shift_type === 'SWING' ? 0 : 1
       ]);
 
       if (customInserts.length > 0) {
@@ -967,12 +1070,16 @@ export const shiftService = {
         // Safe audit log fallback
       }
 
-      const modelDesc = is2Ca3Kip ? '2 ca 3 kíp (10h/14h)' : '3 ca 4 kíp (Sáng/Chiều/Đêm)';
+      const modelDesc = isHybridModel
+        ? 'Hành chính T2-T6 + Trực đêm xoay vòng'
+        : is2Ca3Kip
+          ? '2 ca 3 kíp (10h/14h)'
+          : '3 ca 4 kíp (Sáng/Chiều/Đêm)';
       return {
         success: true,
         count: customInserts.length,
         days_scheduled: dates.length,
-        rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
+        rotation_model: normalizedModel,
         department_code: resolvedDeptCode,
         committed_from_preview: true,
         audit: draftValidation.audit,
@@ -998,18 +1105,24 @@ export const shiftService = {
       dates,
       teams: teamKeys,
       department_code: resolvedDeptCode,
-      rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
+      rotation_model: normalizedModel,
       min_crew: minCrewConfig,
       leaveMap,
       existingShiftMap,
       historyStatsMap,
       busySurgeSet,
       policy_constraints: policy_constraints || {},
+      exclude_dates,
+      hybrid_config: hybrid_config || {},
       enable_auto_backfill: Boolean(enable_auto_backfill),
       include_benchmark: Boolean(include_benchmark)
     });
 
-    const modelDesc = is2Ca3Kip ? '2 ca 3 kíp (10h/14h)' : '3 ca 4 kíp (Sáng/Chiều/Đêm)';
+    const modelDesc = isHybridModel
+      ? 'Hành chính T2-T6 + Trực đêm xoay vòng'
+      : is2Ca3Kip
+        ? '2 ca 3 kíp (10h/14h)'
+        : '3 ca 4 kíp (Sáng/Chiều/Đêm)';
 
     if (preview_only) {
       // Backfill display names if minimal mock returned employee_code only
@@ -1046,7 +1159,7 @@ export const shiftService = {
         preview: true,
         count: optimized.shifts.length,
         days_scheduled: dates.length,
-        rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
+        rotation_model: normalizedModel,
         department_code: resolvedDeptCode,
         snapshot_token: currentSnapshotToken,
         teams: optimized.teams,
@@ -1075,9 +1188,9 @@ export const shiftService = {
       s.shift_type,
       s.on_call_tier,
       s.team_code,
-      0,
+      s.is_24h_on_call ? 1 : 0,
       'SCHEDULED',
-      1
+      s.shift_type === 'SWING' ? 0 : 1
     ]);
 
     if (validInserts.length > 0) {
@@ -1094,7 +1207,7 @@ export const shiftService = {
       success: true,
       count: validInserts.length,
       days_scheduled: dates.length,
-      rotation_model: is2Ca3Kip ? '2CA_3KIP' : '3CA_4KIP',
+      rotation_model: normalizedModel,
       department_code: resolvedDeptCode,
       snapshot_token: currentSnapshotToken,
       excluded_unlicensed: optimized.excluded_unlicensed,
@@ -1123,7 +1236,9 @@ export const shiftService = {
       min_technicians = null,
       custom_shifts = [],
       policy_constraints = {},
-      expected_shift_count_snapshot = null
+      expected_shift_count_snapshot = null,
+      exclude_dates = [],
+      hybrid_config = {}
     } = payload;
 
     if (!start_date || !end_date || !Array.isArray(custom_shifts)) {
@@ -1279,7 +1394,7 @@ export const shiftService = {
       })),
       rawStaff,
       dates,
-      templates: buildAutoShiftTemplates(rotation_model),
+      templates: buildAutoShiftTemplates(rotation_model, hybrid_config || {}),
       leaveMap,
       existingShiftMap,
       historyStatsMap,
@@ -1287,7 +1402,9 @@ export const shiftService = {
       resolvedDeptCode,
       rotationModel: rotation_model,
       minCrewConfig,
-      policyConstraints: policy_constraints || {}
+      policyConstraints: policy_constraints || {},
+      exclude_dates,
+      hybridConfig: hybrid_config || {}
     });
 
     return {

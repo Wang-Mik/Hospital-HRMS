@@ -16,7 +16,20 @@ export const MIN_CREW_PRESETS = {
   'DEP-CC-HSTC': { DOCTOR: 1, NURSE: 2, TECHNICIAN: 0 },
   'DEP-SURG': { DOCTOR: 1, NURSE: 2, TECHNICIAN: 0 },
   'DEP-NGOAI': { DOCTOR: 1, NURSE: 2, TECHNICIAN: 0 },
+  'DEP-NOI': { DOCTOR: 1, NURSE: 2, TECHNICIAN: 0 },
+  'DEP-SANNHI': { DOCTOR: 1, NURSE: 2, TECHNICIAN: 0 },
+  'DEP-KHB': { DOCTOR: 1, NURSE: 1, TECHNICIAN: 0 },
+  // Radiology (DEP-CDHA): 24/7 duty relies primarily on Imaging Technicians; Doctors cover daytime + optional on-call
+  'DEP-CDHA': { DOCTOR: 0, NURSE: 0, TECHNICIAN: 1 },
   DEFAULT: { DOCTOR: 1, NURSE: 1, TECHNICIAN: 0 }
+};
+
+export const HYBRID_DEPARTMENT_DEFAULTS = {
+  'DEP-CDHA': { night_slot_mode: 'NIGHT_1630_0730', weekend_24h: true, min_day_office: 1 },
+  'DEP-NOI': { night_slot_mode: 'NIGHT_1630_0730', weekend_24h: true, min_day_office: 1 },
+  'DEP-NGOAI': { night_slot_mode: 'NIGHT_1630_0730', weekend_24h: true, min_day_office: 1 },
+  'DEP-SANNHI': { night_slot_mode: 'NIGHT_1630_0730', weekend_24h: true, min_day_office: 1 },
+  'DEP-KHB': { night_slot_mode: 'NIGHT_21_07', weekend_24h: false, min_day_office: 1 }
 };
 
 function offsetDateString(dateStr, days) {
@@ -58,7 +71,34 @@ export function normalizeRoleBucket(role) {
   return 'OTHER';
 }
 
-export function buildAutoShiftTemplates(rotationModel = '3CA_4KIP') {
+export function buildAutoShiftTemplates(rotationModel = '3CA_4KIP', hybridConfig = {}) {
+  if (rotationModel === 'HYBRID_OFFICE_NIGHT') {
+    const is15h = hybridConfig?.night_slot_mode === 'NIGHT_1630_0730';
+    const weekend24h = hybridConfig?.weekend_24h !== false;
+    const templates = [
+      { key: 'DAY_OFFICE', shift_type: 'SWING', start: '07:30:00', end: '16:30:00', overnight: false, hours: 8, is_office: true },
+      {
+        key: 'NIGHT_DUTY',
+        shift_type: 'NIGHT',
+        start: is15h ? '16:30:00' : '21:00:00',
+        end: is15h ? '07:30:00' : '07:00:00',
+        overnight: true,
+        hours: is15h ? 15 : 10
+      }
+    ];
+    if (weekend24h) {
+      templates.push({
+        key: 'ON_CALL_24H',
+        shift_type: 'ON_CALL',
+        start: '07:30:00',
+        end: '07:30:00',
+        overnight: true,
+        hours: 24,
+        is_24h_on_call: true
+      });
+    }
+    return templates;
+  }
   if (rotationModel === '2CA_3KIP') {
     return [
       { key: 'DAY_10H', shift_type: 'MORNING', start: '07:00:00', end: '17:00:00', overnight: false, hours: 10 },
@@ -72,9 +112,12 @@ export function buildAutoShiftTemplates(rotationModel = '3CA_4KIP') {
   ];
 }
 
-function isNightOrLongDuty(shift) {
+export function isNightOrLongDuty(shift) {
   if (!shift) return false;
   if (shift.shift_type === 'NIGHT' || shift.shift_type === 'ON_CALL' || shift.is_24h_on_call) {
+    return true;
+  }
+  if (shift.start_time && shift.end_time && durationHours(shift.start_time, shift.end_time) >= 12) {
     return true;
   }
   const s = String(shift.start_time || '');
@@ -175,7 +218,13 @@ export function hasRest24hViolation(
         related_shift: nearestPrev
       };
     }
-    if (strict11hTurnaround && gapHours < 11.0) {
+    // Same-day transition from daytime OFFICE/SWING (e.g. 07:30-16:30) into same-evening NIGHT duty (16:30/21:00)
+    // is standard in hospital hybrid shifts; post-night rest is enforced after the night shift ends (D+1).
+    const isSameDayDaytimeToNight =
+      !isNightOrLongDuty(nearestPrev) &&
+      candIsNight &&
+      String(nearestPrev.end_time).slice(0, 10) === String(candStart).slice(0, 10);
+    if (strict11hTurnaround && !isSameDayDaytimeToNight && gapHours < 11.0) {
       return {
         direction: 'BACKWARD_UNDER_11H',
         rest_hours: Number(gapHours.toFixed(1)),
@@ -195,7 +244,11 @@ export function hasRest24hViolation(
         related_shift: nearestNext
       };
     }
-    if (strict11hTurnaround && gapHours < 11.0) {
+    const isSameDayDaytimeToNightForward =
+      !candIsNight &&
+      isNightOrLongDuty(nearestNext) &&
+      String(candEnd).slice(0, 10) === String(nearestNext.start_time).slice(0, 10);
+    if (strict11hTurnaround && !isSameDayDaytimeToNightForward && gapHours < 11.0) {
       return {
         direction: 'FORWARD_UNDER_11H',
         rest_hours: Number(gapHours.toFixed(1)),
@@ -448,7 +501,7 @@ export function computeRoleFairnessMetrics(shifts = [], eligibleStaff = [], hist
   };
 }
 
-function buildStaffWorkloadSummary(eligibleStaff, shifts, historyStatsMap) {
+function buildStaffWorkloadSummary(eligibleStaff, shifts, historyStatsMap, postNightOffMap = new Map()) {
   return eligibleStaff.map((emp) => {
     const myShifts = shifts.filter((s) => s.staff_id === emp.employee_code);
     const hist = historyStatsMap.get(emp.employee_code) || {
@@ -456,12 +509,22 @@ function buildStaffWorkloadSummary(eligibleStaff, shifts, historyStatsMap) {
       weekend_shifts_30d: 0,
       total_hours_30d: 0
     };
+    let morningShifts = 0;
+    let afternoonShifts = 0;
+    let officeShifts = 0;
     let nightShifts = 0;
     let weekendShifts = 0;
+    let backfillShifts = 0;
     let totalHours = 0;
     for (const s of myShifts) {
-      if (s.shift_type === 'NIGHT') nightShifts += 1;
+      if (s.shift_type === 'MORNING') morningShifts += 1;
+      else if (s.shift_type === 'AFTERNOON') afternoonShifts += 1;
+      else if (s.shift_type === 'SWING') officeShifts += 1;
+      if (isNightOrLongDuty(s)) nightShifts += 1;
       if (isWeekendDate(String(s.start_time).slice(0, 10))) weekendShifts += 1;
+      if (s.assignment_source === 'AUTO_REBALANCED' || s.assignment_source === 'EJECTION_REPAIR') {
+        backfillShifts += 1;
+      }
       totalHours += durationHours(s.start_time, s.end_time);
     }
     return {
@@ -471,17 +534,109 @@ function buildStaffWorkloadSummary(eligibleStaff, shifts, historyStatsMap) {
       role_bucket: emp.role_bucket,
       team_code: emp.assigned_team,
       shift_count: myShifts.length,
+      morning_shifts: morningShifts,
+      afternoon_shifts: afternoonShifts,
+      office_shifts: officeShifts,
       night_shifts: nightShifts,
       weekend_shifts: weekendShifts,
+      backfill_shifts: backfillShifts,
+      post_night_off_days: postNightOffMap.get(emp.employee_code) || 0,
       total_hours: Math.round(totalHours * 10) / 10,
       night_shifts_30d: hist.night_shifts_30d,
+      historical_nights_30d: hist.night_shifts_30d,
       total_hours_30d: Math.round(hist.total_hours_30d * 10) / 10
     };
   });
 }
 
-function buildCoverageMatrix(dates, templates, shifts, minCrewConfig, useRoleMode) {
+function buildCoverageMatrix(
+  dates,
+  templates,
+  shifts,
+  minCrewConfig,
+  useRoleMode,
+  options = {}
+) {
+  const {
+    rotationModel = '3CA_4KIP',
+    excludeDateSet = new Set(),
+    weekend24h = true,
+    minDayOffice = 1,
+    postNightOffByDate = new Map()
+  } = options;
+
+  if (rotationModel === 'HYBRID_OFFICE_NIGHT') {
+    return dates.map((d) => {
+      const weekend = isWeekendDate(d);
+      const excluded = excludeDateSet.has(d);
+      const isOffDay = weekend || excluded;
+
+      const officeMatching = shifts.filter(
+        (s) => String(s.start_time).slice(0, 10) === d && s.shift_type === 'SWING'
+      );
+      const dutyMatching = shifts.filter(
+        (s) => String(s.start_time).slice(0, 10) === d && (s.shift_type === 'NIGHT' || s.shift_type === 'ON_CALL')
+      );
+
+      const offDoc = officeMatching.filter((s) => normalizeRoleBucket(s.staff_role) === 'DOCTOR').length;
+      const offNur = officeMatching.filter((s) => normalizeRoleBucket(s.staff_role) === 'NURSE').length;
+      const offTech = officeMatching.filter((s) => normalizeRoleBucket(s.staff_role) === 'TECHNICIAN').length;
+
+      const dutyDoc = dutyMatching.filter((s) => normalizeRoleBucket(s.staff_role) === 'DOCTOR').length;
+      const dutyNur = dutyMatching.filter((s) => normalizeRoleBucket(s.staff_role) === 'NURSE').length;
+      const dutyTech = dutyMatching.filter((s) => normalizeRoleBucket(s.staff_role) === 'TECHNICIAN').length;
+
+      const reqDoc = minCrewConfig.DOCTOR || 0;
+      const reqNurse = minCrewConfig.NURSE || 0;
+      const reqTech = minCrewConfig.TECHNICIAN || 0;
+      const dutyMet = useRoleMode
+        ? dutyDoc >= reqDoc && dutyNur >= reqNurse && dutyTech >= reqTech
+        : dutyMatching.length > 0;
+
+      const officeShortfall = !isOffDay && officeMatching.length < minDayOffice;
+      const postNightCount = postNightOffByDate.get(d) || 0;
+
+      return {
+        date: d,
+        is_weekend: weekend,
+        is_excluded_date: excluded,
+        post_night_off_count: postNightCount,
+        daytime_shortfall: officeShortfall,
+        slots: [
+          {
+            shift_type: 'SWING',
+            doctors: offDoc,
+            nurses: offNur,
+            technicians: offTech,
+            total: officeMatching.length,
+            total_assigned: officeMatching.length,
+            backfilled_count: 0,
+            team_code: isOffDay ? 'OFF_DAY' : 'DAY_OFFICE',
+            status: officeShortfall ? 'UNDERSTAFFED' : 'OK'
+          },
+          {
+            shift_type: weekend24h && isOffDay ? 'ON_CALL' : 'NIGHT',
+            doctors: dutyDoc,
+            nurses: dutyNur,
+            technicians: dutyTech,
+            required_doctors: useRoleMode ? reqDoc : 0,
+            required_nurses: useRoleMode ? reqNurse : 0,
+            required_technicians: useRoleMode ? reqTech : 0,
+            total: dutyMatching.length,
+            total_assigned: dutyMatching.length,
+            backfilled_count: dutyMatching.filter(
+              (s) => s.assignment_source === 'AUTO_REBALANCED' || s.assignment_source === 'EJECTION_REPAIR'
+            ).length,
+            team_code: dutyMatching[0]?.team_code || 'NIGHT_DUTY',
+            status: dutyMet ? 'OK' : 'UNDERSTAFFED'
+          }
+        ]
+      };
+    });
+  }
+
   return dates.map((d) => {
+    const weekend = isWeekendDate(d);
     const slots = templates.map((tpl) => {
       const matching = shifts.filter(
         (s) => String(s.start_time).slice(0, 10) === d && s.shift_type === tpl.shift_type
@@ -496,6 +651,9 @@ function buildCoverageMatrix(dates, templates, shifts, minCrewConfig, useRoleMod
       const isMet = useRoleMode
         ? docCount >= reqDoc && nurseCount >= reqNurse && techCount >= reqTech
         : matching.length > 0;
+      const backfilledCount = matching.filter(
+        (s) => s.assignment_source === 'AUTO_REBALANCED' || s.assignment_source === 'EJECTION_REPAIR'
+      ).length;
 
       return {
         shift_type: tpl.shift_type,
@@ -505,11 +663,14 @@ function buildCoverageMatrix(dates, templates, shifts, minCrewConfig, useRoleMod
         required_doctors: useRoleMode ? reqDoc : 0,
         required_nurses: useRoleMode ? reqNurse : 0,
         required_technicians: useRoleMode ? reqTech : 0,
+        total: matching.length,
         total_assigned: matching.length,
-        status: isMet ? 'OK' : 'GAP'
+        backfilled_count: backfilledCount,
+        team_code: matching[0]?.team_code || 'TEAM_A',
+        status: isMet ? 'OK' : 'UNDERSTAFFED'
       };
     });
-    return { date: d, slots };
+    return { date: d, is_weekend: weekend, slots };
   });
 }
 
@@ -599,6 +760,48 @@ function evaluateCandidateFeasibility(emp, slot, state) {
   return { ok: true };
 }
 
+function getMinDutySpacingDays(emp, slot, state) {
+  const candDayMs = toMs(`${slot.dateStr} 00:00:00`);
+  const allShifts = [
+    ...(state.existingShiftMap.get(emp.employee_code) || []),
+    ...(state.assignedShiftMap.get(emp.employee_code) || [])
+  ];
+  let minDays = Infinity;
+  for (const s of allShifts) {
+    if (!isNightOrLongDuty(s)) continue;
+    const sDayMs = toMs(`${String(s.start_time).slice(0, 10)} 00:00:00`);
+    const diffDays = Math.abs(candDayMs - sDayMs) / 86400000;
+    if (diffDays < minDays) minDays = diffDays;
+  }
+  return minDays;
+}
+
+function getNextDayOffOverlapCount(emp, slot, state) {
+  const nextDate = offsetDateString(slot.dateStr, 1);
+  if (isWeekendDate(nextDate) || state.excludeDateSet?.has(nextDate)) return 0;
+  const peers = (state.eligibleStaff || []).filter(
+    (p) => p.employee_code !== emp.employee_code && p.role_bucket === emp.role_bucket
+  );
+  let unavailableCount = 0;
+  for (const peer of peers) {
+    const peerLeaves = state.leaveMap.get(peer.employee_code) || [];
+    const onLeaveNext = peerLeaves.some((lv) => nextDate >= lv.start_date && nextDate <= lv.end_date);
+    if (onLeaveNext) {
+      unavailableCount += 1;
+      continue;
+    }
+    const peerShifts = [
+      ...(state.existingShiftMap.get(peer.employee_code) || []),
+      ...(state.assignedShiftMap.get(peer.employee_code) || [])
+    ];
+    const hasNightEndingNext = peerShifts.some(
+      (s) => isNightOrLongDuty(s) && String(s.start_time).slice(0, 10) === slot.dateStr
+    );
+    if (hasNightEndingNext) unavailableCount += 1;
+  }
+  return unavailableCount;
+}
+
 function scoreCandidateObjective(emp, slot, state, lcvConflicts = 0) {
   const fairnessMode = state.policyConstraints?.fairness_mode || 'BALANCED_30D';
   const h = state.historyStatsMap.get(emp.employee_code) || {
@@ -610,25 +813,44 @@ function scoreCandidateObjective(emp, slot, state, lcvConflicts = 0) {
   const winWeekend = state.weekendCountMap.get(emp.employee_code) || 0;
   const winHours = state.hourCountMap.get(emp.employee_code) || 0;
 
-  const teamBonus = emp.assigned_team === slot.preferredTeam ? 0 : 12;
+  const teamBonus = state.isHybridMode ? 0 : emp.assigned_team === slot.preferredTeam ? 0 : 12;
   const weekendPenalty = isWeekendDate(slot.dateStr) ? (winWeekend + h.weekend_shifts_30d) * 55 : 0;
 
+  let hybridExtra = 0;
+  if (state.isHybridMode) {
+    const rolePoolSize = Math.max(
+      1,
+      (state.eligibleStaff || []).filter((e) => e.role_bucket === emp.role_bucket).length
+    );
+    const idealSpacingDays = Math.max(2, Math.floor(rolePoolSize * 0.85));
+    const minSpacing = getMinDutySpacingDays(emp, slot, state);
+    if (Number.isFinite(minSpacing) && minSpacing < idealSpacingDays) {
+      hybridExtra += (idealSpacingDays - minSpacing) * 95;
+    }
+    const nextOffCount = getNextDayOffOverlapCount(emp, slot, state);
+    hybridExtra += nextOffCount * 40;
+  }
+
+  const isDutySlot = isNightOrLongDuty({
+    shift_type: slot.tpl.shift_type,
+    start_time: slot.shiftStart,
+    end_time: slot.shiftEnd
+  });
+
   if (fairnessMode === 'MINIMIZE_NIGHT_SPREAD') {
-    const combinedNights =
-      slot.tpl.shift_type === 'NIGHT' ? winNights * 220 + h.night_shifts_30d * 100 : winNights * 20;
-    return combinedNights + lcvConflicts * 30 + winHours * 1.5 + weekendPenalty + teamBonus;
+    const combinedNights = isDutySlot ? winNights * 220 + h.night_shifts_30d * 100 : winNights * 20;
+    return combinedNights + lcvConflicts * 30 + winHours * 1.5 + weekendPenalty + teamBonus + hybridExtra;
   }
 
   if (fairnessMode === 'PROTECT_FATIGUED') {
     const fatigueScore = (h.total_hours_30d + winHours) * 4 + (h.night_shifts_30d + winNights) * 140;
-    return fatigueScore + lcvConflicts * 35 + weekendPenalty + teamBonus;
+    return fatigueScore + lcvConflicts * 35 + weekendPenalty + teamBonus + hybridExtra;
   }
 
   // BALANCED_30D (default)
-  const effNights =
-    slot.tpl.shift_type === 'NIGHT' ? (winNights + h.night_shifts_30d) * 130 + winNights * 60 : winNights * 10;
+  const effNights = isDutySlot ? (winNights + h.night_shifts_30d) * 130 + winNights * 60 : winNights * 10;
   const effHours = winHours * 2.2 + h.total_hours_30d * 0.6;
-  return effNights + effHours + weekendPenalty + lcvConflicts * 28 + teamBonus;
+  return effNights + effHours + weekendPenalty + lcvConflicts * 28 + teamBonus + hybridExtra;
 }
 
 /**
@@ -647,9 +869,12 @@ export function runEligibleCyclicBaseline({
   policyConstraints,
   useRoleMode,
   resolvedDeptCode,
-  rotationModel
+  rotationModel,
+  excludeDateSet = new Set(),
+  weekend24h = true
 }) {
   const is2Ca3Kip = rotationModel === '2CA_3KIP';
+  const isHybridMode = rotationModel === 'HYBRID_OFFICE_NIGHT';
   const teamPools = new Map();
   for (const t of teams) teamPools.set(t, []);
   for (const emp of eligibleStaff) {
@@ -681,11 +906,20 @@ export function runEligibleCyclicBaseline({
           NIGHT: teams[(dayIdx + 2) % teams.length]
         };
 
-    templates.forEach((tpl) => {
-      const targetTeam = slotTeams[tpl.shift_type] || teams[0];
+    const dayTemplates = isHybridMode
+      ? templates.filter((tpl) => {
+          if (tpl.is_office) return false;
+          const isHolOrWknd = isWeekendDate(d) || excludeDateSet.has(d);
+          if (weekend24h && isHolOrWknd) return tpl.key === 'ON_CALL_24H';
+          return tpl.key === 'NIGHT_DUTY';
+        })
+      : templates;
+
+    dayTemplates.forEach((tpl) => {
+      const targetTeam = isHybridMode ? teams[dayIdx % teams.length] : slotTeams[tpl.shift_type] || teams[0];
       const shiftStart = `${d} ${tpl.start}`;
       const shiftEnd = tpl.overnight ? `${offsetDateString(d, 1)} ${tpl.end}` : `${d} ${tpl.end}`;
-      const members = teamPools.get(targetTeam) || [];
+      const members = isHybridMode ? eligibleStaff : teamPools.get(targetTeam) || [];
 
       if (!useRoleMode) {
         for (const emp of members) {
@@ -853,10 +1087,15 @@ export function validateCustomDraftRoster({
   resolvedDeptCode,
   rotationModel = '3CA_4KIP',
   minCrewConfig = null,
-  policyConstraints = {}
+  policyConstraints = {},
+  exclude_dates = [],
+  hybridConfig = {}
 }) {
   const effectiveMinCrew = minCrewConfig || MIN_CREW_PRESETS[resolvedDeptCode] || MIN_CREW_PRESETS.DEFAULT;
   const hasExplicitRoles = rawStaff.some((e) => e && e.role);
+  const excludeDateSet = new Set((exclude_dates || []).map((d) => String(d).slice(0, 10)));
+  const weekend24h = hybridConfig?.weekend_24h !== false;
+  const minDayOffice = Number(hybridConfig?.min_day_office ?? 1);
 
   const staffMap = new Map();
   const eligibleStaff = [];
@@ -907,7 +1146,12 @@ export function validateCustomDraftRoster({
     policyConstraints
   });
 
-  const coverageMatrix = buildCoverageMatrix(dates, templates, normalizedShifts, effectiveMinCrew, hasExplicitRoles);
+  const coverageMatrix = buildCoverageMatrix(dates, templates, normalizedShifts, effectiveMinCrew, hasExplicitRoles, {
+    rotationModel,
+    excludeDateSet,
+    weekend24h,
+    minDayOffice
+  });
   const staffWorkload = buildStaffWorkloadSummary(eligibleStaff, normalizedShifts, historyStatsMap);
   const fairness = computeRoleFairnessMetrics(normalizedShifts, eligibleStaff, historyStatsMap);
 
@@ -950,8 +1194,14 @@ export function optimizeClinicalRoster(inputParams = {}) {
       ? inputParams.includeBenchmark
       : (inputParams.include_benchmark ?? true);
   const policyConstraints = inputParams.policyConstraints || inputParams.policy_constraints || {};
+  const hybridConfig = inputParams.hybridConfig || inputParams.hybrid_config || {};
+  const excludeDates = inputParams.excludeDates || inputParams.exclude_dates || [];
+  const excludeDateSet = new Set((excludeDates || []).map((d) => String(d).slice(0, 10)));
+  const isHybridMode = rotationModel === 'HYBRID_OFFICE_NIGHT';
+  const weekend24h = hybridConfig?.weekend_24h !== false;
+  const minDayOffice = Math.max(0, Number(hybridConfig?.min_day_office ?? 1));
 
-  const templates = buildAutoShiftTemplates(rotationModel);
+  const templates = buildAutoShiftTemplates(rotationModel, hybridConfig);
   const effectiveMinCrew = minCrew || MIN_CREW_PRESETS[resolvedDeptCode] || MIN_CREW_PRESETS.DEFAULT;
   const hasExplicitRoles = rawStaff.some((e) => e && e.role);
   const lastDate = dates[dates.length - 1] || new Date().toISOString().slice(0, 10);
@@ -1041,6 +1291,8 @@ export function optimizeClinicalRoster(inputParams = {}) {
   }
 
   // Build normalized demand slots (date, template, preferredTeam, roleFilter)
+  // For HYBRID_OFFICE_NIGHT, Phase 0-3 solve clinical Night / 24h On-Call duty slots first;
+  // weekday DAY_OFFICE shifts are auto-populated afterward excluding leaves, excludeDates & D+1 post-night rest.
   const is2Ca3Kip = rotationModel === '2CA_3KIP';
   const slots = [];
   let slotSeq = 0;
@@ -1054,15 +1306,24 @@ export function optimizeClinicalRoster(inputParams = {}) {
           NIGHT: teams[(dayIdx + 2) % teams.length]
         };
 
-    templates.forEach((tpl) => {
-      const preferredTeam = slotTeams[tpl.shift_type] || teams[0];
+    const dayTemplates = isHybridMode
+      ? templates.filter((tpl) => {
+          if (tpl.is_office) return false;
+          const isHolOrWknd = isWeekendDate(d) || excludeDateSet.has(d);
+          if (weekend24h && isHolOrWknd) return tpl.key === 'ON_CALL_24H';
+          return tpl.key === 'NIGHT_DUTY';
+        })
+      : templates;
+
+    dayTemplates.forEach((tpl) => {
+      const preferredTeam = isHybridMode ? teams[dayIdx % teams.length] : slotTeams[tpl.shift_type] || teams[0];
       const shiftStart = `${d} ${tpl.start}`;
       const shiftEnd = tpl.overnight ? `${offsetDateString(d, 1)} ${tpl.end}` : `${d} ${tpl.end}`;
 
       if (!hasExplicitRoles) {
         // Legacy mock compatibility when staff omit `role`: rotate team roster cleanly
         const members = eligibleStaff.filter((e) => e.assigned_team === preferredTeam);
-        const seats = Math.max(1, members.length);
+        const seats = isHybridMode ? 1 : Math.max(1, members.length);
         for (let seat = 0; seat < seats; seat += 1) {
           slots.push({
             slotId: `slot-${++slotSeq}`,
@@ -1116,7 +1377,10 @@ export function optimizeClinicalRoster(inputParams = {}) {
     historyStatsMap,
     nightCountMap,
     weekendCountMap,
-    hourCountMap
+    hourCountMap,
+    isHybridMode,
+    eligibleStaff,
+    excludeDateSet
   };
 
   const generatedShifts = [];
@@ -1156,7 +1420,8 @@ export function optimizeClinicalRoster(inputParams = {}) {
       start_time: slot.shiftStart,
       end_time: slot.shiftEnd,
       shift_type: slot.tpl.shift_type,
-      on_call_tier: slot.tpl.shift_type === 'NIGHT' ? 'CLINICAL' : 'LEADERSHIP',
+      on_call_tier: slot.tpl.shift_type === 'NIGHT' || slot.tpl.is_24h_on_call ? 'CLINICAL' : 'CLINICAL',
+      is_24h_on_call: Boolean(slot.tpl.is_24h_on_call),
       team_code: slot.preferredTeam,
       assignment_source: source,
       rebalance_reason: rebalanceReason,
@@ -1166,7 +1431,7 @@ export function optimizeClinicalRoster(inputParams = {}) {
     generatedShifts.push(rec);
     if (!assignedShiftMap.has(emp.employee_code)) assignedShiftMap.set(emp.employee_code, []);
     assignedShiftMap.get(emp.employee_code).push(rec);
-    if (slot.tpl.shift_type === 'NIGHT') {
+    if (isNightOrLongDuty(rec)) {
       nightCountMap.set(emp.employee_code, (nightCountMap.get(emp.employee_code) || 0) + 1);
     }
     if (isWeekendDate(slot.dateStr)) {
@@ -1463,7 +1728,9 @@ export function optimizeClinicalRoster(inputParams = {}) {
       if (highLoad - lowLoad < 2) continue;
 
       const highNightShifts = (assignedShiftMap.get(highEmp.employee_code) || []).filter(
-        (s) => s.shift_type === 'NIGHT' && s.assignment_source !== 'PINNED_BY_POLICY'
+        (s) =>
+          (isHybridMode ? isNightOrLongDuty(s) : s.shift_type === 'NIGHT') &&
+          s.assignment_source !== 'PINNED_BY_POLICY'
       );
 
       for (const hShift of highNightShifts) {
@@ -1520,6 +1787,59 @@ export function optimizeClinicalRoster(inputParams = {}) {
     if (!improved) break;
   }
 
+  const dutyGeneratedCount = generatedShifts.length;
+  const fairnessMetrics = computeRoleFairnessMetrics(generatedShifts, eligibleStaff, historyStatsMap);
+  const totalDemandSlots = Math.max(1, slots.length);
+  const coverageRatePct = Number(((dutyGeneratedCount / totalDemandSlots) * 100).toFixed(1));
+  const feasibleUpperBoundPct = Number(
+    (((totalDemandSlots - uncoveredGaps.length) / totalDemandSlots) * 100).toFixed(1)
+  );
+
+  // Tier 2 (HYBRID_OFFICE_NIGHT): Auto-fill weekday DAY_OFFICE (07:30-16:30) on days NOT blocked by
+  // manual excludeDates, Leave_Requests, existing shifts, or D+1 post-night 24h rest.
+  const postNightOffMap = new Map();
+  const postNightOffByDate = new Map();
+  if (isHybridMode) {
+    const officeTpl = templates.find((t) => t.key === 'DAY_OFFICE') || {
+      key: 'DAY_OFFICE',
+      shift_type: 'SWING',
+      start: '07:30:00',
+      end: '16:30:00',
+      overnight: false,
+      hours: 8
+    };
+    for (const d of dates) {
+      if (isWeekendDate(d) || excludeDateSet.has(d)) continue;
+      const officeStart = `${d} ${officeTpl.start}`;
+      const officeEnd = `${d} ${officeTpl.end}`;
+      for (const emp of eligibleStaff) {
+        const slotMock = { dateStr: d, tpl: officeTpl, shiftStart: officeStart, shiftEnd: officeEnd };
+        const diag = evaluateCandidateFeasibility(emp, slotMock, state);
+        if (diag.ok) {
+          assignEmployeeToSlot(
+            emp,
+            { ...slotMock, preferredTeam: 'DAY_OFFICE', slotId: `office-${d}-${emp.employee_code}` },
+            'HYBRID_OFFICE_AUTO',
+            'Lịch hành chính ban ngày (tự động né ngày nghỉ ra trực 24h).'
+          );
+        } else if (diag.gate === 'C2_REST') {
+          postNightOffMap.set(emp.employee_code, (postNightOffMap.get(emp.employee_code) || 0) + 1);
+          postNightOffByDate.set(d, (postNightOffByDate.get(d) || 0) + 1);
+          skippedConflicts.push({
+            staff_id: emp.employee_code,
+            staff_name: emp.full_name,
+            date: d,
+            shift_type: 'SWING',
+            reason: 'POST_NIGHT_REST_OFF',
+            detail: `Nghỉ bù ra trực 24h sau ca đêm (${diag.reason})`
+          });
+        } else if (diag.gate === 'C3' || diag.gate === 'POLICY_AVOID') {
+          recordSkippedConflict(emp, slotMock, diag);
+        }
+      }
+    }
+  }
+
   // Independent invariant audit on the generated schedule (never hardcoded 0!)
   const audit = verifyRosterInvariants({
     shifts: generatedShifts,
@@ -1529,13 +1849,6 @@ export function optimizeClinicalRoster(inputParams = {}) {
     busySurgeSet,
     policyConstraints
   });
-
-  const fairnessMetrics = computeRoleFairnessMetrics(generatedShifts, eligibleStaff, historyStatsMap);
-  const totalDemandSlots = Math.max(1, slots.length);
-  const coverageRatePct = Number(((generatedShifts.length / totalDemandSlots) * 100).toFixed(1));
-  const feasibleUpperBoundPct = Number(
-    (((totalDemandSlots - uncoveredGaps.length) / totalDemandSlots) * 100).toFixed(1)
-  );
 
   // Build Fair Strategy Benchmarks (`S0`..`S3` + legacy `naive` hazard metric if requested)
   let benchmark = null;
@@ -1553,7 +1866,9 @@ export function optimizeClinicalRoster(inputParams = {}) {
       policyConstraints,
       useRoleMode: hasExplicitRoles,
       resolvedDeptCode,
-      rotationModel
+      rotationModel,
+      excludeDateSet,
+      weekend24h
     });
     const s2 = runGreedyChronologicalSolver({
       slots,
@@ -1616,7 +1931,7 @@ export function optimizeClinicalRoster(inputParams = {}) {
       },
       optimized: {
         strategy: 'S3 Dynamic MRV + LCV + Ejection + 2-Opt',
-        total_slots: generatedShifts.length,
+        total_slots: dutyGeneratedCount,
         cchn_violations: audit.cchn_violations,
         leave_conflicts: audit.leave_violations,
         leave_violations: audit.leave_violations,
@@ -1670,7 +1985,7 @@ export function optimizeClinicalRoster(inputParams = {}) {
         },
         s3_mrv_2opt: {
           label: 'S3: Dynamic MRV + LCV + Ejection + 2-Opt Swap',
-          shifts_filled: generatedShifts.length,
+          shifts_filled: dutyGeneratedCount,
           total_demand_slots: totalDemandSlots,
           coverage_rate_pct: coverageRatePct,
           uncovered_gaps: uncoveredGaps.length,
@@ -1701,8 +2016,14 @@ export function optimizeClinicalRoster(inputParams = {}) {
     uncovered_gaps: uncoveredGaps,
     decision_explanations: decisionExplanations,
     audit,
-    coverage_matrix: buildCoverageMatrix(dates, templates, generatedShifts, effectiveMinCrew, hasExplicitRoles),
-    staff_workload: buildStaffWorkloadSummary(eligibleStaff, generatedShifts, historyStatsMap),
+    coverage_matrix: buildCoverageMatrix(dates, templates, generatedShifts, effectiveMinCrew, hasExplicitRoles, {
+      rotationModel,
+      excludeDateSet,
+      weekend24h,
+      minDayOffice,
+      postNightOffByDate
+    }),
+    staff_workload: buildStaffWorkloadSummary(eligibleStaff, generatedShifts, historyStatsMap, postNightOffMap),
     optimization_metrics: {
       solver_name: 'Dynamic MRV + LCV + Ejection Repair + Bounded 2-Opt Swap',
       total_demand_slots: totalDemandSlots,

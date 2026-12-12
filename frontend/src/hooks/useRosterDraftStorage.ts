@@ -13,7 +13,7 @@ export interface PersistedRosterDraftPayload {
   savedAt: string;
   departmentCode: string;
   rotateForm: {
-    rotation_model: '3CA_4KIP' | '2CA_3KIP';
+    rotation_model: '3CA_4KIP' | '2CA_3KIP' | 'HYBRID_OFFICE_NIGHT';
     department_code: string;
     start_date: string;
     end_date: string;
@@ -21,6 +21,10 @@ export interface PersistedRosterDraftPayload {
     min_nurses: number;
     min_technicians: number;
     enable_auto_backfill: boolean;
+    hybrid_night_slot_mode?: 'NIGHT_21_07' | 'NIGHT_1630_0730';
+    hybrid_weekend_24h?: boolean;
+    hybrid_min_day_office?: number;
+    exclude_dates?: string[];
   };
   policyConstraints: PolicyConstraintsDraft;
   selectedStaffForRotate: string[];

@@ -18,7 +18,7 @@ import { useTranslation } from '../i18n/useTranslation';
 
 interface DeliberateRosterReviewTabProps {
   rotateForm: {
-    rotation_model: '3CA_4KIP' | '2CA_3KIP';
+    rotation_model: '3CA_4KIP' | '2CA_3KIP' | 'HYBRID_OFFICE_NIGHT';
     department_code: string;
     start_date: string;
     end_date: string;
