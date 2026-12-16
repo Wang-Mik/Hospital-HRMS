@@ -56,6 +56,9 @@ export const Login: React.FC = () => {
       const { employee, permissions, account } = response.data?.data || {};
 
       if (employee) {
+        const displayName =
+          employee.full_name ||
+          `${employee.last_name || ''} ${employee.first_name || ''}`.trim();
         setCredentials({
           employee_code: employee.employee_code,
           role: employee.role,
@@ -64,8 +67,10 @@ export const Login: React.FC = () => {
           permissions: permissions || account?.permissions || [],
           first_name: employee.first_name,
           last_name: employee.last_name,
-          name: `${employee.last_name} ${employee.first_name}`.trim(),
+          name: displayName,
+          full_name: displayName,
           department_code: employee.department_code,
+          department: employee.department_name || employee.department || employee.department_code,
           gender: employee.gender,
           email: employee.email
         });

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { payrollApi } from '../api/payrollApi';
+import { departmentApi } from '../api/departmentApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
@@ -84,8 +85,11 @@ export const PayrollManagement: React.FC = () => {
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const currentStaffId = user?.employee_code || 'EMP-DOC-001';
-  const currentStaffName = user?.full_name || t('payroll.default_staff_name', 'BS.CKII Nguyễn Văn An');
-  const currentDept = user?.department || t('payroll.default_dept', 'Khoa Cấp Cứu & Hồi Sức Tim Mạch');
+  const currentStaffName =
+    user?.full_name ||
+    user?.name ||
+    [user?.last_name, user?.first_name].filter(Boolean).join(' ').trim() ||
+    currentStaffId;
   const isHR = hasAnyRole(user, ROLE_GROUPS.PAYROLL_OPERATORS);
   const canApprovePayroll = hasAnyRole(user, ROLE_GROUPS.PAYROLL_APPROVERS);
 
@@ -180,6 +184,18 @@ export const PayrollManagement: React.FC = () => {
     queryFn: () => payrollApi.getRate(currentStaffId),
     staleTime: 30000
   });
+
+  const { data: serverDepartments = [] } = useQuery({
+    queryKey: ['departments'],
+    queryFn: () => departmentApi.getAll(),
+    staleTime: 60000
+  });
+
+  const currentDept =
+    user?.department ||
+    serverDepartments.find((d: any) => d.department_code === user?.department_code)?.name ||
+    user?.department_code ||
+    t('payroll.default_dept', 'Khoa / Phòng chuyên môn');
 
   // Mutations
   const createRunMutation = useMutation({
@@ -292,8 +308,8 @@ export const PayrollManagement: React.FC = () => {
           run_id: s.run_id || 'run-2026-09',
           period_label: periodLabel,
           staff_id: s.staff_id,
-          staff_name: currentStaffName,
-          department_name: currentDept,
+          staff_name: (s.staff_name || '').trim() || currentStaffName,
+          department_name: s.department_name || s.department_code || currentDept,
           base_hourly_rate: baseHourlyRate,
           base_hours: baseHours,
           base_pay: basePay,

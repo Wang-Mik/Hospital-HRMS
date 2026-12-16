@@ -108,10 +108,12 @@ export const authService = {
         e.last_name,
         e.email,
         e.department_code,
+        d.name AS department_name,
         e.gender
       FROM Accounts a
       JOIN Roles r ON a.role_code = r.role_code
       LEFT JOIN Employees e ON a.employee_id = e.id
+      LEFT JOIN Departments d ON e.department_code = d.department_code
       WHERE a.username = ?
       LIMIT 1
     `;
@@ -203,8 +205,10 @@ export const authService = {
         employee_code: account.employee_code,
         first_name: account.first_name,
         last_name: account.last_name,
+        full_name: [account.last_name, account.first_name].filter(Boolean).join(' ').trim(),
         email: account.email,
         department_code: account.department_code,
+        department_name: account.department_name || null,
         gender: account.gender,
         role: resolvedRole,
         role_code: resolvedRole,

@@ -155,6 +155,9 @@ export const payrollService = {
         ps.id,
         ps.run_id,
         ps.staff_id,
+        NULLIF(TRIM(CONCAT(COALESCE(e.last_name, ''), ' ', COALESCE(e.first_name, ''))), '') AS staff_name,
+        e.department_code,
+        d.name AS department_name,
         ps.base_pay,
         ps.night_differential,
         ps.overtime_pay,
@@ -178,6 +181,8 @@ export const payrollService = {
       FROM Pay_Slips ps
       LEFT JOIN Payroll_Runs pr ON ps.run_id = pr.id
       LEFT JOIN Pay_Rates prate ON ps.staff_id = prate.staff_id
+      LEFT JOIN Employees e ON ps.staff_id = e.employee_code
+      LEFT JOIN Departments d ON e.department_code = d.department_code
       WHERE ps.staff_id = ?
       ORDER BY ps.created_at DESC
     `;
