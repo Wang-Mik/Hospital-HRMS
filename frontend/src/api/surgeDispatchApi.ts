@@ -1,6 +1,11 @@
 import axiosClient from './axiosClient';
 
-export type AlertLevel = 'LEVEL_1_SURGE' | 'LEVEL_2_DISASTER' | 'CODE_RED';
+export type AlertLevel =
+  | 'LEVEL_1_SURGE'
+  | 'LEVEL_2_SURGE'
+  | 'LEVEL_2_DISASTER'
+  | 'LEVEL_3_SURGE'
+  | 'CODE_RED';
 
 export type SurgeResponseStatus =
   | 'PENDING'
@@ -189,6 +194,7 @@ export interface CreateSurgeDispatchPayload {
   required_role?: string;
   selected_candidate_id?: string;
   selected_staff_id?: string;
+  team_member_ids?: string[];
 }
 
 export interface SurgeDispatchSession {
@@ -218,6 +224,7 @@ export interface SurgeDispatchSession {
   coordinator_notes?: string;
   rejection_reason?: string;
   candidates_snapshot?: SurgeCandidate[];
+  active_responders?: SurgeCandidate[];
   call_timeline?: Array<{
     staff_id: string;
     staff_name: string;
@@ -242,6 +249,8 @@ export interface SurgeDispatchSession {
 export interface LogCallPayload {
   call_outcome: CallOutcome;
   call_result?: CallOutcome;
+  target_staff_id?: string;
+  staff_id?: string;
   note?: string;
   coordinator_notes?: string;
 }
@@ -300,7 +309,11 @@ export const surgeDispatchApi = {
 
   escalateDispatch: async (
     dispatchId: string,
-    payload?: { target_alert_level?: 'LEVEL_2_DISASTER' | 'CODE_RED'; reason?: string }
+    payload?: {
+      target_alert_level?: 'LEVEL_2_DISASTER' | 'CODE_RED';
+      reason?: string;
+      additional_staff_ids?: string[];
+    }
   ): Promise<{ escalated: boolean; message: string; data: SurgeDispatchSession }> => {
     const res = await axiosClient.post(
       `/surge-dispatches/${encodeURIComponent(dispatchId)}/escalate`,

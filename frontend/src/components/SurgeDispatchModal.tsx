@@ -80,6 +80,9 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
   });
 
   // Progressive Disclosure Toggles (Clean by default)
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
+  const [escalatePickerLevel, setEscalatePickerLevel] = useState<'LEVEL_2_DISASTER' | 'CODE_RED' | null>(null);
+  const [escalateSelectedIds, setEscalateSelectedIds] = useState<string[]>([]);
   const [showRankBasis, setShowRankBasis] = useState<boolean>(false);
   const [showExcluded, setShowExcluded] = useState<boolean>(false);
 
@@ -152,6 +155,17 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
     enabled: show && !!targetDeptCode && !activeSession
   });
 
+  const { data: escalatePoolData, isLoading: isEscalatePoolLoading } = useQuery({
+    queryKey: ['surgeEscalatePool', activeSession?.department_code || targetDeptCode, escalatePickerLevel],
+    queryFn: () =>
+      surgeDispatchApi.getCandidates(
+        activeSession?.department_code || targetDeptCode,
+        undefined,
+        escalatePickerLevel || 'LEVEL_2_DISASTER'
+      ),
+    enabled: show && Boolean(activeSession) && Boolean(escalatePickerLevel) && isHospitalCoordinator
+  });
+
   // 2B. Fetch SLA Analytics
   const { data: analyticsData } = useQuery({
     queryKey: ['surgeAnalytics', targetDeptCode],
@@ -162,8 +176,17 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
   const playbooks = candidatesData?.playbooks || [];
   const rapidResponseTeam = candidatesData?.rapid_response_team || null;
   const surgeBenchmark = candidatesData?.benchmark || null;
-  const candidateList = candidatesData?.candidates || candidatesData?.top_candidates || [];
+  const candidateList = useMemo(
+    () => candidatesData?.candidates || candidatesData?.top_candidates || [],
+    [candidatesData]
+  );
   const excludedList = candidatesData?.excluded_candidates || [];
+  const isMultiResponderLevel = (lvl?: AlertLevel | string) =>
+    lvl === 'LEVEL_2_DISASTER' ||
+    lvl === 'LEVEL_2_SURGE' ||
+    lvl === 'LEVEL_3_SURGE' ||
+    lvl === 'CODE_RED';
+  const isMultiSelectMode = isMultiResponderLevel(alertLevel);
 
   // Filter candidates
   const filteredCandidates = useMemo(() => {
@@ -213,10 +236,44 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
       if (!selectedCandidateId || !stillExists) {
         setSelectedCandidateId(candidateList[0].staff_id);
       }
+      const validSet = new Set(candidateList.map((c) => c.staff_id));
+      setSelectedCandidateIds((prev) => {
+        const kept = prev.filter((id) => validSet.has(id));
+        const next = isMultiSelectMode
+          ? (kept.length > 0 ? kept : candidateList.slice(0, 3).map((c) => c.staff_id))
+          : [candidateList[0].staff_id];
+        if (next.length === prev.length && next.every((v, i) => v === prev[i])) return prev;
+        return next;
+      });
     } else {
-      setSelectedCandidateId('');
+      setSelectedCandidateId((prev) => (prev === '' ? prev : ''));
+      setSelectedCandidateIds((prev) => (prev.length === 0 ? prev : []));
     }
-  }, [candidateList, selectedCandidateId]);
+  }, [candidateList, selectedCandidateId, isMultiSelectMode]);
+
+  const escalateAvailableCandidates = useMemo(() => {
+    const existingSnap = activeSession?.candidates_snapshot || [];
+    const blockedIds = new Set(
+      existingSnap
+        .filter((c) => c && (c.attempted || c.call_status === 'CALLING' || c.call_status === 'ACCEPTED' || c.call_status === 'UNREACHABLE' || c.call_status === 'REJECTED'))
+        .map((c) => c.staff_id)
+    );
+    if (activeSession?.selected_staff_id) blockedIds.add(activeSession.selected_staff_id);
+    const pool = escalatePoolData?.candidates || escalatePoolData?.top_candidates || [];
+    return pool.filter((c) => c?.staff_id && !blockedIds.has(c.staff_id));
+  }, [escalatePoolData, activeSession]);
+
+  useEffect(() => {
+    if (escalatePickerLevel && escalateAvailableCandidates.length > 0) {
+      const autoTop = escalateAvailableCandidates.slice(0, 2).map((c) => c.staff_id);
+      setEscalateSelectedIds((prev) => {
+        if (autoTop.length === prev.length && autoTop.every((v, i) => v === prev[i])) return prev;
+        return autoTop;
+      });
+    } else if (!escalatePickerLevel) {
+      setEscalateSelectedIds((prev) => (prev.length === 0 ? prev : []));
+    }
+  }, [escalatePickerLevel, escalateAvailableCandidates]);
 
   // 3. Mutation: Create Dispatch
   const createDispatchMutation = useMutation({
@@ -226,9 +283,11 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
       reason: string;
       staff_type?: 'DOCTOR' | 'NURSE' | 'ANY';
       selected_candidate_id?: string;
+      team_member_ids?: string[];
     }) => surgeDispatchApi.createDispatch(payload),
     onSuccess: (data) => {
       setActiveSession(data);
+      setEscalatePickerLevel(null);
       setSuccessMessage(t('shifts.surge_dispatch_success'));
       setErrorMessage(null);
       queryClient.invalidateQueries({ queryKey: ['activeSurgeDispatches'] });
@@ -243,10 +302,11 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
 
   // 4. Mutation: Log Call Outcome
   const logCallMutation = useMutation({
-    mutationFn: (payload: { dispatchId: string; outcome: CallOutcome }) =>
+    mutationFn: (payload: { dispatchId: string; outcome: CallOutcome; targetStaffId?: string }) =>
       surgeDispatchApi.logCallResult(payload.dispatchId, {
         call_outcome: payload.outcome,
-        call_result: payload.outcome
+        call_result: payload.outcome,
+        target_staff_id: payload.targetStaffId
       }),
     onSuccess: (data, variables) => {
       if (data) setActiveSession(data);
@@ -267,12 +327,18 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
 
   // 5. Mutation: Escalate Cross-Department
   const escalateMutation = useMutation({
-    mutationFn: (payload: { dispatchId: string; targetLevel: 'LEVEL_2_DISASTER' | 'CODE_RED' }) =>
+    mutationFn: (payload: {
+      dispatchId: string;
+      targetLevel: 'LEVEL_2_DISASTER' | 'CODE_RED';
+      additionalStaffIds?: string[];
+    }) =>
       surgeDispatchApi.escalateDispatch(payload.dispatchId, {
-        target_alert_level: payload.targetLevel
+        target_alert_level: payload.targetLevel,
+        additional_staff_ids: payload.additionalStaffIds
       }),
     onSuccess: (res) => {
       if (res.data) setActiveSession(res.data);
+      setEscalatePickerLevel(null);
       setSuccessMessage(res.message || t('surge.modal.escalate_ok'));
       setErrorMessage(null);
       queryClient.invalidateQueries({ queryKey: ['activeSurgeDispatches'] });
@@ -302,26 +368,76 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
     }
   });
 
+  const toggleCandidateSelection = (staffId: string) => {
+    if (!isMultiSelectMode) {
+      setSelectedCandidateId(staffId);
+      setSelectedCandidateIds([staffId]);
+      return;
+    }
+    setSelectedCandidateIds((prev) => {
+      if (prev.includes(staffId)) {
+        const next = prev.filter((id) => id !== staffId);
+        if (next.length > 0) setSelectedCandidateId(next[0]);
+        return next;
+      }
+      const next = [...prev, staffId];
+      if (!selectedCandidateId) setSelectedCandidateId(next[0]);
+      return next;
+    });
+  };
+
   const handleStartDispatch = () => {
     if (!reason.trim()) {
       setErrorMessage(t('surge.modal.reason_required'));
       return;
     }
     setErrorMessage(null);
+    const chosenIds = isMultiSelectMode
+      ? selectedCandidateIds
+      : selectedCandidateId
+        ? [selectedCandidateId]
+        : [];
     createDispatchMutation.mutate({
       department_code: targetDeptCode,
       alert_level: alertLevel,
       reason: reason.trim(),
       staff_type: staffType,
-      selected_candidate_id: selectedCandidateId || undefined
+      selected_candidate_id: chosenIds[0] || selectedCandidateId || undefined,
+      team_member_ids: isMultiSelectMode && chosenIds.length > 0 ? chosenIds : undefined
     });
   };
 
-  const handleLogCall = (outcome: CallOutcome) => {
+  const handleDispatchTeam = () => {
+    if (!rapidResponseTeam?.members?.length) return;
+    setErrorMessage(null);
+    const teamIds = rapidResponseTeam.members.map((m) => m.staff_id);
+    const effectiveLevel: AlertLevel =
+      isHospitalCoordinator && alertLevel === 'LEVEL_1_SURGE' ? 'LEVEL_2_DISASTER' : alertLevel;
+    createDispatchMutation.mutate({
+      department_code: targetDeptCode,
+      alert_level: effectiveLevel,
+      reason: reason.trim() || t('surge.modal.default_reason'),
+      selected_candidate_id: teamIds[0],
+      team_member_ids: teamIds
+    });
+  };
+
+  const handleDispatchSingleFromTeam = (staffId: string) => {
+    setErrorMessage(null);
+    createDispatchMutation.mutate({
+      department_code: targetDeptCode,
+      alert_level: alertLevel,
+      reason: reason.trim() || t('surge.modal.default_reason'),
+      selected_candidate_id: staffId,
+      team_member_ids: [staffId]
+    });
+  };
+
+  const handleLogCall = (outcome: CallOutcome, targetStaffId?: string) => {
     if (!activeSession) return;
     const sessionId = activeSession.dispatch_id || activeSession.id;
     if (!sessionId) return;
-    logCallMutation.mutate({ dispatchId: sessionId, outcome });
+    logCallMutation.mutate({ dispatchId: sessionId, outcome, targetStaffId });
   };
 
   const handleConfirmResolve = () => {
@@ -616,11 +732,6 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                 </span>
               </div>
               <div className="d-flex align-items-center gap-3 text-muted font-mono" style={{ fontSize: '11.5px' }}>
-                {activeSession.qd73_allowance && (
-                  <span>
-                    {t('surge.banner.qd73_prefix')} ~{Number(activeSession.qd73_allowance.estimated_allowance_vnd).toLocaleString(locale)}{lang === 'en' ? ' VND' : 'đ'}
-                  </span>
-                )}
                 <span>
                   {t('surge.modal.dispatched_at')}{' '}
                   {activeSession.created_at
@@ -635,171 +746,353 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
 
             {/* 2-Column Cockpit Body */}
             <div className="row g-3">
-              {/* Left Column: Current Responder & 1-Touch Actions */}
+              {/* Left Column: Current Responder(s) & 1-Touch Actions */}
               <div className="col-lg-7 d-flex flex-column gap-3">
-                <div
-                  className="bg-white rounded-3 p-3.5 border"
-                  style={{ borderLeft: '3px solid #dc2626' }}
-                >
-                  <div className="d-flex align-items-center justify-content-between gap-2 mb-3">
-                    <span className="text-muted fw-medium" style={{ fontSize: '12px' }}>
-                      {t('shifts.surge_calling_candidate')}
-                    </span>
-                    {renderResponsePill(
-                      activeSession.response_status,
-                      activeSession.estimated_arrival_minutes
-                    )}
-                  </div>
+                {(() => {
+                  const snapshotActive =
+                    Array.isArray(activeSession.active_responders) && activeSession.active_responders.length > 0
+                      ? activeSession.active_responders
+                      : Array.isArray(activeSession.candidates_snapshot)
+                        ? activeSession.candidates_snapshot.filter(
+                            (c: any) => c && (c.call_status === 'CALLING' || c.call_status === 'ACCEPTED')
+                          )
+                        : [];
 
-                  <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 pb-3 mb-3 border-bottom">
-                    <div>
-                      <div className="d-flex align-items-center gap-2 flex-wrap">
-                        <span style={{ fontSize: '16px' }}>
-                          {renderNameWithClinicalPrefix(
-                            activeSession.responder_name ||
-                              activeSession.selected_staff_id ||
-                              t('surge.banner.resident_fallback'),
-                            activeSession.clinical_title_prefix,
-                            activeSession.responder_role
+                  const activeRespondersList: any[] =
+                    snapshotActive.length > 0
+                      ? snapshotActive
+                      : [
+                          {
+                            staff_id: activeSession.selected_staff_id,
+                            full_name: activeSession.responder_name,
+                            clinical_title_prefix: activeSession.clinical_title_prefix,
+                            role: activeSession.responder_role,
+                            specialty: activeSession.responder_specialty,
+                            phone_contact: activeSession.phone_contact,
+                            priority_tier: activeSession.priority_tier,
+                            tier_label: activeSession.tier_label,
+                            call_status: isAccepted ? 'ACCEPTED' : 'CALLING',
+                            eta_minutes: activeSession.estimated_arrival_minutes
+                          }
+                        ];
+
+                  return activeRespondersList.map((resp, idx) => {
+                    const respAccepted =
+                      resp.call_status === 'ACCEPTED' ||
+                      (activeRespondersList.length === 1 && isAccepted);
+                    const respName =
+                      resp.full_name || resp.staff_name || resp.staff_id || t('surge.banner.resident_fallback');
+                    const respPhone = resp.phone_contact || activeSession.phone_contact || '0908123456';
+
+                    return (
+                      <div
+                        key={resp.staff_id || idx}
+                        className="bg-white rounded-3 p-3.5 border"
+                        style={{ borderLeft: `3px solid ${respAccepted ? '#16a34a' : '#dc2626'}` }}
+                      >
+                        <div className="d-flex align-items-center justify-content-between gap-2 mb-3">
+                          <span className="text-muted fw-medium" style={{ fontSize: '12px' }}>
+                            {activeRespondersList.length > 1
+                              ? `${t('surge.modal.active_responders_prefix')} #${idx + 1}`
+                              : t('shifts.surge_calling_candidate')}
+                          </span>
+                          {renderResponsePill(
+                            respAccepted ? 'ACCEPTED' : 'PENDING',
+                            resp.eta_minutes || activeSession.estimated_arrival_minutes
                           )}
-                        </span>
-                        {renderTierPill(activeSession.priority_tier, activeSession.tier_label)}
+                        </div>
+
+                        <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 pb-3 mb-3 border-bottom">
+                          <div>
+                            <div className="d-flex align-items-center gap-2 flex-wrap">
+                              <span style={{ fontSize: '16px' }}>
+                                {renderNameWithClinicalPrefix(
+                                  respName,
+                                  resp.clinical_title_prefix,
+                                  resp.role
+                                )}
+                              </span>
+                              {renderTierPill(resp.priority_tier, resp.tier_label)}
+                            </div>
+                            <div className="text-muted mt-0.5 font-mono" style={{ fontSize: '12px' }}>
+                              {resp.staff_id}
+                              {' | '}
+                              <span className="font-sans">
+                                {resp.department_name ||
+                                  resp.department_code ||
+                                  resp.specialty ||
+                                  t('surge.modal.clinical_doctor_fallback')}
+                              </span>
+                            </div>
+                          </div>
+
+                          <a
+                            href={`tel:${respPhone}`}
+                            className="btn btn-danger btn-sm d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-medium font-mono text-decoration-none"
+                            style={{ fontSize: '12.5px', borderRadius: '8px' }}
+                          >
+                            <PhoneCall size={14} />
+                            <span>{respPhone}</span>
+                          </a>
+                        </div>
+
+                        {respAccepted && (
+                          <div
+                            className="d-flex align-items-center gap-2 px-3 py-2 rounded-2 mb-3"
+                            style={{
+                              fontSize: '12px',
+                              backgroundColor: '#ecfdf5',
+                              color: '#065f46',
+                              border: '1px solid #a7f3d0'
+                            }}
+                          >
+                            <CheckCircle2 size={15} className="flex-shrink-0" />
+                            <span>
+                              {t('surge.modal.confirmed_arrival_prefix')}{' '}
+                              <strong>{resp.eta_minutes || activeSession.estimated_arrival_minutes || 15} {t('surge.modal.minutes_unit')}</strong> -{' '}
+                              {t('surge.modal.confirmed_arrival_suffix')}
+                            </span>
+                          </div>
+                        )}
+
+                        <div>
+                          <div className="text-muted fw-medium mb-2" style={{ fontSize: '12px' }}>
+                            {t('surge.modal.log_call_title')}
+                          </div>
+                          <div className="d-flex flex-wrap gap-2">
+                            <Button
+                              variant="success"
+                              size="sm"
+                              className="px-3 py-1.5 fw-medium"
+                              style={{ fontSize: '12px', borderRadius: '8px' }}
+                              disabled={logCallMutation.isPending}
+                              onClick={() => handleLogCall('ACCEPTED_15M', resp.staff_id)}
+                            >
+                              {t('shifts.surge_action_accept_15m')}
+                            </Button>
+                            <Button
+                              variant="outline-success"
+                              size="sm"
+                              className="px-3 py-1.5 fw-medium"
+                              style={{ fontSize: '12px', borderRadius: '8px' }}
+                              disabled={logCallMutation.isPending}
+                              onClick={() => handleLogCall('ACCEPTED_30M', resp.staff_id)}
+                            >
+                              {t('shifts.surge_action_accept_30m')}
+                            </Button>
+                            <Button
+                              variant="outline-warning"
+                              size="sm"
+                              className="px-3 py-1.5 fw-medium text-dark"
+                              style={{ fontSize: '12px', borderRadius: '8px' }}
+                              disabled={logCallMutation.isPending}
+                              onClick={() => handleLogCall('UNREACHABLE', resp.staff_id)}
+                            >
+                              {t('shifts.surge_action_unreachable')}
+                            </Button>
+                            <Button
+                              variant="outline-danger"
+                              size="sm"
+                              className="px-3 py-1.5 fw-medium"
+                              style={{ fontSize: '12px', borderRadius: '8px' }}
+                              disabled={logCallMutation.isPending}
+                              onClick={() => handleLogCall('REJECTED', resp.staff_id)}
+                            >
+                              {t('shifts.surge_action_reject')}
+                            </Button>
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-muted mt-0.5 font-mono" style={{ fontSize: '12px' }}>
-                        {activeSession.selected_staff_id}
-                        {' | '}
-                        <span className="font-sans">
-                          {activeSession.responder_specialty ||
-                            activeSession.responder_role ||
-                            t('surge.modal.clinical_doctor_fallback')}
-                        </span>
-                      </div>
-                    </div>
+                    );
+                  });
+                })()}
 
-                    <a
-                      href={`tel:${activeSession.phone_contact || '0908123456'}`}
-                      className="btn btn-danger btn-sm d-inline-flex align-items-center gap-1.5 px-3 py-2 fw-medium font-mono text-decoration-none"
-                      style={{ fontSize: '12.5px', borderRadius: '8px' }}
-                    >
-                      <PhoneCall size={14} />
-                      <span>{activeSession.phone_contact || '0908123456'}</span>
-                    </a>
-                  </div>
-
-                  {isAccepted && (
-                    <div
-                      className="d-flex align-items-center gap-2 px-3 py-2 rounded-2 mb-3"
-                      style={{
-                        fontSize: '12px',
-                        backgroundColor: '#ecfdf5',
-                        color: '#065f46',
-                        border: '1px solid #a7f3d0'
-                      }}
-                    >
-                      <CheckCircle2 size={15} className="flex-shrink-0" />
-                      <span>
-                        {t('surge.modal.confirmed_arrival_prefix')}{' '}
-                        <strong>{activeSession.estimated_arrival_minutes || 15} {t('surge.modal.minutes_unit')}</strong> -{' '}
-                        {t('surge.modal.confirmed_arrival_suffix')}
-                      </span>
-                    </div>
-                  )}
-
-                  <div>
-                    <div className="text-muted fw-medium mb-2" style={{ fontSize: '12px' }}>
-                      {t('surge.modal.log_call_title')}
-                    </div>
-                    <div className="d-flex flex-wrap gap-2">
-                      <Button
-                        variant="success"
-                        size="sm"
-                        className="px-3 py-1.5 fw-medium"
-                        style={{ fontSize: '12px', borderRadius: '8px' }}
-                        disabled={logCallMutation.isPending}
-                        onClick={() => handleLogCall('ACCEPTED_15M')}
-                      >
-                        {t('shifts.surge_action_accept_15m')}
-                      </Button>
-                      <Button
-                        variant="outline-success"
-                        size="sm"
-                        className="px-3 py-1.5 fw-medium"
-                        style={{ fontSize: '12px', borderRadius: '8px' }}
-                        disabled={logCallMutation.isPending}
-                        onClick={() => handleLogCall('ACCEPTED_30M')}
-                      >
-                        {t('shifts.surge_action_accept_30m')}
-                      </Button>
-                      <Button
-                        variant="outline-warning"
-                        size="sm"
-                        className="px-3 py-1.5 fw-medium text-dark"
-                        style={{ fontSize: '12px', borderRadius: '8px' }}
-                        disabled={logCallMutation.isPending}
-                        onClick={() => handleLogCall('UNREACHABLE')}
-                      >
-                        {t('shifts.surge_action_unreachable')}
-                      </Button>
-                      <Button
-                        variant="outline-danger"
-                        size="sm"
-                        className="px-3 py-1.5 fw-medium"
-                        style={{ fontSize: '12px', borderRadius: '8px' }}
-                        disabled={logCallMutation.isPending}
-                        onClick={() => handleLogCall('REJECTED')}
-                      >
-                        {t('shifts.surge_action_reject')}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Escalation Bar (Level 1 only) */}
-                {activeSession.alert_level === 'LEVEL_1_SURGE' && (
+                {/* Escalation & Active Multi-Responder Addition Bar (Level 1 -> 2/3, or Level 2/3 Add More) */}
+                {(activeSession.alert_level === 'LEVEL_1_SURGE' ||
+                  (isHospitalCoordinator && isMultiResponderLevel(activeSession.alert_level))) && (
                   <div
-                    className="bg-white rounded-3 px-3.5 py-2.5 border d-flex flex-wrap align-items-center justify-content-between gap-2"
+                    className="bg-white rounded-3 px-3.5 py-2.5 border d-flex flex-column gap-2"
                     style={{ borderColor: '#fde68a' }}
                   >
-                    <span className="text-dark fw-medium" style={{ fontSize: '12.5px' }}>
-                      {isHospitalCoordinator
-                        ? t('surge.modal.escalate_prompt_coord')
-                        : t('surge.modal.escalate_prompt_head')}
-                    </span>
-                    <div className="d-flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline-warning"
-                        className="text-dark fw-medium d-inline-flex align-items-center gap-1"
-                        style={{ fontSize: '12px', borderRadius: '8px' }}
-                        disabled={escalateMutation.isPending}
-                        onClick={() =>
-                          escalateMutation.mutate({
-                            dispatchId: activeSession.dispatch_id || activeSession.id || '',
-                            targetLevel: 'LEVEL_2_DISASTER'
-                          })
-                        }
-                      >
-                        <ArrowUpRight size={13} />
-                        <span>{isHospitalCoordinator ? t('surge.modal.escalate_l2_coord') : t('surge.modal.escalate_l2_head')}</span>
-                      </Button>
-                      {isHospitalCoordinator && (
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          className="fw-medium"
-                          style={{ fontSize: '12px', borderRadius: '8px' }}
-                          disabled={escalateMutation.isPending}
-                          onClick={() =>
-                            escalateMutation.mutate({
-                              dispatchId: activeSession.dispatch_id || activeSession.id || '',
-                              targetLevel: 'CODE_RED'
-                            })
-                          }
-                        >
-                          {t('surge.level.code_red')}
-                        </Button>
-                      )}
+                    <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                      <span className="text-dark fw-medium" style={{ fontSize: '12.5px' }}>
+                        {activeSession.alert_level === 'LEVEL_1_SURGE'
+                          ? isHospitalCoordinator
+                            ? t('surge.modal.escalate_prompt_coord')
+                            : t('surge.modal.escalate_prompt_head')
+                          : t('surge.modal.add_more_prompt')}
+                      </span>
+                      <div className="d-flex flex-wrap gap-2">
+                        {activeSession.alert_level === 'LEVEL_1_SURGE' ? (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline-warning"
+                              className="text-dark fw-medium d-inline-flex align-items-center gap-1"
+                              style={{ fontSize: '12px', borderRadius: '8px' }}
+                              disabled={escalateMutation.isPending}
+                              onClick={() => {
+                                if (isHospitalCoordinator) {
+                                  setEscalatePickerLevel((prev) =>
+                                    prev === 'LEVEL_2_DISASTER' ? null : 'LEVEL_2_DISASTER'
+                                  );
+                                } else {
+                                  escalateMutation.mutate({
+                                    dispatchId: activeSession.dispatch_id || activeSession.id || '',
+                                    targetLevel: 'LEVEL_2_DISASTER'
+                                  });
+                                }
+                              }}
+                            >
+                              <ArrowUpRight size={13} />
+                              <span>{isHospitalCoordinator ? t('surge.modal.escalate_l2_coord') : t('surge.modal.escalate_l2_head')}</span>
+                            </Button>
+                            {isHospitalCoordinator && (
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                className="fw-medium"
+                                style={{ fontSize: '12px', borderRadius: '8px' }}
+                                disabled={escalateMutation.isPending}
+                                onClick={() =>
+                                  setEscalatePickerLevel((prev) => (prev === 'CODE_RED' ? null : 'CODE_RED'))
+                                }
+                              >
+                                {t('surge.level.code_red')}
+                              </Button>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            {(activeSession.alert_level === 'LEVEL_2_DISASTER' ||
+                              activeSession.alert_level === 'LEVEL_2_SURGE') && (
+                              <Button
+                                size="sm"
+                                variant="outline-warning"
+                                className="text-dark fw-medium d-inline-flex align-items-center gap-1"
+                                style={{ fontSize: '12px', borderRadius: '8px' }}
+                                disabled={escalateMutation.isPending}
+                                onClick={() =>
+                                  setEscalatePickerLevel((prev) =>
+                                    prev === 'LEVEL_2_DISASTER' ? null : 'LEVEL_2_DISASTER'
+                                  )
+                                }
+                              >
+                                <Users size={13} />
+                                <span>{t('surge.modal.add_more_l2_btn')}</span>
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant={
+                                activeSession.alert_level === 'CODE_RED' ||
+                                activeSession.alert_level === 'LEVEL_3_SURGE'
+                                  ? 'danger'
+                                  : 'outline-danger'
+                              }
+                              className="fw-medium d-inline-flex align-items-center gap-1"
+                              style={{ fontSize: '12px', borderRadius: '8px' }}
+                              disabled={escalateMutation.isPending}
+                              onClick={() =>
+                                setEscalatePickerLevel((prev) => (prev === 'CODE_RED' ? null : 'CODE_RED'))
+                              }
+                            >
+                              <Users size={13} />
+                              <span>
+                                {activeSession.alert_level === 'CODE_RED' ||
+                                activeSession.alert_level === 'LEVEL_3_SURGE'
+                                  ? t('surge.modal.add_more_l3_btn')
+                                  : t('surge.level.code_red')}
+                              </span>
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     </div>
+
+                    {isHospitalCoordinator && escalatePickerLevel && (
+                      <div className="pt-2 border-top d-flex flex-column gap-2" data-testid="escalate-l2-picker">
+                        <div className="fw-semibold text-dark" style={{ fontSize: '12px' }}>
+                          {activeSession.alert_level === 'LEVEL_1_SURGE'
+                            ? t('surge.modal.escalate_pick_title')
+                            : t('surge.modal.add_more_pick_title')}
+                        </div>
+                        {isEscalatePoolLoading ? (
+                          <div className="text-muted small">{t('surge.modal.escalate_loading')}</div>
+                        ) : escalateAvailableCandidates.length > 0 ? (
+                          <div className="d-flex flex-column gap-1" style={{ maxHeight: '190px', overflowY: 'auto' }}>
+                            {escalateAvailableCandidates.slice(0, 15).map((cand) => {
+                              const checked = escalateSelectedIds.includes(cand.staff_id);
+                              return (
+                                <label
+                                  key={cand.staff_id}
+                                  className="d-flex align-items-center justify-content-between px-2.5 py-1.5 rounded-2 border"
+                                  style={{
+                                    fontSize: '12px',
+                                    cursor: 'pointer',
+                                    backgroundColor: checked ? '#fffbeb' : '#ffffff',
+                                    borderColor: checked ? '#f59e0b' : '#e2e8f0'
+                                  }}
+                                >
+                                  <div className="d-flex align-items-center gap-2">
+                                    <Form.Check
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() =>
+                                        setEscalateSelectedIds((prev) =>
+                                          prev.includes(cand.staff_id)
+                                            ? prev.filter((id) => id !== cand.staff_id)
+                                            : [...prev, cand.staff_id]
+                                        )
+                                      }
+                                    />
+                                    <span className="fw-medium text-dark">
+                                      {cand.full_name || cand.staff_name || cand.staff_id}
+                                    </span>
+                                    <span className="text-muted font-mono" style={{ fontSize: '11px' }}>
+                                      ({cand.department_code || '-'})
+                                    </span>
+                                  </div>
+                                  <span className="font-mono text-secondary" style={{ fontSize: '11px' }}>
+                                    {cand.phone_contact || '0908123456'}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="text-muted small">{t('shifts.surge_no_candidates')}</div>
+                        )}
+                        <div className="d-flex justify-content-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="light"
+                            className="border"
+                            onClick={() => setEscalatePickerLevel(null)}
+                          >
+                            {t('common.cancel')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={escalatePickerLevel === 'CODE_RED' ? 'danger' : 'warning'}
+                            className={escalatePickerLevel === 'CODE_RED' ? 'fw-semibold' : 'fw-semibold text-dark'}
+                            data-testid="confirm-escalate-l2-btn"
+                            disabled={escalateMutation.isPending || escalateSelectedIds.length === 0}
+                            onClick={() =>
+                              escalateMutation.mutate({
+                                dispatchId: activeSession.dispatch_id || activeSession.id || '',
+                                targetLevel: escalatePickerLevel,
+                                additionalStaffIds: escalateSelectedIds
+                              })
+                            }
+                          >
+                            {activeSession.alert_level === 'LEVEL_1_SURGE'
+                              ? t('surge.modal.escalate_confirm_btn')
+                              : `${t('surge.modal.add_more_confirm_btn')} (${escalateSelectedIds.length})`}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -818,8 +1111,15 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                           const callStatus = cand.call_status || (isCurrent ? 'CALLING' : 'STANDBY');
                           const doneAccepted =
                             callStatus === 'ACCEPTED' || (isCurrent && isAccepted);
+                          const isActiveCalling = !doneAccepted && (isCurrent || callStatus === 'CALLING');
                           const isSkipped =
                             callStatus === 'UNREACHABLE' || callStatus === 'REJECTED';
+                          const canQuickCallStandby =
+                            isHospitalCoordinator &&
+                            isMultiResponderLevel(activeSession.alert_level) &&
+                            !isSkipped &&
+                            !isActiveCalling &&
+                            !doneAccepted;
 
                           return (
                             <div
@@ -829,12 +1129,12 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                                 fontSize: '12px',
                                 backgroundColor: doneAccepted
                                   ? '#ecfdf5'
-                                  : isCurrent
+                                  : isActiveCalling
                                     ? '#fef2f2'
                                     : '#ffffff',
                                 borderColor: doneAccepted
                                   ? '#a7f3d0'
-                                  : isCurrent
+                                  : isActiveCalling
                                     ? '#fecaca'
                                     : '#e2e8f0',
                                 opacity: isSkipped ? 0.55 : 1
@@ -848,9 +1148,48 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                                   {cand.full_name || cand.staff_name || cand.staff_id}
                                 </span>
                               </div>
-                              <span className="font-mono text-muted" style={{ fontSize: '11px' }}>
-                                {cand.phone_contact || '0908123456'}
-                              </span>
+                              <div className="d-flex align-items-center gap-1.5 flex-wrap">
+                                {callStatus === 'CALLING' && (
+                                  <span className="badge bg-danger-subtle text-danger border border-danger-subtle" style={{ fontSize: '10px' }}>
+                                    {t('surge.modal.status_calling')}
+                                  </span>
+                                )}
+                                {doneAccepted && (
+                                  <span className="badge bg-success-subtle text-success border border-success-subtle" style={{ fontSize: '10px' }}>
+                                    {t('surge.modal.status_accepted')}
+                                  </span>
+                                )}
+                                {!isSkipped && callStatus !== 'CALLING' && !doneAccepted && (
+                                  <span className="badge bg-light text-secondary border" style={{ fontSize: '10px' }}>
+                                    {t('surge.modal.status_standby')}
+                                  </span>
+                                )}
+                                <span className="font-mono text-muted" style={{ fontSize: '11px' }}>
+                                  {cand.phone_contact || '0908123456'}
+                                </span>
+                                {canQuickCallStandby && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline-danger"
+                                    className="px-1.5 py-0 fw-medium"
+                                    style={{ fontSize: '10.5px', lineHeight: '18px' }}
+                                    disabled={escalateMutation.isPending}
+                                    onClick={() =>
+                                      escalateMutation.mutate({
+                                        dispatchId: activeSession.dispatch_id || activeSession.id || '',
+                                        targetLevel:
+                                          activeSession.alert_level === 'CODE_RED' ||
+                                          activeSession.alert_level === 'LEVEL_3_SURGE'
+                                            ? 'CODE_RED'
+                                            : 'LEVEL_2_DISASTER',
+                                        additionalStaffIds: [cand.staff_id]
+                                      })
+                                    }
+                                  >
+                                    {t('surge.modal.standby_call_btn')}
+                                  </Button>
+                                )}
+                              </div>
                             </div>
                           );
                         })}
@@ -992,7 +1331,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
               {modalTab === 'ANALYTICS' && (
                 <div className="d-flex flex-column gap-3">
                   <div className="row g-2.5">
-                    <div className="col-6 col-md-3">
+                    <div className="col-12 col-md-4">
                       <div className="p-3 rounded-2 border h-100" style={{ backgroundColor: '#f8fafc' }}>
                         <div className="text-muted" style={{ fontSize: '12px' }}>{t('surge.modal.kpi_total_sessions')}</div>
                         <div className="fw-semibold font-mono text-dark mt-1" style={{ fontSize: '20px' }}>
@@ -1003,7 +1342,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                         </div>
                       </div>
                     </div>
-                    <div className="col-6 col-md-3">
+                    <div className="col-12 col-md-4">
                       <div className="p-3 rounded-2 border h-100" style={{ backgroundColor: '#f8fafc' }}>
                         <div className="text-muted" style={{ fontSize: '12px' }}>{t('surge.modal.kpi_sla_pass')}</div>
                         <div className="fw-semibold font-mono text-success mt-1" style={{ fontSize: '20px' }}>
@@ -1014,7 +1353,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                         </div>
                       </div>
                     </div>
-                    <div className="col-6 col-md-3">
+                    <div className="col-12 col-md-4">
                       <div className="p-3 rounded-2 border h-100" style={{ backgroundColor: '#f8fafc' }}>
                         <div className="text-muted" style={{ fontSize: '12px' }}>{t('surge.modal.kpi_cross_esc')}</div>
                         <div className="fw-semibold font-mono text-dark mt-1" style={{ fontSize: '20px' }}>
@@ -1022,17 +1361,6 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                         </div>
                         <div className="text-muted mt-0.5" style={{ fontSize: '11px' }}>
                           {t('surge.modal.kpi_l2_codered')}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="col-6 col-md-3">
-                      <div className="p-3 rounded-2 border h-100" style={{ backgroundColor: '#f8fafc' }}>
-                        <div className="text-muted" style={{ fontSize: '12px' }}>{t('surge.modal.kpi_qd73')}</div>
-                        <div className="fw-semibold font-mono text-primary mt-1" style={{ fontSize: '18px' }}>
-                          {Number(analyticsData?.total_estimated_qd73_vnd ?? 0).toLocaleString(locale)}{lang === 'en' ? ' VND' : 'đ'}
-                        </div>
-                        <div className="text-muted mt-0.5" style={{ fontSize: '11px' }}>
-                          {t('surge.modal.kpi_qd73_sub')}
                         </div>
                       </div>
                     </div>
@@ -1184,10 +1512,6 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                           <span className="text-secondary">
                             ETA ~{rapidResponseTeam.team_readiness_eta_minutes}{lang === 'en' ? 'm' : 'p'}
                           </span>
-                          <span className="text-muted">|</span>
-                          <span className="text-primary fw-medium">
-                            {t('surge.banner.qd73_prefix')} ~{Number(rapidResponseTeam.total_estimated_qd73_vnd).toLocaleString(locale)}{lang === 'en' ? ' VND' : 'đ'}
-                          </span>
                         </div>
                       </div>
 
@@ -1202,6 +1526,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                                 <th className="py-2 px-3 fw-medium text-nowrap">{t('surge.modal.team_col_tier')}</th>
                                 <th className="py-2 px-3 text-end fw-medium text-nowrap">{t('surge.modal.team_col_load')}</th>
                                 <th className="py-2 px-3 text-center fw-medium text-nowrap">{t('surge.modal.team_col_eta')}</th>
+                                <th className="py-2 px-3 text-end fw-medium text-nowrap">{t('surge.modal.team_col_actions')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1246,6 +1571,28 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                                     {m.month_hours ?? 0}h
                                   </td>
                                   <td className="px-3 text-center font-mono text-secondary text-nowrap">~{m.eta_minutes}{lang === 'en' ? 'm' : 'p'}</td>
+                                  <td className="px-3 text-end text-nowrap">
+                                    <div className="d-inline-flex align-items-center gap-1.5">
+                                      <a
+                                        href={`tel:${m.phone_contact || '0908123456'}`}
+                                        className="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1 px-2 py-0.5 text-decoration-none fw-medium"
+                                        style={{ fontSize: '11px', borderRadius: '6px' }}
+                                      >
+                                        <PhoneCall size={11} />
+                                        <span>{t('surge.modal.team_call_btn')}</span>
+                                      </a>
+                                      <Button
+                                        variant="danger"
+                                        size="sm"
+                                        className="px-2 py-0.5 fw-medium"
+                                        style={{ fontSize: '11px', borderRadius: '6px' }}
+                                        disabled={createDispatchMutation.isPending}
+                                        onClick={() => handleDispatchSingleFromTeam(m.staff_id)}
+                                      >
+                                        {t('surge.modal.team_dispatch_single')}
+                                      </Button>
+                                    </div>
+                                  </td>
                                 </tr>
                               ))}
                             </tbody>
@@ -1479,7 +1826,9 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                               const monthHours = Number(cand.month_hours ?? 0);
                               const recent30d = Number(cand.recent_surge_count_30d ?? 0);
                               const expYears = Number(cand.experience_years ?? 0);
-                              const isSelected = selectedCandidateId === cand.staff_id;
+                              const isSelected = isMultiSelectMode
+                                ? selectedCandidateIds.includes(cand.staff_id)
+                                : selectedCandidateId === cand.staff_id;
                               const globalRank =
                                 cand.rank || cand.rank_order || (currentPage - 1) * pageSize + idx + 1;
 
@@ -1490,14 +1839,14 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                                     cursor: 'pointer',
                                     backgroundColor: isSelected ? '#f0f9ff' : undefined
                                   }}
-                                  onClick={() => setSelectedCandidateId(cand.staff_id)}
+                                  onClick={() => toggleCandidateSelection(cand.staff_id)}
                                 >
-                                  <td className="text-center">
+                                  <td className="text-center" onClick={(e) => e.stopPropagation()}>
                                     <Form.Check
-                                      type="radio"
-                                      name="surgeCandidateRadio"
+                                      type={isMultiSelectMode ? 'checkbox' : 'radio'}
+                                      name={isMultiSelectMode ? undefined : 'surgeCandidateRadio'}
                                       checked={isSelected}
-                                      onChange={() => setSelectedCandidateId(cand.staff_id)}
+                                      onChange={() => toggleCandidateSelection(cand.staff_id)}
                                     />
                                   </td>
                                   <td className="text-center font-mono text-muted fw-medium text-nowrap">
@@ -1758,7 +2107,9 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
               style={{ backgroundColor: '#f8fafc' }}
             >
               <span className="text-muted" style={{ fontSize: '12px' }}>
-                {modalTab === 'DISPATCH' && selectedCandidate
+                {modalTab === 'DISPATCH' && isMultiSelectMode
+                  ? `${t('surge.modal.multi_selected_prefix')} ${selectedCandidateIds.length} ${t('surge.modal.multi_selected_suffix')}`
+                  : modalTab === 'DISPATCH' && selectedCandidate
                   ? `${t('surge.modal.first_priority_prefix')} ${selectedCandidate.full_name || selectedCandidate.staff_name}`
                   : ''}
               </span>
@@ -1778,11 +2129,29 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                     size="sm"
                     className="fw-medium px-3.5 py-1.5 d-inline-flex align-items-center gap-1.5"
                     style={{ fontSize: '12.5px', borderRadius: '8px' }}
-                    disabled={createDispatchMutation.isPending || !selectedCandidateId}
+                    disabled={
+                      createDispatchMutation.isPending ||
+                      (isMultiSelectMode ? selectedCandidateIds.length === 0 : !selectedCandidateId)
+                    }
                     onClick={handleStartDispatch}
                   >
                     <ShieldCheck size={14} />
                     <span>{t('shifts.surge_dispatch_confirm_btn')}</span>
+                  </Button>
+                )}
+                {modalTab === 'TEAM' && rapidResponseTeam && rapidResponseTeam.members.length > 0 && (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    className="fw-medium px-3.5 py-1.5 d-inline-flex align-items-center gap-1.5"
+                    style={{ fontSize: '12.5px', borderRadius: '8px' }}
+                    disabled={createDispatchMutation.isPending}
+                    onClick={handleDispatchTeam}
+                  >
+                    <PhoneCall size={14} />
+                    <span>
+                      {t('surge.modal.team_dispatch_all_prefix')} ({rapidResponseTeam.members.length})
+                    </span>
                   </Button>
                 )}
               </div>

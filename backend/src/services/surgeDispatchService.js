@@ -29,6 +29,44 @@ const ROLE_TITLE_MAP = {
 
 const activeDepartmentDispatchLocks = new Map();
 
+function isMultiResponderLevel(level) {
+  return (
+    level === 'LEVEL_2_DISASTER' ||
+    level === 'LEVEL_2_SURGE' ||
+    level === 'LEVEL_3_SURGE' ||
+    level === 'CODE_RED'
+  );
+}
+
+function parseSnapshotArray(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function extractBusyStaffIdsFromDispatches(rows = []) {
+  const busy = new Set();
+  for (const row of rows || []) {
+    if (!row) continue;
+    if (row.selected_staff_id) {
+      busy.add(row.selected_staff_id);
+    }
+    for (const c of parseSnapshotArray(row.candidates_snapshot)) {
+      if (c && c.staff_id && (c.call_status === 'CALLING' || c.call_status === 'ACCEPTED')) {
+        busy.add(c.staff_id);
+      }
+    }
+  }
+  return busy;
+}
+
 async function withDepartmentLock(deptKey, fn) {
   const prev = activeDepartmentDispatchLocks.get(deptKey) || Promise.resolve();
   let release;
@@ -144,6 +182,21 @@ export const surgeDispatchService = {
       responderRole
     );
 
+    const activeResponders = parsedSnapshot
+      .filter((c) => c && (c.call_status === 'CALLING' || c.call_status === 'ACCEPTED'))
+      .map((c) => ({
+        ...c,
+        staff_id: c.staff_id,
+        full_name: c.full_name || c.staff_name || c.staff_id,
+        staff_name: c.full_name || c.staff_name || c.staff_id,
+        role: c.role || 'DOCTOR',
+        department_code: c.department_code || row.department_code,
+        department_name: c.department_name || c.department_code || row.department_code,
+        phone_contact: c.phone_contact || '0908123456',
+        call_status: c.call_status || 'CALLING',
+        eta_minutes: Number(c.eta_minutes ?? c.estimated_arrival_minutes ?? 15)
+      }));
+
     return {
       ...row,
       id: row.id,
@@ -176,6 +229,7 @@ export const surgeDispatchService = {
       coordinator_notes: row.coordinator_notes || null,
       rejection_reason: row.rejection_reason || null,
       candidates_snapshot: parsedSnapshot,
+      active_responders: activeResponders,
       call_timeline: callTimeline,
       qd73_allowance: qd73Allowance,
       created_at: row.created_at || new Date().toISOString()
@@ -190,8 +244,7 @@ export const surgeDispatchService = {
     const target_date = options.target_date || null;
     const roleFilter = options.required_role || options.staff_type || null;
     const alertLevel = options.alert_level || 'LEVEL_1_SURGE';
-    const allowCrossDepartment =
-      alertLevel === 'LEVEL_2_DISASTER' || alertLevel === 'CODE_RED';
+    const allowCrossDepartment = isMultiResponderLevel(alertLevel);
     const dateStr = target_date || new Date().toISOString().slice(0, 10);
 
     // 1. Query staff who have an ON_CALL shift today or active clinical staff in department
@@ -271,15 +324,13 @@ export const surgeDispatchService = {
     const recentNightShifts = Array.isArray(nightRes) && Array.isArray(nightRes[0]) ? nightRes[0] : [];
     const restingStaffSet = new Set((recentNightShifts || []).map((s) => s.staff_id));
 
-    // 4. Query staff currently locked in another active Surge Dispatch
+    // 4. Query staff currently locked in another active Surge Dispatch (including multi-responder #2, #3...)
     const surgeRes = await pool.query(
-      `SELECT selected_staff_id FROM Surge_Dispatches 
+      `SELECT selected_staff_id, candidates_snapshot FROM Surge_Dispatches 
        WHERE status = 'IN_PROGRESS' AND response_status NOT IN ('REJECTED', 'UNREACHABLE')`
     );
     const activeDispatches = Array.isArray(surgeRes) && Array.isArray(surgeRes[0]) ? surgeRes[0] : [];
-    const busySurgeStaffSet = new Set(
-      (activeDispatches || []).map((d) => d.selected_staff_id).filter(Boolean)
-    );
+    const busySurgeStaffSet = extractBusyStaffIdsFromDispatches(activeDispatches);
 
     // 5. Query monthly accumulated hours for workload balancing
     const currentMonth = dateStr.slice(0, 7);
@@ -582,17 +633,17 @@ export const surgeDispatchService = {
     // Deterministic Lexicographic Sort (T1->T4, Fairness 30d ASC, Month Hours ASC, Experience DESC)
     eligibleCandidates.sort(compareSurgeCandidates);
 
-    const topCandidates = eligibleCandidates.slice(0, 5).map((c, idx) => ({
+    const candidateLimit = isMultiResponderLevel(alertLevel) ? 15 : 8;
+    const topCandidates = eligibleCandidates.slice(0, candidateLimit).map((c, idx) => ({
       ...c,
       rank: idx + 1,
       rank_order: idx + 1
     }));
 
     // Breakthrough B: Multi-Role Rapid Response Team Builder
-    const defaultTeamSpec =
-      alertLevel === 'CODE_RED' || alertLevel === 'LEVEL_2_DISASTER'
-        ? { DOCTOR: 2, NURSE: 2, TECHNICIAN: 0 }
-        : { DOCTOR: 1, NURSE: 1, TECHNICIAN: 0 };
+    const defaultTeamSpec = isMultiResponderLevel(alertLevel)
+      ? { DOCTOR: 2, NURSE: 2, TECHNICIAN: 0 }
+      : { DOCTOR: 1, NURSE: 1, TECHNICIAN: 0 };
     const teamSpec = {
       DOCTOR: options.req_doctors !== undefined ? Number(options.req_doctors) : defaultTeamSpec.DOCTOR,
       NURSE: options.req_nurses !== undefined ? Number(options.req_nurses) : defaultTeamSpec.NURSE,
@@ -633,6 +684,9 @@ export const surgeDispatchService = {
     } = payload;
 
     const requestedStaffId = payload.selected_staff_id || payload.selected_candidate_id || null;
+    const requestedTeamIds = Array.isArray(payload.team_member_ids)
+      ? Array.from(new Set(payload.team_member_ids.map((id) => String(id || '').trim()).filter(Boolean)))
+      : [];
     const roleFilter = payload.required_role || payload.staff_type || null;
 
     if (!department_code || !reason) {
@@ -701,8 +755,26 @@ export const surgeDispatchService = {
           throw err;
         }
 
+        const resolvedTeamCandidates = [];
+        for (const memberId of requestedTeamIds) {
+          const found = topCandidates.find((c) => c.staff_id === memberId);
+          if (!found) {
+            const excludedMatch = excludedCandidates.find((c) => c.staff_id === memberId);
+            const reasonMsg = excludedMatch
+              ? `Nhân sự ${memberId} không đủ điều kiện nhận lệnh tăng cường: ${excludedMatch.exclusion_reason}`
+              : `Nhân sự ${memberId} không nằm trong danh sách ứng viên hợp lệ.`;
+            const err = new Error(reasonMsg);
+            err.statusCode = 409;
+            err.code = 'CANDIDATE_GATE_REJECTED';
+            throw err;
+          }
+          resolvedTeamCandidates.push(found);
+        }
+
         let primaryCandidate = null;
-        if (requestedStaffId) {
+        if (resolvedTeamCandidates.length > 0) {
+          primaryCandidate = resolvedTeamCandidates[0];
+        } else if (requestedStaffId) {
           primaryCandidate = topCandidates.find((c) => c.staff_id === requestedStaffId) || null;
           if (!primaryCandidate) {
             const excludedMatch = excludedCandidates.find((c) => c.staff_id === requestedStaffId);
@@ -718,10 +790,18 @@ export const surgeDispatchService = {
           primaryCandidate = topCandidates[0];
         }
 
+        const activeCallingIds = new Set(
+          resolvedTeamCandidates.length > 0
+            ? resolvedTeamCandidates.map((c) => c.staff_id)
+            : primaryCandidate?.staff_id
+              ? [primaryCandidate.staff_id]
+              : []
+        );
+
         // Cross-Department Exclusive Lock & Failover inside TX (DAG Node 2: Employees -> Surge_Dispatches -> Shifts)
         const candidatePoolIds = Array.from(
           new Set(
-            [primaryCandidate?.staff_id, ...topCandidates.map((c) => c.staff_id)].filter(Boolean)
+            [primaryCandidate?.staff_id, ...requestedTeamIds, ...topCandidates.map((c) => c.staff_id)].filter(Boolean)
           )
         ).sort();
 
@@ -733,13 +813,11 @@ export const surgeDispatchService = {
           );
 
           const [lockedDispatches] = await connection.query(
-            `SELECT selected_staff_id, department_code
+            `SELECT selected_staff_id, department_code, candidates_snapshot
              FROM Surge_Dispatches
-             WHERE selected_staff_id IN (${placeholders})
-               AND status = 'IN_PROGRESS'
+             WHERE status = 'IN_PROGRESS'
                AND response_status NOT IN ('REJECTED', 'UNREACHABLE')
-             FOR UPDATE`,
-            candidatePoolIds
+             FOR UPDATE`
           );
           const lockedShiftRes = await connection.query(
             `SELECT staff_id, department_code, start_time, end_time, status
@@ -752,21 +830,24 @@ export const surgeDispatchService = {
              FOR UPDATE`,
             candidatePoolIds
           );
+          const busySurgeInTx = extractBusyStaffIdsFromDispatches(lockedDispatches);
           const busyInTxSet = new Set([
-            ...(lockedDispatches || []).map((r) => r.selected_staff_id),
+            ...busySurgeInTx,
             ...((Array.isArray(lockedShiftRes) && Array.isArray(lockedShiftRes[0]) ? lockedShiftRes[0] : [])).map((r) => r.staff_id)
           ]);
 
-          if (requestedStaffId && busyInTxSet.has(requestedStaffId)) {
-            const err = new Error(
-              `Nhân sự ${requestedStaffId} vừa được một khoa khác điều động hoặc sắp vào ca trực trong 8 giờ tới (CROSS_DEPT_STAFF_LOCKED).`
-            );
-            err.statusCode = 409;
-            err.code = 'CROSS_DEPT_STAFF_LOCKED';
-            throw err;
+          for (const reqId of activeCallingIds) {
+            if (busyInTxSet.has(reqId) && (requestedTeamIds.length > 0 || reqId === requestedStaffId)) {
+              const err = new Error(
+                `Nhân sự ${reqId} vừa được một khoa khác điều động hoặc sắp vào ca trực trong 8 giờ tới (CROSS_DEPT_STAFF_LOCKED).`
+              );
+              err.statusCode = 409;
+              err.code = 'CROSS_DEPT_STAFF_LOCKED';
+              throw err;
+            }
           }
 
-          if (!requestedStaffId && primaryCandidate && busyInTxSet.has(primaryCandidate.staff_id)) {
+          if (!requestedStaffId && requestedTeamIds.length === 0 && primaryCandidate && busyInTxSet.has(primaryCandidate.staff_id)) {
             primaryCandidate = topCandidates.find((c) => !busyInTxSet.has(c.staff_id)) || null;
             if (!primaryCandidate) {
               const err = new Error(
@@ -776,16 +857,28 @@ export const surgeDispatchService = {
               err.code = 'CROSS_DEPT_STAFF_LOCKED';
               throw err;
             }
+            activeCallingIds.clear();
+            activeCallingIds.add(primaryCandidate.staff_id);
           }
         }
 
-        // Mark primaryCandidate as attempted in the snapshot so fallback knows who was already called
-        const snapshotWithTracking = topCandidates.map((c) => ({
-          ...c,
-          attempted: primaryCandidate && c.staff_id === primaryCandidate.staff_id ? true : false,
-          call_status:
-            primaryCandidate && c.staff_id === primaryCandidate.staff_id ? 'CALLING' : 'STANDBY'
-        }));
+        // Mark all chosen primary/team responders as CALLING in snapshot
+        const nowIsoCreated = new Date().toISOString();
+        const isMultiCreate = activeCallingIds.size > 1;
+        const snapshotWithTracking = topCandidates.map((c) => {
+          const isCalling = activeCallingIds.has(c.staff_id);
+          return {
+            ...c,
+            attempted: isCalling,
+            call_status: isCalling ? 'CALLING' : 'STANDBY',
+            call_timestamp: isCalling ? nowIsoCreated : undefined,
+            call_note: isCalling
+              ? isMultiCreate
+                ? 'Điều động đồng thời Mức 2 / Kíp đa vai trò'
+                : 'Phát lệnh gọi điều động ban đầu'
+              : undefined
+          };
+        });
 
         const dispatchId = randomUUID();
         const initiatorCode = actor.employee_code || actor.id || 'EMP-ADM-001';
@@ -812,8 +905,8 @@ export const surgeDispatchService = {
           ]
         );
 
-        // Kênh 2 (Phụ): Ghi thông báo nội bộ trên hệ thống cho nhân sự được gọi (không phát âm thanh/hiệu ứng)
-        if (primaryCandidate?.staff_id) {
+        // Kênh 2 (Phụ): Ghi thông báo nội bộ cho tất cả nhân sự đang được phát lệnh gọi
+        for (const targetStaffId of activeCallingIds) {
           try {
             const notifId = randomUUID();
             await connection.execute(
@@ -821,7 +914,7 @@ export const surgeDispatchService = {
                VALUES (?, ?, ?, ?, 'ALERT', 0)`,
               [
                 notifId,
-                primaryCandidate.staff_id,
+                targetStaffId,
                 'LỆNH ĐIỀU ĐỘNG TĂNG CƯỜNG & BÙ ĐẮP NHÂN LỰC',
                 `Khoa ${department_code} kích hoạt điều động tăng cường (${alert_level}). Lý do: ${reason}. Vui lòng liên hệ bàn trực điều phối.`
               ]
@@ -1012,7 +1105,8 @@ export const surgeDispatchService = {
             ? [...dispatch.candidates_snapshot]
             : [];
 
-      const currentStaffId = dispatch.selected_staff_id;
+      const targetStaffId = payload.target_staff_id || payload.staff_id || dispatch.selected_staff_id;
+      const currentStaffId = targetStaffId;
 
       // 1. Ứng viên nghe máy và đồng ý có mặt (15 phút hoặc 30 phút)
       if (
@@ -1041,38 +1135,46 @@ export const surgeDispatchService = {
           `UPDATE Surge_Dispatches SET 
             response_status = 'ACCEPTED',
             estimated_arrival_minutes = ?,
-            acknowledged_at = NOW(),
+            acknowledged_at = COALESCE(acknowledged_at, NOW()),
             coordinator_notes = ?,
             candidates_snapshot = ?
            WHERE id = ?`,
           [eta, coordinatorNote, JSON.stringify(updatedSnapshot), dispatchId]
         );
 
-        // Đồng bộ tự động kích hoạt hoặc tạo ca trực tăng cường trên bảng Shifts
-        await this._syncEmergencyShiftForResponder(dispatch, execConn);
+        // Đồng bộ tự động kích hoạt hoặc tạo ca trực tăng cường trên bảng Shifts cho cán bộ vừa nhận lệnh
+        await this._syncEmergencyShiftForResponder(
+          { ...dispatch, selected_staff_id: currentStaffId },
+          execConn
+        );
         if (isRealConn) await maybeConn.commit();
 
         const updatedSession = this._formatDispatchSession({
           ...dispatch,
           response_status: 'ACCEPTED',
           estimated_arrival_minutes: eta,
-          acknowledged_at: new Date().toISOString(),
+          acknowledged_at: dispatch.acknowledged_at || new Date().toISOString(),
           coordinator_notes: coordinatorNote,
           candidates_snapshot: updatedSnapshot
         });
 
+        const acceptedObj = updatedSnapshot.find((c) => c.staff_id === currentStaffId);
+        const acceptedDisplayName =
+          acceptedObj?.full_name || acceptedObj?.staff_name || updatedSession.responder_name || currentStaffId;
+
         return {
           success: true,
-          message: `Cán bộ ${updatedSession.responder_name} (${currentStaffId}) đã xác nhận có mặt trong ${eta} phút.`,
+          message: `Cán bộ ${acceptedDisplayName} (${currentStaffId}) đã xác nhận có mặt trong ${eta} phút.`,
           status: 'ACCEPTED',
           estimated_arrival_minutes: eta,
           data: updatedSession
         };
       }
 
-      // 2. Ứng viên không nghe máy (UNREACHABLE) hoặc từ chối (REJECTED) -> Tự động đôn ứng viên dự phòng kế tiếp (#1 -> #2 -> #3)
+      // 2. Ứng viên không nghe máy (UNREACHABLE) hoặc từ chối (REJECTED) -> Tự động đôn ứng viên dự phòng kế tiếp
       if (rawResult === 'UNREACHABLE' || rawResult === 'REJECTED') {
         const triedStaffIds = new Set();
+        const activeOrAcceptedIds = new Set();
         if (currentStaffId) triedStaffIds.add(currentStaffId);
 
         const nowIso = new Date().toISOString();
@@ -1087,7 +1189,9 @@ export const surgeDispatchService = {
               call_note: note || (rawResult === 'UNREACHABLE' ? 'Không nghe máy' : 'Từ chối nhận lệnh')
             };
           }
-          if (c.attempted || c.call_status === 'UNREACHABLE' || c.call_status === 'REJECTED') {
+          if (c.call_status === 'ACCEPTED' || c.call_status === 'CALLING') {
+            activeOrAcceptedIds.add(c.staff_id);
+          } else if (c.attempted || c.call_status === 'UNREACHABLE' || c.call_status === 'REJECTED') {
             triedStaffIds.add(c.staff_id);
           }
           return c;
@@ -1097,23 +1201,30 @@ export const surgeDispatchService = {
         if (isRealConn) {
           const remainingIds = updatedSnapshot
             .map((c) => c?.staff_id)
-            .filter((sid) => sid && !triedStaffIds.has(sid));
+            .filter((sid) => sid && !triedStaffIds.has(sid) && !activeOrAcceptedIds.has(sid));
           if (remainingIds.length > 0) {
-            const ph = remainingIds.map(() => '?').join(', ');
             const [lockedRows] = await execConn.query(
-              `SELECT selected_staff_id FROM Surge_Dispatches
-               WHERE id != ? AND selected_staff_id IN (${ph})
+              `SELECT selected_staff_id, candidates_snapshot FROM Surge_Dispatches
+               WHERE id != ?
                  AND status = 'IN_PROGRESS'
                  AND response_status NOT IN ('REJECTED', 'UNREACHABLE')`,
-              [dispatchId, ...remainingIds]
+              [dispatchId]
             );
-            busyAcrossOtherDepts = new Set((lockedRows || []).map((r) => r.selected_staff_id));
+            busyAcrossOtherDepts = extractBusyStaffIdsFromDispatches(lockedRows);
           }
         }
 
         const nextCandidate = updatedSnapshot.find(
-          (c) => !triedStaffIds.has(c.staff_id) && !busyAcrossOtherDepts.has(c.staff_id)
+          (c) =>
+            !triedStaffIds.has(c.staff_id) &&
+            !activeOrAcceptedIds.has(c.staff_id) &&
+            !busyAcrossOtherDepts.has(c.staff_id)
         );
+
+        const remainingActive = updatedSnapshot.filter(
+          (c) => c.call_status === 'ACCEPTED' || c.call_status === 'CALLING'
+        );
+        const hasAcceptedRemaining = remainingActive.some((c) => c.call_status === 'ACCEPTED');
 
         if (nextCandidate) {
           const nextSnapshot = updatedSnapshot.map((c) =>
@@ -1128,6 +1239,16 @@ export const surgeDispatchService = {
               : c
           );
           const nextName = nextCandidate.full_name || nextCandidate.staff_name || nextCandidate.staff_id;
+          const keepPrimaryOther =
+            currentStaffId !== dispatch.selected_staff_id &&
+            remainingActive.some((c) => c.staff_id === dispatch.selected_staff_id);
+          const nextSelectedObj = keepPrimaryOther
+            ? remainingActive.find((c) => c.staff_id === dispatch.selected_staff_id)
+            : nextCandidate;
+          const nextSelectedId = nextSelectedObj?.staff_id || nextCandidate.staff_id;
+          const nextPhone = nextSelectedObj?.phone_contact || nextCandidate.phone_contact || '0908123456';
+          const nextTier = nextSelectedObj?.priority_tier || nextCandidate.priority_tier || 2;
+          const nextRespStatus = hasAcceptedRemaining ? 'ACCEPTED' : 'PENDING';
           const coordinatorNote =
             rawResult === 'UNREACHABLE'
               ? `Không nghe máy cán bộ ${currentStaffId}. Tự động chuyển ứng viên kế tiếp: ${nextCandidate.staff_id} (${nextName}).`
@@ -1139,14 +1260,15 @@ export const surgeDispatchService = {
                 selected_staff_id = ?,
                 phone_contact = ?,
                 suitability_score = ?,
-                response_status = 'PENDING',
+                response_status = ?,
                 coordinator_notes = ?,
                 candidates_snapshot = ?
                WHERE id = ?`,
               [
-                nextCandidate.staff_id,
-                nextCandidate.phone_contact || '0908123456',
-                nextCandidate.priority_tier || 2,
+                nextSelectedId,
+                nextPhone,
+                nextTier,
+                nextRespStatus,
                 coordinatorNote,
                 JSON.stringify(nextSnapshot),
                 dispatchId
@@ -1158,15 +1280,16 @@ export const surgeDispatchService = {
                 selected_staff_id = ?,
                 phone_contact = ?,
                 suitability_score = ?,
-                response_status = 'PENDING',
+                response_status = ?,
                 rejection_reason = ?,
                 coordinator_notes = ?,
                 candidates_snapshot = ?
                WHERE id = ?`,
               [
-                nextCandidate.staff_id,
-                nextCandidate.phone_contact || '0908123456',
-                nextCandidate.priority_tier || 2,
+                nextSelectedId,
+                nextPhone,
+                nextTier,
+                nextRespStatus,
                 note || 'Cán bộ bận nhiệm vụ đột xuất / từ chối có lý do.',
                 coordinatorNote,
                 JSON.stringify(nextSnapshot),
@@ -1179,15 +1302,15 @@ export const surgeDispatchService = {
 
           const updatedSession = this._formatDispatchSession({
             ...dispatch,
-            selected_staff_id: nextCandidate.staff_id,
-            responder_name: nextName,
-            responder_role: nextCandidate.role || 'DOCTOR',
-            phone_contact: nextCandidate.phone_contact || '0908123456',
-            suitability_score: nextCandidate.priority_tier || 2,
-            priority_tier: nextCandidate.priority_tier || 2,
-            tier_code: nextCandidate.tier_code,
-            tier_label: nextCandidate.tier_label,
-            response_status: 'PENDING',
+            selected_staff_id: nextSelectedId,
+            responder_name: nextSelectedObj?.full_name || nextSelectedObj?.staff_name || nextName,
+            responder_role: nextSelectedObj?.role || nextCandidate.role || 'DOCTOR',
+            phone_contact: nextPhone,
+            suitability_score: nextTier,
+            priority_tier: nextTier,
+            tier_code: nextSelectedObj?.tier_code || nextCandidate.tier_code,
+            tier_label: nextSelectedObj?.tier_label || nextCandidate.tier_label,
+            response_status: nextRespStatus,
             coordinator_notes: coordinatorNote,
             candidates_snapshot: nextSnapshot
           });
@@ -1200,6 +1323,45 @@ export const surgeDispatchService = {
                 : `Cán bộ ${currentStaffId} từ chối. Hệ thống đã chuyển sang ứng viên kế tiếp: ${nextName}.`,
             status: rawResult === 'UNREACHABLE' ? 'PROMOTED_NEXT' : 'REJECTED_AND_FALLBACK',
             promoted_candidate: nextCandidate,
+            data: updatedSession
+          };
+        } else if (remainingActive.length > 0) {
+          const fallbackPrimary = remainingActive[0];
+          const nextRespStatus = hasAcceptedRemaining ? 'ACCEPTED' : 'PENDING';
+          const partialNote = `Cán bộ ${currentStaffId} (${rawResult}). Đã giữ nguyên các nhân sự còn lại trong danh sách điều động.`;
+          await execConn.execute(
+            `UPDATE Surge_Dispatches SET 
+              selected_staff_id = ?,
+              phone_contact = ?,
+              suitability_score = ?,
+              response_status = ?,
+              coordinator_notes = ?,
+              candidates_snapshot = ?
+             WHERE id = ?`,
+            [
+              fallbackPrimary.staff_id,
+              fallbackPrimary.phone_contact || dispatch.phone_contact || '0908123456',
+              fallbackPrimary.priority_tier || dispatch.suitability_score || 2,
+              nextRespStatus,
+              partialNote,
+              JSON.stringify(updatedSnapshot),
+              dispatchId
+            ]
+          );
+          if (isRealConn) await maybeConn.commit();
+
+          const updatedSession = this._formatDispatchSession({
+            ...dispatch,
+            selected_staff_id: fallbackPrimary.staff_id,
+            response_status: nextRespStatus,
+            coordinator_notes: partialNote,
+            candidates_snapshot: updatedSnapshot
+          });
+
+          return {
+            success: true,
+            message: partialNote,
+            status: rawResult,
             data: updatedSession
           };
         } else {
@@ -1323,12 +1485,12 @@ export const surgeDispatchService = {
 
     const [activeSurges] = await conn.query(
       `SELECT * FROM Surge_Dispatches 
-       WHERE selected_staff_id = ? 
+       WHERE (selected_staff_id = ? OR candidates_snapshot LIKE ?)
          AND status = 'IN_PROGRESS' 
          AND response_status IN ('PENDING', 'ACCEPTED')
        ORDER BY created_at DESC 
        LIMIT 1`,
-      [staffId]
+      [staffId, `%${staffId}%`]
     );
 
     if (!activeSurges || activeSurges.length === 0) {
@@ -1336,6 +1498,22 @@ export const surgeDispatchService = {
     }
 
     const surge = activeSurges[0];
+    let snapArr = [];
+    try {
+      snapArr = typeof surge.candidates_snapshot === 'string'
+        ? JSON.parse(surge.candidates_snapshot || '[]')
+        : Array.isArray(surge.candidates_snapshot)
+          ? surge.candidates_snapshot
+          : [];
+    } catch {
+      snapArr = [];
+    }
+    const isActiveForStaff =
+      surge.selected_staff_id === staffId ||
+      snapArr.some((c) => c && c.staff_id === staffId && (c.call_status === 'CALLING' || c.call_status === 'ACCEPTED'));
+    if (!isActiveForStaff) {
+      return { is_surge_active: false };
+    }
 
     // 1. Update Surge_Dispatches actual_clock_in_time and response_status
     await conn.execute(
@@ -1390,7 +1568,21 @@ export const surgeDispatchService = {
     }
 
     const actorCode = actor.employee_code || actor.username;
-    if (!actorCode || dispatch.selected_staff_id !== actorCode) {
+    let snap = [];
+    try {
+      snap = typeof dispatch.candidates_snapshot === 'string'
+        ? JSON.parse(dispatch.candidates_snapshot || '[]')
+        : Array.isArray(dispatch.candidates_snapshot)
+          ? dispatch.candidates_snapshot
+          : [];
+    } catch {
+      snap = [];
+    }
+    const isCallingInSnapshot =
+      Boolean(actorCode) &&
+      snap.some((c) => c && c.staff_id === actorCode && (c.call_status === 'CALLING' || c.call_status === 'PENDING'));
+
+    if (!actorCode || (dispatch.selected_staff_id !== actorCode && !isCallingInSnapshot)) {
       const err = new Error(
         'Quyền truy cập bị từ chối: Chỉ cán bộ đang được phát lệnh điều động mới có thể tự xác nhận phản hồi.'
       );
@@ -1406,7 +1598,7 @@ export const surgeDispatchService = {
 
     return this.logCallResult(
       dispatchId,
-      { call_result: response, note: selfNote },
+      { call_result: response, target_staff_id: actorCode, note: selfNote },
       actor
     );
   },
@@ -1473,40 +1665,86 @@ export const surgeDispatchService = {
     }
 
     // Hospital Coordinator -> Escalate immediately & pull fresh cross-department candidates
+    const requestedAdditionalIds = Array.isArray(payload.additional_staff_ids)
+      ? Array.from(new Set(payload.additional_staff_ids.map((id) => String(id || '').trim()).filter(Boolean)))
+      : [];
+
     const existingSnapshot =
       typeof dispatch.candidates_snapshot === 'string'
         ? JSON.parse(dispatch.candidates_snapshot || '[]')
         : Array.isArray(dispatch.candidates_snapshot)
           ? [...dispatch.candidates_snapshot]
           : [];
-    const triedIds = new Set(
-      existingSnapshot
-        .filter((c) => c && (c.attempted || c.call_status === 'UNREACHABLE' || c.call_status === 'REJECTED'))
-        .map((c) => c.staff_id)
+    const existingIds = new Set(existingSnapshot.map((c) => c?.staff_id).filter(Boolean));
+    const activeExisting = existingSnapshot.filter(
+      (c) => c && (c.call_status === 'CALLING' || c.call_status === 'ACCEPTED')
     );
-    if (dispatch.selected_staff_id) triedIds.add(dispatch.selected_staff_id);
 
     const crossPool = await this.getCandidatesForSurge(dispatch.department_code, {
       alert_level: targetLevel
     });
-    const freshCandidates = (crossPool.candidates || []).filter((c) => !triedIds.has(c.staff_id));
-    const nextResponder = freshCandidates[0] || null;
+    const freshCandidates = (crossPool.candidates || []).filter((c) => !existingIds.has(c.staff_id));
+    const standbyExisting = existingSnapshot.filter(
+      (c) => c && c.call_status !== 'CALLING' && c.call_status !== 'ACCEPTED' && c.call_status !== 'UNREACHABLE' && c.call_status !== 'REJECTED' && !c.attempted
+    );
+
+    // Build set of staff IDs to activate right now upon Level-2 escalation (#2, #3...)
+    const promotedIds = new Set();
+    if (requestedAdditionalIds.length > 0) {
+      requestedAdditionalIds.forEach((id) => promotedIds.add(id));
+    } else {
+      // Automatically add candidate #2 and #3 (or top 3 if #1 failed/unreachable)
+      const neededAdditions = activeExisting.length > 0 ? 2 : 3;
+      const candidateFeed = [...standbyExisting, ...freshCandidates];
+      for (const cand of candidateFeed) {
+        if (promotedIds.size >= neededAdditions) break;
+        if (cand?.staff_id) promotedIds.add(cand.staff_id);
+      }
+    }
+
     const nowIso = new Date().toISOString();
+    const updatedExisting = existingSnapshot.map((c) => {
+      if (c && promotedIds.has(c.staff_id) && c.call_status !== 'ACCEPTED') {
+        return {
+          ...c,
+          attempted: true,
+          call_status: 'CALLING',
+          call_timestamp: nowIso,
+          call_note: `Leo thang ${targetLevel} (Bổ sung gọi đồng thời)`
+        };
+      }
+      return c;
+    });
 
-    const mergedSnapshot = [
-      ...existingSnapshot,
-      ...freshCandidates.map((c, idx) => ({
+    const appendedFresh = freshCandidates.map((c) => {
+      const shouldCallNow = promotedIds.has(c.staff_id);
+      return {
         ...c,
-        attempted: idx === 0,
-        call_status: idx === 0 ? 'CALLING' : 'STANDBY',
-        call_timestamp: idx === 0 ? nowIso : undefined,
-        call_note: idx === 0 ? `Leo thang ${targetLevel} (Chi viện liên khoa)` : undefined
-      }))
-    ];
+        attempted: shouldCallNow,
+        call_status: shouldCallNow ? 'CALLING' : 'STANDBY',
+        call_timestamp: shouldCallNow ? nowIso : undefined,
+        call_note: shouldCallNow ? `Leo thang ${targetLevel} (Chi viện liên khoa)` : undefined
+      };
+    });
 
-    const newNote = `[LEO THANG ${targetLevel}] ${escalateReason}${
-      nextResponder ? ` -> Đã điều động chi viện: ${nextResponder.full_name} (${nextResponder.staff_id}).` : ''
-    }`;
+    const mergedSnapshot = [...updatedExisting, ...appendedFresh];
+    const newlyCalled = mergedSnapshot.filter((c) => c && promotedIds.has(c.staff_id));
+    const existingPrimaryStillActive = activeExisting.some((c) => c.staff_id === dispatch.selected_staff_id);
+    const nextResponder = existingPrimaryStillActive
+      ? activeExisting.find((c) => c.staff_id === dispatch.selected_staff_id)
+      : newlyCalled[0] || mergedSnapshot.find((c) => c.call_status === 'CALLING' || c.call_status === 'ACCEPTED') || null;
+    const preserveResponseStatus =
+      dispatch.response_status === 'ACCEPTED' || activeExisting.some((c) => c.call_status === 'ACCEPTED')
+        ? 'ACCEPTED'
+        : 'PENDING';
+
+    const addedLabels = newlyCalled.map((c) => `${c.full_name || c.staff_id} (${c.staff_id})`).join(', ');
+    const isSameLevelAdd = dispatch.alert_level === targetLevel;
+    const newNote = isSameLevelAdd
+      ? `[BỔ SUNG ĐIỀU ĐỘNG ${targetLevel}]${addedLabels ? ` Đã gọi đồng thời thêm: ${addedLabels}.` : ` ${escalateReason}`}`
+      : `[LEO THANG ${targetLevel}] ${escalateReason}${
+          addedLabels ? ` -> Đã bổ sung điều động: ${addedLabels}.` : ''
+        }`;
 
     await pool.execute(
       `UPDATE Surge_Dispatches SET
@@ -1514,7 +1752,7 @@ export const surgeDispatchService = {
         selected_staff_id = COALESCE(?, selected_staff_id),
         phone_contact = COALESCE(?, phone_contact),
         suitability_score = COALESCE(?, suitability_score),
-        response_status = 'PENDING',
+        response_status = ?,
         coordinator_notes = ?,
         candidates_snapshot = ?
        WHERE id = ?`,
@@ -1523,6 +1761,7 @@ export const surgeDispatchService = {
         nextResponder?.staff_id || null,
         nextResponder?.phone_contact || null,
         nextResponder?.priority_tier || null,
+        preserveResponseStatus,
         newNote,
         JSON.stringify(mergedSnapshot),
         dispatchId
@@ -1532,6 +1771,24 @@ export const surgeDispatchService = {
         duplicateMessage: 'Ứng viên chi viện vừa được khóa bởi một khoa khác.'
       });
     });
+
+    // Notify all newly activated responders (#2, #3...)
+    for (const nc of newlyCalled) {
+      try {
+        await pool.execute(
+          `INSERT INTO Notifications (id, target_staff_id, title, message, type, is_read)
+           VALUES (?, ?, ?, ?, 'ALERT', 0)`,
+          [
+            randomUUID(),
+            nc.staff_id,
+            `LỆNH CHI VIỆN LIÊN KHOA (${targetLevel})`,
+            `Khoa ${dispatch.department_code} kích hoạt ${targetLevel}. Vui lòng phản hồi lệnh điều động ngay.`
+          ]
+        );
+      } catch {
+        // Safe in mock test env
+      }
+    }
 
     const formatted = this._formatDispatchSession({
       ...dispatch,
@@ -1543,7 +1800,7 @@ export const surgeDispatchService = {
       priority_tier: nextResponder?.priority_tier || dispatch.priority_tier,
       tier_code: nextResponder?.tier_code || dispatch.tier_code,
       tier_label: nextResponder?.tier_label || dispatch.tier_label,
-      response_status: 'PENDING',
+      response_status: preserveResponseStatus,
       coordinator_notes: newNote,
       candidates_snapshot: mergedSnapshot
     });
@@ -1551,8 +1808,10 @@ export const surgeDispatchService = {
     return {
       success: true,
       escalated: true,
-      message: nextResponder
-        ? `Đã leo thang lên ${targetLevel} và điều động chi viện liên khoa: ${nextResponder.full_name} (${nextResponder.department_code}).`
+      message: addedLabels
+        ? isSameLevelAdd
+          ? `Đã bổ sung gọi đồng thời trong phiên ${targetLevel}: ${addedLabels}.`
+          : `Đã leo thang lên ${targetLevel} và bổ sung gọi đồng thời: ${addedLabels}.`
         : `Đã nâng cấp phiên lên ${targetLevel} (hiện chưa có thêm ứng viên liên khoa khả dụng).`,
       data: formatted
     };

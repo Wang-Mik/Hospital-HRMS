@@ -56,7 +56,7 @@ describe('Layer 2B: Frontend UI Interaction Tests (M2 Surge Command Center)', ()
     created_at: new Date().toISOString()
   };
 
-  it('UI-01: ActiveSurgeAlertBanner shows Live SLA Countdown, QĐ 73 badge, and 2-way self-respond buttons ONLY for dispatched responder', async () => {
+  it('UI-01: ActiveSurgeAlertBanner shows Live SLA Countdown, ZERO QĐ 73 monetary text, and 2-way self-respond buttons for active responders', async () => {
     const selfRespondSpy = vi
       .spyOn(surgeDispatchApi, 'selfRespond')
       .mockResolvedValue({ ...mockSession, response_status: 'ACCEPTED' });
@@ -77,7 +77,8 @@ describe('Layer 2B: Frontend UI Interaction Tests (M2 Surge Command Center)', ()
     );
 
     expect(screen.getByText(/SLA còn/i)).toBeInTheDocument();
-    expect(screen.getByText(/QĐ 73:/i)).toBeInTheDocument();
+    expect(screen.queryByText(/QĐ 73:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/450,000|VND/i)).not.toBeInTheDocument();
     const acceptBtn = screen.getByRole('button', { name: /Nhận lệnh \(15p\)/i });
     const rejectBtn = screen.getByRole('button', { name: /Từ chối \(Chuyển tầng\)/i });
     expect(acceptBtn).toBeInTheDocument();
@@ -255,20 +256,246 @@ describe('Layer 2B: Frontend UI Interaction Tests (M2 Surge Command Center)', ()
       expect(screen.getByText(/3\. Luân phiên & Tải/i)).toBeInTheDocument();
     });
 
-    // Switch to Team Builder tab
+    // Switch to Team Builder tab & verify Call buttons + zero monetary text + Dispatch Multi-Role Team CTA
     fireEvent.click(screen.getByRole('button', { name: /Kíp đa vai trò/i }));
     await waitFor(() => {
       expect(screen.getByText(/Tổ hợp kíp: 1\/2 thành viên/i)).toBeInTheDocument();
       expect(screen.getByText(/ETA ~20p/i)).toBeInTheDocument();
+      expect(screen.queryByText(/QĐ 73:|450,000|VND/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Gọi điện/i })).toHaveAttribute('href', 'tel:0909888777');
+      expect(screen.getByRole('button', { name: /Kích Hoạt & Gọi Kíp Đa Vai Trò/i })).toBeInTheDocument();
     });
 
-    // Switch to SLA Analytics & Benchmark tab
+    // Switch to SLA Analytics & Benchmark tab & verify 3 KPI cards with ZERO monetary text
     fireEvent.click(screen.getByRole('button', { name: /Thống kê & Đối chứng/i }));
     await waitFor(() => {
       expect(screen.getByText(/Đối chứng trên tập nhân sự hiện tại/i)).toBeInTheDocument();
       expect(screen.getByText(/172h/i)).toBeInTheDocument();
       expect(screen.getByText(/112h/i)).toBeInTheDocument();
       expect(screen.getByText(/0 \(An toàn 100%\)/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Dự toán QĐ 73|1,500,000|VND/i)).not.toBeInTheDocument();
+    });
+  });
+
+  it('UI-03: Level-2 escalation picker pre-selects #2, #3 and LEVEL_2_DISASTER dispatch submits multi-responder team_member_ids', async () => {
+    useAuthStore.setState({
+      user: {
+        id: '1',
+        employee_code: 'EMP-ADM-001',
+        role: 'HR_MANAGER',
+        department_code: 'DEP-KHTH'
+      } as any,
+      isAuthenticated: true
+    });
+
+    const activeL1Session: SurgeDispatchSession = {
+      id: 'surge-esc-ui',
+      dispatch_id: 'surge-esc-ui',
+      department_code: 'DEP-HSTC',
+      alert_level: 'LEVEL_1_SURGE',
+      reason: 'Quá tải ICU',
+      status: 'IN_PROGRESS',
+      selected_staff_id: 'EMP-DOC-001',
+      responder_name: 'BS. Nguyễn Văn A',
+      phone_contact: '0908000001',
+      response_status: 'PENDING',
+      candidates_snapshot: [
+        {
+          rank: 1,
+          staff_id: 'EMP-DOC-001',
+          full_name: 'BS. Nguyễn Văn A',
+          role: 'DOCTOR',
+          job_title: 'Bác sĩ',
+          specialty: 'Hồi sức',
+          phone_contact: '0908000001',
+          license_number: 'CCHN-1',
+          eta_minutes: 15,
+          attempted: true,
+          call_status: 'CALLING'
+        }
+      ],
+      created_at: new Date().toISOString()
+    };
+
+    vi.spyOn(surgeDispatchApi, 'getActiveDispatches').mockResolvedValue([activeL1Session]);
+    vi.spyOn(surgeDispatchApi, 'getCandidates').mockResolvedValue({
+      department_code: 'DEP-HSTC',
+      total_eligible: 2,
+      candidates: [
+        {
+          rank: 1,
+          staff_id: 'EMP-DOC-002',
+          full_name: 'BS. Trần Văn B',
+          role: 'DOCTOR',
+          job_title: 'Bác sĩ Nội',
+          specialty: 'Nội',
+          phone_contact: '0908000002',
+          license_number: 'CCHN-2',
+          department_code: 'DEP-NOI',
+          eta_minutes: 20
+        },
+        {
+          rank: 2,
+          staff_id: 'EMP-NUR-003',
+          full_name: 'ĐD. Lê Thị C',
+          role: 'NURSE',
+          job_title: 'Điều dưỡng',
+          specialty: 'Cấp cứu',
+          phone_contact: '0908000003',
+          license_number: 'CCHN-3',
+          department_code: 'DEP-KHB',
+          eta_minutes: 20
+        }
+      ],
+      excluded_candidates: []
+    });
+    const escalateSpy = vi.spyOn(surgeDispatchApi, 'escalateDispatch').mockResolvedValue({
+      escalated: true,
+      message: 'OK',
+      data: { ...activeL1Session, alert_level: 'LEVEL_2_DISASTER' }
+    });
+
+    renderWithQuery(
+      <SurgeDispatchModal show={true} onHide={vi.fn()} departmentCode="DEP-HSTC" />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Leo thang Mức 2/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Leo thang Mức 2/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('escalate-l2-picker')).toBeInTheDocument();
+      expect(screen.getByText(/BS\. Trần Văn B/i)).toBeInTheDocument();
+      expect(screen.getByText(/ĐD\. Lê Thị C/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('confirm-escalate-l2-btn'));
+
+    await waitFor(() => {
+      expect(escalateSpy).toHaveBeenCalledWith('surge-esc-ui', {
+        target_alert_level: 'LEVEL_2_DISASTER',
+        additional_staff_ids: ['EMP-DOC-002', 'EMP-NUR-003']
+      });
+    });
+  });
+
+  it('UI-04: Active CODE_RED (Level 3) session lets coordinator add multiple additional responders simultaneously', async () => {
+    useAuthStore.setState({
+      user: {
+        id: '1',
+        employee_code: 'EMP-DIR-001',
+        role: 'HOSPITAL_DIRECTOR',
+        department_code: 'DEP-BGD'
+      } as any,
+      isAuthenticated: true
+    });
+
+    const activeCodeRedSession: SurgeDispatchSession = {
+      id: 'surge-red-ui',
+      dispatch_id: 'surge-red-ui',
+      department_code: 'DEP-HSTC',
+      alert_level: 'CODE_RED',
+      reason: 'Báo động đỏ đa chấn thương',
+      status: 'IN_PROGRESS',
+      selected_staff_id: 'EMP-DOC-001',
+      responder_name: 'BS. Nguyễn Văn B',
+      phone_contact: '0908000001',
+      response_status: 'ACCEPTED',
+      candidates_snapshot: [
+        {
+          rank: 1,
+          staff_id: 'EMP-DOC-001',
+          full_name: 'BS. Nguyễn Văn B',
+          role: 'DOCTOR',
+          job_title: 'Bác sĩ',
+          specialty: 'Hồi sức',
+          phone_contact: '0908000001',
+          license_number: 'CCHN-1',
+          eta_minutes: 15,
+          attempted: true,
+          call_status: 'ACCEPTED'
+        },
+        {
+          rank: 2,
+          staff_id: 'EMP-DOC-016',
+          full_name: 'BS. Trịnh Minh Quân',
+          role: 'DOCTOR',
+          job_title: 'Bác sĩ',
+          specialty: 'ICU',
+          phone_contact: '0908000016',
+          license_number: 'CCHN-16',
+          eta_minutes: 20,
+          attempted: false,
+          call_status: 'STANDBY'
+        }
+      ],
+      created_at: new Date().toISOString()
+    };
+
+    vi.spyOn(surgeDispatchApi, 'getActiveDispatches').mockResolvedValue([activeCodeRedSession]);
+    vi.spyOn(surgeDispatchApi, 'getCandidates').mockResolvedValue({
+      department_code: 'DEP-HSTC',
+      total_eligible: 2,
+      candidates: [
+        {
+          rank: 1,
+          staff_id: 'EMP-DOC-002',
+          full_name: 'BS. Trần Văn B',
+          role: 'DOCTOR',
+          job_title: 'Bác sĩ Nội',
+          specialty: 'Nội',
+          phone_contact: '0908000002',
+          license_number: 'CCHN-2',
+          department_code: 'DEP-NOI',
+          eta_minutes: 20
+        },
+        {
+          rank: 2,
+          staff_id: 'EMP-NUR-003',
+          full_name: 'ĐD. Lê Thị C',
+          role: 'NURSE',
+          job_title: 'Điều dưỡng',
+          specialty: 'Cấp cứu',
+          phone_contact: '0908000003',
+          license_number: 'CCHN-3',
+          department_code: 'DEP-KHB',
+          eta_minutes: 20
+        }
+      ],
+      excluded_candidates: []
+    });
+
+    const escalateSpy = vi.spyOn(surgeDispatchApi, 'escalateDispatch').mockResolvedValue({
+      escalated: true,
+      message: 'OK',
+      data: activeCodeRedSession
+    });
+
+    renderWithQuery(
+      <SurgeDispatchModal show={true} onHide={vi.fn()} departmentCode="DEP-HSTC" />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Điều động thêm \(Báo động đỏ\)/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /\+ Gọi/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Điều động thêm \(Báo động đỏ\)/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('escalate-l2-picker')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Gọi Thêm Đã Chọn \(2\)/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId('confirm-escalate-l2-btn'));
+
+    await waitFor(() => {
+      expect(escalateSpy).toHaveBeenCalledWith('surge-red-ui', {
+        target_alert_level: 'CODE_RED',
+        additional_staff_ids: ['EMP-DOC-002', 'EMP-NUR-003']
+      });
     });
   });
 });

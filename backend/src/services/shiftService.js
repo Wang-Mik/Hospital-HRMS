@@ -229,6 +229,7 @@ export const shiftService = {
       const newEndMs = new Date(formattedEnd.replace(' ', 'T')).getTime();
       const newStartDateStr = formattedStart.slice(0, 10);
       const isNewNightOrDuty = shift_type === 'NIGHT' || shift_type === 'ON_CALL' || formattedStart.includes('21:00') || formattedStart.includes('17:00');
+      const isNewOfficeDaytime = !isNewNightOrDuty && (formattedStart.includes('07:30') || formattedStart.includes('08:00')) && (formattedEnd.includes('16:30') || formattedEnd.includes('17:00'));
 
       // Preceding shifts: shifts that end at or before newStart
       const precedingShifts = relevantShifts
@@ -252,7 +253,6 @@ export const shiftService = {
         const isPrevNightOr24h = latestPreceding.shift_type === 'NIGHT' || latestPreceding.shift_type === 'ON_CALL' || prevEndStr.includes('07:00') || prevEndStr.includes('07:30');
         const isSameDayOfficeAndNight = !isPrevNightOr24h && prevStartStr.slice(0, 10) === newStartDateStr && isNewNightOrDuty;
         const isPrevOfficeDaytime = !isPrevNightOr24h && (prevStartStr.includes('07:30') || prevStartStr.includes('08:00')) && (prevEndStr.includes('16:30') || prevEndStr.includes('17:00'));
-        const isNewOfficeDaytime = !isNewNightOrDuty && (formattedStart.includes('07:30') || formattedStart.includes('08:00')) && (formattedEnd.includes('16:30') || formattedEnd.includes('17:00'));
         const isConsecutiveDailyOffice = isPrevOfficeDaytime && isNewOfficeDaytime;
 
         if (!isSameDayOfficeAndNight && !isConsecutiveDailyOffice && restHoursBefore < 24) {

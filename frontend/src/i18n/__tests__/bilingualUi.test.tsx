@@ -145,8 +145,8 @@ describe('Bilingual UI & i18n Parity Suite', () => {
     );
 
     expect(screen.getByText(/SLA remaining/i)).toBeInTheDocument();
-    expect(screen.getByText(/Decree 73:/i)).toBeInTheDocument();
-    expect(screen.getByText(/450,000 VND/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Decree 73:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/450,000 VND/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Dr\. Nguyen Van C/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Accept \(15m\)/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Decline \(Escalate\)/i })).toBeInTheDocument();

@@ -178,4 +178,39 @@ describe('Post-Night Rest Batch Sync & HYBRID_OFFICE_NIGHT Optimizer Suite', () 
     expect(techWorkloads.every((w) => w.night_shifts === 3)).toBe(true);
     expect(techWorkloads.every((w) => w.office_shifts >= 4)).toBe(true);
   });
+
+  it('POST /api/shifts schedules a single DAY_OFFICE shift before a succeeding DAY_OFFICE shift when no preceding shift exists (regression for isNewOfficeDaytime scoping)', async () => {
+    pool.query
+      .mockResolvedValueOnce([[{
+        id: 1,
+        employee_code: 'EMP-DOC-01',
+        first_name: 'An',
+        last_name: 'BS',
+        department_code: 'DEP-CDHA',
+        role: 'DOCTOR',
+        verified_license_count: 1,
+        active_leave_count: 0,
+        active_surge_count: 0
+      }]])
+      .mockResolvedValueOnce([[
+        {
+          id: 'future-office-1',
+          start_time: '2026-10-06 07:30:00',
+          end_time: '2026-10-06 16:30:00',
+          shift_type: 'SWING'
+        }
+      ]]);
+    pool.execute.mockResolvedValueOnce([{ affectedRows: 1 }]);
+
+    const res = await request(app).post('/api/shifts').send({
+      staff_id: 'EMP-DOC-01',
+      department_code: 'DEP-CDHA',
+      start_time: '2026-10-05 07:30:00',
+      end_time: '2026-10-05 16:30:00',
+      shift_type: 'SWING'
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.success).toBe(true);
+  });
 });

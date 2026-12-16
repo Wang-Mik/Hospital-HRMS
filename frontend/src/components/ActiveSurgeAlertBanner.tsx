@@ -24,7 +24,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
   session,
   onOpenCockpit
 }) => {
-  const { t, lang, locale } = useTranslation();
+  const { t, lang } = useTranslation();
   const { user } = useAuthStore();
   const queryClient = useQueryClient();
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -37,10 +37,19 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
   }, []);
 
   const sessionId = session.dispatch_id || session.id || '';
+  const activeResponders = Array.isArray(session.active_responders) && session.active_responders.length > 0
+    ? session.active_responders
+    : Array.isArray(session.candidates_snapshot)
+      ? session.candidates_snapshot.filter(
+          (c) => c && (c.call_status === 'CALLING' || c.call_status === 'ACCEPTED')
+        )
+      : [];
+  const mySnapshotEntry = activeResponders.find((r) => r.staff_id === user?.employee_code);
   const isCurrentResponder =
     Boolean(user?.employee_code) &&
-    user?.employee_code === session.selected_staff_id &&
-    session.status === 'IN_PROGRESS';
+    session.status === 'IN_PROGRESS' &&
+    (user?.employee_code === session.selected_staff_id ||
+      mySnapshotEntry?.call_status === 'CALLING');
 
   const selfRespondMutation = useMutation({
     mutationFn: (response: 'ACCEPTED_15M' | 'ACCEPTED_30M' | 'REJECTED') =>
@@ -167,7 +176,7 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
               </span>
             </div>
 
-            {/* Row 2: Responder + Phone + Status + QĐ 73 */}
+            {/* Row 2: Responder(s) + Phone + Status */}
             <div
               className="text-muted mt-1 d-flex align-items-center gap-2 flex-wrap"
               style={{ fontSize: '12px' }}
@@ -182,6 +191,20 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
                   {session.responder_name || session.selected_staff_id || t('surge.banner.resident_fallback')}
                 </strong>{' '}
                 <span className="font-mono">({session.selected_staff_id})</span>
+                {activeResponders.length > 1 && (
+                  <>
+                    <span
+                      className="badge bg-danger-subtle text-danger border border-danger-subtle ms-1.5 font-mono"
+                      style={{ fontSize: '10.5px' }}
+                    >
+                      +{activeResponders.length - 1}
+                    </span>
+                    <span className="ms-1.5 font-mono text-secondary" style={{ fontSize: '11px' }}>
+                      ({activeResponders.filter((r) => r.call_status === 'ACCEPTED').length}/{activeResponders.length}{' '}
+                      {t('surge.banner.multi_accepted_suffix')})
+                    </span>
+                  </>
+                )}
               </span>
               {session.phone_contact && (
                 <>
@@ -197,14 +220,6 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
               )}
               <span>|</span>
               {renderStatusText(session.response_status, session.estimated_arrival_minutes)}
-              {session.qd73_allowance && (
-                <>
-                  <span>|</span>
-                  <span className="font-mono text-secondary">
-                    {t('surge.banner.qd73_prefix')} ~{Number(session.qd73_allowance.estimated_allowance_vnd).toLocaleString(locale)}{lang === 'en' ? ' VND' : 'đ'}
-                  </span>
-                </>
-              )}
             </div>
           </div>
         </div>
@@ -221,8 +236,8 @@ export const ActiveSurgeAlertBanner: React.FC<ActiveSurgeAlertBannerProps> = ({
         </Button>
       </div>
 
-      {/* Two-Way Self-Acknowledge Bar (Only shown to the dispatched responder) */}
-      {isCurrentResponder && session.response_status === 'PENDING' && (
+      {/* Two-Way Self-Acknowledge Bar (Shown to any active calling responder) */}
+      {isCurrentResponder && mySnapshotEntry?.call_status !== 'ACCEPTED' && (session.response_status === 'PENDING' || mySnapshotEntry?.call_status === 'CALLING') && (
         <div className="border-top pt-2 d-flex flex-wrap align-items-center justify-content-between gap-2" style={{ borderColor: '#fecaca' }}>
           <span className="fw-medium text-danger" style={{ fontSize: '12px' }}>
             {t('surge.banner.direct_order_prefix')} ({user?.employee_code}):

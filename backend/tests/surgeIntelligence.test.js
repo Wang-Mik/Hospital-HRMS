@@ -223,4 +223,153 @@ describe('Clinical Surge Command Center (5 Pillars + Breakthroughs A, B, C)', ()
     expect(analyticsRes.body.data.cross_dept_escalations).toBe(1);
     expect(analyticsRes.body.data.total_estimated_qd73_vnd).toBe(450000);
   });
+
+  it('Level-2 Escalation & Multi-Responder Dispatch adds #2, #3 to CALLING and allows per-responder selfRespond & logCall', async () => {
+    const mockSnapL1 = [
+      { staff_id: 'EMP-DOC-01', full_name: 'BS 1', role: 'DOCTOR', phone_contact: '0901', department_code: 'DEP-EMERG', attempted: true, call_status: 'CALLING', priority_tier: 1 }
+    ];
+    const activeL1 = {
+      id: 'disp-l2-esc',
+      department_code: 'DEP-EMERG',
+      alert_level: 'LEVEL_1_SURGE',
+      status: 'IN_PROGRESS',
+      selected_staff_id: 'EMP-DOC-01',
+      response_status: 'PENDING',
+      candidates_snapshot: JSON.stringify(mockSnapL1)
+    };
+
+    // Mock pool.query for escalateDispatch (lookup row) + 9 queries inside getCandidatesForSurge
+    pool.query
+      .mockResolvedValueOnce([[activeL1]]) // SELECT * FROM Surge_Dispatches
+      .mockResolvedValueOnce([[ // 1. Employees
+        { emp_id: 1, employee_code: 'EMP-DOC-01', first_name: '1', last_name: 'BS', role: 'DOCTOR', department_code: 'DEP-EMERG', department_name: 'Cấp Cứu', phone: '0901' },
+        { emp_id: 2, employee_code: 'EMP-DOC-02', first_name: '2', last_name: 'BS', role: 'DOCTOR', department_code: 'DEP-NOI', department_name: 'Nội', phone: '0902' },
+        { emp_id: 3, employee_code: 'EMP-NUR-01', first_name: '3', last_name: 'ĐD', role: 'NURSE', department_code: 'DEP-NGOAI', department_name: 'Ngoại', phone: '0903' }
+      ]])
+      .mockResolvedValueOnce([[ // 2. Medical_Licenses
+        { employee_id: 1, license_number: 'CCHN-1', verification_status: 'VERIFIED', issue_date: '2020-01-01', expiration_date: '2030-01-01' },
+        { employee_id: 2, license_number: 'CCHN-2', verification_status: 'VERIFIED', issue_date: '2020-01-01', expiration_date: '2030-01-01' },
+        { employee_id: 3, license_number: 'CCHN-3', verification_status: 'VERIFIED', issue_date: '2020-01-01', expiration_date: '2030-01-01' }
+      ]])
+      .mockResolvedValueOnce([[]]) // 3. night shifts 24h
+      .mockResolvedValueOnce([[]]) // 4. active dispatches
+      .mockResolvedValueOnce([[]]) // 5. attendances
+      .mockResolvedValueOnce([[]]) // 6. leaves
+      .mockResolvedValueOnce([[]]) // 7. active/upcoming shifts 24h
+      .mockResolvedValueOnce([[]]) // 8. recent surge 30d
+      .mockResolvedValueOnce([[]]); // 9. academic degrees
+    pool.execute.mockResolvedValue([{ affectedRows: 1 }]);
+
+    const dirToken = makeToken('HOSPITAL_DIRECTOR', 'EMP-DIR-01', 'DEP-BGD');
+    const escRes = await request(app)
+      .post('/api/surge-dispatches/disp-l2-esc/escalate')
+      .set('Authorization', `Bearer ${dirToken}`)
+      .send({
+        target_alert_level: 'LEVEL_2_DISASTER',
+        additional_staff_ids: ['EMP-DOC-02', 'EMP-NUR-01']
+      });
+
+    expect(escRes.status).toBe(200);
+    expect(escRes.body.escalated).toBe(true);
+    const activeIds = (escRes.body.data.active_responders || []).map((r) => r.staff_id);
+    expect(activeIds).toEqual(expect.arrayContaining(['EMP-DOC-01', 'EMP-DOC-02', 'EMP-NUR-01']));
+
+    // Responder #2 (EMP-DOC-02) can selfRespond ACCEPTED_15M directly (not blocked by 403!)
+    const updatedRowAfterEsc = {
+      ...activeL1,
+      alert_level: 'LEVEL_2_DISASTER',
+      candidates_snapshot: JSON.stringify(escRes.body.data.candidates_snapshot)
+    };
+    pool.query.mockResolvedValueOnce([[updatedRowAfterEsc]]);
+    pool.query.mockResolvedValueOnce([[updatedRowAfterEsc]]);
+    pool.query.mockResolvedValueOnce([[]]); // _syncEmergencyShiftForResponder check
+
+    const doc2Token = makeToken('DOCTOR', 'EMP-DOC-02', 'DEP-NOI');
+    const selfRes = await request(app)
+      .post('/api/surge-dispatches/disp-l2-esc/self-respond')
+      .set('Authorization', `Bearer ${doc2Token}`)
+      .send({ response: 'ACCEPTED_15M' });
+
+    expect(selfRes.status).toBe(200);
+    const doc2State = selfRes.body.data.candidates_snapshot.find((c) => c.staff_id === 'EMP-DOC-02');
+    expect(doc2State?.call_status).toBe('ACCEPTED');
+  });
+
+  it('Active CODE_RED (Level 3) session allows adding multiple responders at once & locks active multi-responders from other dispatches', async () => {
+    const activeCodeRed = {
+      id: 'disp-red-multi',
+      department_code: 'DEP-EMERG',
+      alert_level: 'CODE_RED',
+      status: 'IN_PROGRESS',
+      selected_staff_id: 'EMP-DOC-01',
+      response_status: 'ACCEPTED',
+      candidates_snapshot: JSON.stringify([
+        { staff_id: 'EMP-DOC-01', full_name: 'BS 1', role: 'DOCTOR', phone_contact: '0901', department_code: 'DEP-EMERG', attempted: true, call_status: 'ACCEPTED', priority_tier: 1 }
+      ])
+    };
+
+    pool.query
+      .mockResolvedValueOnce([[activeCodeRed]])
+      .mockResolvedValueOnce([[ // Employees
+        { emp_id: 1, employee_code: 'EMP-DOC-01', first_name: '1', last_name: 'BS', role: 'DOCTOR', department_code: 'DEP-EMERG', department_name: 'Cấp Cứu', phone: '0901' },
+        { emp_id: 2, employee_code: 'EMP-DOC-02', first_name: '2', last_name: 'BS', role: 'DOCTOR', department_code: 'DEP-NOI', department_name: 'Nội', phone: '0902' },
+        { emp_id: 3, employee_code: 'EMP-NUR-02', first_name: '2', last_name: 'ĐD', role: 'NURSE', department_code: 'DEP-NGOAI', department_name: 'Ngoại', phone: '0904' }
+      ]])
+      .mockResolvedValueOnce([[ // Medical_Licenses
+        { employee_id: 1, license_number: 'CCHN-1', verification_status: 'VERIFIED', issue_date: '2020-01-01', expiration_date: '2030-01-01' },
+        { employee_id: 2, license_number: 'CCHN-2', verification_status: 'VERIFIED', issue_date: '2020-01-01', expiration_date: '2030-01-01' },
+        { employee_id: 3, license_number: 'CCHN-3', verification_status: 'VERIFIED', issue_date: '2020-01-01', expiration_date: '2030-01-01' }
+      ]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]]);
+    pool.execute.mockResolvedValue([{ affectedRows: 1 }]);
+
+    const dirToken = makeToken('HOSPITAL_DIRECTOR', 'EMP-DIR-01', 'DEP-BGD');
+    const addRes = await request(app)
+      .post('/api/surge-dispatches/disp-red-multi/escalate')
+      .set('Authorization', `Bearer ${dirToken}`)
+      .send({
+        target_alert_level: 'CODE_RED',
+        additional_staff_ids: ['EMP-DOC-02', 'EMP-NUR-02']
+      });
+
+    expect(addRes.status).toBe(200);
+    expect(addRes.body.data.alert_level).toBe('CODE_RED');
+    const activeIds = addRes.body.data.active_responders.map((r) => r.staff_id);
+    expect(activeIds).toEqual(expect.arrayContaining(['EMP-DOC-01', 'EMP-DOC-02', 'EMP-NUR-02']));
+
+    // Verify getCandidatesForSurge for another dept locks EMP-DOC-02 & EMP-NUR-02 (GATE_BUSY_SURGE)
+    pool.query
+      .mockResolvedValueOnce([[ // Employees
+        { emp_id: 2, employee_code: 'EMP-DOC-02', first_name: '2', last_name: 'BS', role: 'DOCTOR', department_code: 'DEP-NOI', department_name: 'Nội', phone: '0902' },
+        { emp_id: 3, employee_code: 'EMP-NUR-02', first_name: '2', last_name: 'ĐD', role: 'NURSE', department_code: 'DEP-NGOAI', department_name: 'Ngoại', phone: '0904' }
+      ]])
+      .mockResolvedValueOnce([[
+        { employee_id: 2, license_number: 'CCHN-2', verification_status: 'VERIFIED', issue_date: '2020-01-01', expiration_date: '2030-01-01' },
+        { employee_id: 3, license_number: 'CCHN-3', verification_status: 'VERIFIED', issue_date: '2020-01-01', expiration_date: '2030-01-01' }
+      ]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[{
+        selected_staff_id: 'EMP-DOC-01',
+        candidates_snapshot: JSON.stringify(addRes.body.data.candidates_snapshot)
+      }]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]]);
+
+    const candRes = await request(app)
+      .get('/api/surge-dispatches/candidates/DEP-NOI?alert_level=LEVEL_2_DISASTER')
+      .set('Authorization', `Bearer ${dirToken}`);
+
+    expect(candRes.status).toBe(200);
+    expect(candRes.body.data.candidates).toHaveLength(0);
+    expect(candRes.body.data.excluded_candidates.filter((e) => e.gate_code === 'GATE_BUSY_SURGE')).toHaveLength(2);
+  });
 });

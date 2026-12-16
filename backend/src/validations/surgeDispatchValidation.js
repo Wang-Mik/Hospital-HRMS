@@ -50,16 +50,19 @@ export const selfRespondSchema = z.object({
 
 export const escalateDispatchSchema = z.object({
   target_alert_level: z
-    .enum(['LEVEL_2_DISASTER', 'CODE_RED'])
+    .enum(['LEVEL_2_DISASTER', 'LEVEL_2_SURGE', 'LEVEL_3_SURGE', 'CODE_RED'])
     .optional()
     .default('LEVEL_2_DISASTER'),
-  reason: z.string().trim().max(1000).optional().nullable()
+  reason: z.string().trim().max(1000).optional().nullable(),
+  additional_staff_ids: z.array(z.string().trim()).optional().nullable()
 });
 
 export const logCallSchema = z
   .object({
     call_outcome: z.string().trim().optional(),
     call_result: z.string().trim().optional(),
+    target_staff_id: z.string().trim().optional().nullable(),
+    staff_id: z.string().trim().optional().nullable(),
     note: z.string().trim().max(1000).optional().nullable(),
     notes: z.string().trim().max(1000).optional().nullable(),
     call_notes: z.string().trim().max(1000).optional().nullable()
