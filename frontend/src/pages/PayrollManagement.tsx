@@ -14,7 +14,6 @@ import {
   CheckCircle2,
   FileText,
   Plus,
-  Info,
   Upload,
   Download,
   AlertTriangle
@@ -28,6 +27,8 @@ import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 import { AccountingImportModal } from '../components/payroll/AccountingImportModal';
 import { RunInspectionModal } from '../components/payroll/RunInspectionModal';
 import { exportTimesheetsToCsv } from '../utils/payrollCsv';
+import { useTableControls } from '../hooks/useTableControls';
+import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
 export interface PaySlipItem {
   id: string;
@@ -342,6 +343,18 @@ export const PayrollManagement: React.FC = () => {
       }))
     : [];
 
+  const slipsTable = useTableControls(slips, {
+    initialSortKey: 'payment_date',
+    initialSortDir: 'desc',
+    initialPageSize: 100
+  });
+
+  const runsTable = useTableControls(runs, {
+    initialSortKey: 'executed_at',
+    initialSortDir: 'desc',
+    initialPageSize: 100
+  });
+
   const handleInitiateRun = (e: React.FormEvent) => {
     e.preventDefault();
     const formattedCutoff = newRunCutoff
@@ -449,25 +462,6 @@ export const PayrollManagement: React.FC = () => {
         </Alert>
       )}
 
-      {/* Support Banner */}
-      <div className="wd-support-banner">
-        <div className="wd-support-icon">
-          <Info size={18} />
-        </div>
-        <div className="flex-grow-1">
-          <div className="fw-bold text-dark" style={{ fontSize: '13px' }}>
-            {t('payroll.askhr_title', 'Hỗ trợ Tiền lương')} | {t('payroll.askhr_sub', 'Quyết toán thuế & Chuyển khoản trực tiếp')}
-          </div>
-          <div className="text-muted" style={{ fontSize: '12px' }}>
-            {t('payroll.askhr_desc', 'Thắc mắc về thuế TNCN, đóng BHXH bắt buộc hoặc phụ cấp trực đêm hồi sức? Liên hệ')}{' '}
-            <a href="mailto:payroll@hospital.vn" className="fw-semibold text-decoration-none" style={{ color: 'var(--wd-blue)' }}>
-              payroll@hospital.vn
-            </a>{' '}
-            {t('payroll.or_finance_dept', 'hoặc phòng Tài chính Kế toán.')}
-          </div>
-        </div>
-      </div>
-
       {/* Navigation Tabs */}
       <div className="wd-tabs">
         {isHR && (
@@ -574,28 +568,28 @@ export const PayrollManagement: React.FC = () => {
               <table className="wd-table">
                 <thead>
                   <tr>
-                    <th>{t('payroll.th_period', 'KỲ QUYẾT TOÁN')}</th>
-                    <th>{t('payroll.th_base', 'LƯƠNG CƠ BẢN')}</th>
-                    <th>{t('payroll.th_night', 'PHỤ CẤP ĐÊM')}</th>
-                    <th>{t('payroll.th_ot', 'TĂNG CA')}</th>
-                    <th>{t('payroll.th_gross', 'TỔNG THU NHẬP')}</th>
+                    <SortableTh label={t('payroll.th_period', 'KỲ QUYẾT TOÁN')} sortKey="payment_date" activeSortKey={slipsTable.sortKey} sortDir={slipsTable.sortDir} onSort={slipsTable.toggleSort} />
+                    <SortableTh label={t('payroll.th_base', 'LƯƠNG CƠ BẢN')} sortKey="base_pay" activeSortKey={slipsTable.sortKey} sortDir={slipsTable.sortDir} onSort={slipsTable.toggleSort} />
+                    <SortableTh label={t('payroll.th_night', 'PHỤ CẤP ĐÊM')} sortKey="night_differential" activeSortKey={slipsTable.sortKey} sortDir={slipsTable.sortDir} onSort={slipsTable.toggleSort} />
+                    <SortableTh label={t('payroll.th_ot', 'TĂNG CA')} sortKey="overtime_pay" activeSortKey={slipsTable.sortKey} sortDir={slipsTable.sortDir} onSort={slipsTable.toggleSort} />
+                    <SortableTh label={t('payroll.th_gross', 'TỔNG THU NHẬP')} sortKey="gross_pay" activeSortKey={slipsTable.sortKey} sortDir={slipsTable.sortDir} onSort={slipsTable.toggleSort} />
                     <th>{t('payroll.th_deductions', 'KHẤU TRỪ')}</th>
-                    <th>{t('payroll.th_net', 'THỰC LĨNH')}</th>
-                    <th>{t('common.status', 'TRẠNG THÁI').toUpperCase()}</th>
+                    <SortableTh label={t('payroll.th_net', 'THỰC LĨNH')} sortKey="net_pay" activeSortKey={slipsTable.sortKey} sortDir={slipsTable.sortDir} onSort={slipsTable.toggleSort} />
+                    <SortableTh label={t('common.status', 'TRẠNG THÁI').toUpperCase()} sortKey="status" activeSortKey={slipsTable.sortKey} sortDir={slipsTable.sortDir} onSort={slipsTable.toggleSort} />
                     <th className="text-end">{t('common.actions', 'THAO TÁC').toUpperCase()}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {isSlipsLoading ? (
                     <TheoryOfNextLoader isTableBody columns={9} rows={4} />
-                  ) : slips.length === 0 ? (
+                  ) : slipsTable.pagedRows.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="text-center py-5 text-muted">
                         {t('payroll.no_slips', 'Chưa có dữ liệu phiếu lương nào cho nhân viên này trong hệ thống.')}
                       </td>
                     </tr>
                   ) : (
-                    slips.map((slip) => (
+                    slipsTable.pagedRows.map((slip) => (
                       <tr key={slip.id}>
                         <td>
                           <div className="fw-semibold text-dark">{slip.period_label}</div>
@@ -663,6 +657,16 @@ export const PayrollManagement: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <TablePaginationBar
+              page={slipsTable.page}
+              totalPages={slipsTable.totalPages}
+              totalItems={slipsTable.totalItems}
+              startIdx={slipsTable.startIdx}
+              endIdx={slipsTable.endIdx}
+              pageSize={slipsTable.pageSize}
+              onPageChange={slipsTable.setPage}
+              onPageSizeChange={slipsTable.setPageSize}
+            />
           </div>
         </div>
       )}
@@ -767,26 +771,26 @@ export const PayrollManagement: React.FC = () => {
               <table className="wd-table">
                 <thead>
                   <tr>
-                    <th>{t('payroll.th_run_code', 'MÃ ĐỢT QUYẾT TOÁN')}</th>
-                    <th>{t('payroll.th_cycle', 'CHU KỲ')}</th>
-                    <th>{t('payroll.th_headcount', 'SỐ LƯỢNG NHÂN SỰ')}</th>
-                    <th>{t('payroll.th_total_fund', 'TỔNG KINH PHÍ CHI TRẢ')}</th>
-                    <th>{t('payroll.th_exec_date', 'NGÀY THỰC HIỆN')}</th>
-                    <th>{t('common.status', 'TRẠNG THÁI').toUpperCase()}</th>
+                    <SortableTh label={t('payroll.th_run_code', 'MÃ ĐỢT QUYẾT TOÁN')} sortKey="id" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
+                    <SortableTh label={t('payroll.th_cycle', 'CHU KỲ')} sortKey="start_date" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
+                    <SortableTh label={t('payroll.th_headcount', 'SỐ LƯỢNG NHÂN SỰ')} sortKey="employee_count" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
+                    <SortableTh label={t('payroll.th_total_fund', 'TỔNG KINH PHÍ CHI TRẢ')} sortKey="total_disbursed" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
+                    <SortableTh label={t('payroll.th_exec_date', 'NGÀY THỰC HIỆN')} sortKey="executed_at" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
+                    <SortableTh label={t('common.status', 'TRẠNG THÁI').toUpperCase()} sortKey="status" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
                     <th className="text-end">{t('common.actions', 'THAO TÁC').toUpperCase()}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {isRunsLoading ? (
                     <TheoryOfNextLoader isTableBody columns={7} rows={4} />
-                  ) : runs.length === 0 ? (
+                  ) : runsTable.pagedRows.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="text-center py-5 text-muted">
                         {t('payroll.no_runs', 'Chưa có đợt quyết toán lương nào được khởi tạo trong hệ thống.')}
                       </td>
                     </tr>
                   ) : (
-                    runs.map((run) => (
+                    runsTable.pagedRows.map((run) => (
                       <tr key={run.id}>
                         <td className="font-mono fw-semibold text-dark">{run.id}</td>
                         <td>
@@ -853,6 +857,16 @@ export const PayrollManagement: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <TablePaginationBar
+              page={runsTable.page}
+              totalPages={runsTable.totalPages}
+              totalItems={runsTable.totalItems}
+              startIdx={runsTable.startIdx}
+              endIdx={runsTable.endIdx}
+              pageSize={runsTable.pageSize}
+              onPageChange={runsTable.setPage}
+              onPageSizeChange={runsTable.setPageSize}
+            />
           </div>
         </div>
       )}
@@ -940,13 +954,13 @@ export const PayrollManagement: React.FC = () => {
                   <td className="text-end fw-semibold font-mono" style={{ color: 'var(--wd-amber)' }}>+{formatCurrency(selectedSlip.overtime_pay)}</td>
                 </tr>
                 <tr>
-                  <td>{t('payroll.item_on_call', 'Phụ Cấp Thường Trực 24/24 (QĐ 73)')}</td>
+                  <td>{t('payroll.item_on_call', 'Phụ Cấp Thường Trực 24/24')}</td>
                   <td className="text-center font-mono">-</td>
                   <td className="text-end font-mono">-</td>
                   <td className="text-end fw-semibold font-mono" style={{ color: 'var(--wd-blue)' }}>+{formatCurrency(selectedSlip.on_call_allowance)}</td>
                 </tr>
                 <tr>
-                  <td>{t('payroll.item_surgery', 'Phụ Cấp Phẫu Thuật / Thủ Thuật (QĐ 73)')}</td>
+                  <td>{t('payroll.item_surgery', 'Phụ Cấp Phẫu Thuật / Thủ Thuật')}</td>
                   <td className="text-center font-mono">-</td>
                   <td className="text-end font-mono">-</td>
                   <td className="text-end fw-semibold font-mono" style={{ color: 'var(--wd-blue)' }}>+{formatCurrency(selectedSlip.surgery_allowance)}</td>
@@ -984,7 +998,7 @@ export const PayrollManagement: React.FC = () => {
                 </tr>
                 {selectedSlip.other_deductions > 0 && (
                   <tr>
-                    <td>{t('payroll.item_other_deductions', 'Khấu Trừ Khác (Công Đoàn / Tạm Ứng)')}</td>
+                    <td>{t('payroll.item_other_deductions', 'Khấu Trừ Khác')}</td>
                     <td className="text-end font-mono" style={{ color: 'var(--wd-red)' }}>-{formatCurrency(selectedSlip.other_deductions)}</td>
                   </tr>
                 )}

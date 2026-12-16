@@ -2247,7 +2247,7 @@ export const ShiftRostering: React.FC = () => {
         <Modal.Header closeButton className="border-bottom py-2.5 bg-danger-subtle">
           <Modal.Title className="fw-bold fs-6 text-danger d-flex align-items-center gap-2">
             <Activity size={18} />
-            <span>{t('shifts.fillgap_title', 'Điều Động Khẩn Cấp & Bù Ca Quá Tải (Surge Cover & Fill-Gap)')}</span>
+            <span>{t('shifts.fillgap_title', 'Điều Động Khẩn Cấp & Bù Ca Quá Tải')}</span>
           </Modal.Title>
         </Modal.Header>
 

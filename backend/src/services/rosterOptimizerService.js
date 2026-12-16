@@ -692,7 +692,7 @@ function evaluateCandidateFeasibility(emp, slot, state) {
     return { ok: false, gate: 'C1', reason: 'Chứng chỉ hành nghề hết hạn trước ngày trực.' };
   }
   if (busySurgeSet.has(emp.employee_code)) {
-    return { ok: false, gate: 'SURGE', reason: 'Đang khóa trong phiên điều động khẩn cấp (Surge).' };
+    return { ok: false, gate: 'SURGE', reason: 'Đang khóa trong phiên điều động khẩn cấp.' };
   }
   const lv = findLeaveConflict(leaveMap, emp.employee_code, shiftStart, shiftEnd);
   if (lv) {
@@ -1243,7 +1243,7 @@ export function optimizeClinicalRoster(inputParams = {}) {
         staff_id: emp.employee_code,
         staff_name: fullName,
         role: emp.role,
-        reason: 'Chứng chỉ hành nghề chưa xác thực (CCHN) hoặc đã hết hạn.'
+        reason: 'Chứng chỉ hành nghề chưa xác thực hoặc đã hết hạn.'
       });
       decisionExplanations.push({
         type: 'EXCLUDED_CONSTRAINT',
@@ -1820,7 +1820,7 @@ export function optimizeClinicalRoster(inputParams = {}) {
             emp,
             { ...slotMock, preferredTeam: 'DAY_OFFICE', slotId: `office-${d}-${emp.employee_code}` },
             'HYBRID_OFFICE_AUTO',
-            'Lịch hành chính ban ngày (tự động né ngày nghỉ ra trực 24h).'
+            'Lịch hành chính ban ngày, tự động né ngày nghỉ ra trực 24h.'
           );
         } else if (diag.gate === 'C2_REST') {
           postNightOffMap.set(emp.employee_code, (postNightOffMap.get(emp.employee_code) || 0) + 1);
@@ -1957,12 +1957,12 @@ export function optimizeClinicalRoster(inputParams = {}) {
       },
       strategies: {
         s0_manual_effort: {
-          label: 'S0: Xếp Tay Thủ Công (Manual Spreadsheet Lookup)',
+          label: 'S0: Xếp Tay Thủ Công',
           manual_cell_checks_required: slots.length * Math.max(1, eligibleStaff.length),
           estimated_minutes: Number(((slots.length * Math.max(1, eligibleStaff.length) * 8) / 60).toFixed(1))
         },
         s1_eligible_rr: {
-          label: 'S1: Xoay Vòng Đơn Giản (Cùng ràng buộc C1--C5)',
+          label: 'S1: Xoay Vòng Đơn Giản',
           shifts_filled: s1.shifts.length,
           total_demand_slots: totalDemandSlots,
           coverage_rate_pct: s1CoveragePct,
@@ -1973,7 +1973,7 @@ export function optimizeClinicalRoster(inputParams = {}) {
           total_violations: s1.audit.total_violations
         },
         s2_greedy: {
-          label: 'S2: Greedy 1-Pass (Tiến Cứng Theo Thứ Tự Ngày)',
+          label: 'S2: Greedy 1-Pass',
           shifts_filled: s2.shifts.length,
           total_demand_slots: totalDemandSlots,
           coverage_rate_pct: s2CoveragePct,

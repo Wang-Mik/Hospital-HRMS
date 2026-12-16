@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Container,
   Row,
@@ -21,7 +22,6 @@ import {
   Building2,
   Calendar,
   Search,
-  Info,
   CheckCircle2,
   PenTool,
   AlertTriangle
@@ -33,6 +33,8 @@ import { departmentApi } from '../api/departmentApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
+import { useTableControls } from '../hooks/useTableControls';
+import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
 export const ShiftHandovers: React.FC = () => {
   const queryClient = useQueryClient();
@@ -40,8 +42,12 @@ export const ShiftHandovers: React.FC = () => {
   const currentStaffId = user?.employee_code || 'EMP-DOC-001';
   const { t, lang } = useTranslation();
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkHandoverId = searchParams.get('handoverId');
+  const handledDeepLinkRef = useRef<string | null>(null);
+
   // Filters & Tabs
-  const [activeTab, setActiveTab] = useState<'all' | 'physical' | 'image' | 'link'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'physical' | 'image' | 'link'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDeptFilter, setSelectedDeptFilter] = useState('');
 
@@ -165,26 +171,80 @@ export const ShiftHandovers: React.FC = () => {
     setShowDetailModal(true);
   };
 
-  // Filter handovers
+  // Filter & prioritize pending handovers
   const handovers = serverHandovers || [];
-  const filteredHandovers = handovers.filter((h) => {
-    if (activeTab === 'physical' && h.doc_type !== 'PHYSICAL_BOOK') return false;
-    if (activeTab === 'image' && h.doc_type !== 'IMAGE_UPLOAD') return false;
-    if (activeTab === 'link' && h.doc_type !== 'DOCUMENT_LINK' && h.doc_type !== 'TEXT_NOTES') return false;
 
-    if (selectedDeptFilter && h.department_code !== selectedDeptFilter) return false;
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchId = h.id?.toLowerCase().includes(q);
-      const matchBook = h.physical_book_name?.toLowerCase().includes(q);
-      const matchNotes = h.critical_notes?.toLowerCase().includes(q);
-      const matchStaff = h.logged_by_name?.toLowerCase().includes(q) || h.logged_by?.toLowerCase().includes(q);
-      const matchDept = h.department_name?.toLowerCase().includes(q) || h.department_code?.toLowerCase().includes(q);
-      return matchId || matchBook || matchNotes || matchStaff || matchDept;
+  useEffect(() => {
+    if (!deepLinkHandoverId) {
+      handledDeepLinkRef.current = null;
+      return;
     }
+    if (handledDeepLinkRef.current === deepLinkHandoverId) return;
 
-    return true;
+    const match = handovers.find(
+      (h) => h.id === deepLinkHandoverId || h.id.startsWith(deepLinkHandoverId)
+    );
+    if (match) {
+      handledDeepLinkRef.current = deepLinkHandoverId;
+      setSelectedHandover(match);
+      setShowDetailModal(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('handoverId');
+      setSearchParams(next, { replace: true });
+    } else if (serverHandovers) {
+      handledDeepLinkRef.current = deepLinkHandoverId;
+      handoverApi
+        .getById(deepLinkHandoverId)
+        .then((record) => {
+          if (record) {
+            setSelectedHandover(record);
+            setShowDetailModal(true);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [deepLinkHandoverId, handovers, serverHandovers, searchParams, setSearchParams]);
+
+  const pendingCount = handovers.filter((h) => h.status === 'PENDING_SIGNATURE').length;
+
+  const filteredHandovers = handovers
+    .filter((h) => {
+      if (activeTab === 'pending' && h.status !== 'PENDING_SIGNATURE') return false;
+      if (activeTab === 'physical' && h.doc_type !== 'PHYSICAL_BOOK') return false;
+      if (activeTab === 'image' && h.doc_type !== 'IMAGE_UPLOAD') return false;
+      if (activeTab === 'link' && h.doc_type !== 'DOCUMENT_LINK' && h.doc_type !== 'TEXT_NOTES') return false;
+
+      if (selectedDeptFilter && h.department_code !== selectedDeptFilter) return false;
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchId = h.id?.toLowerCase().includes(q);
+        const matchBook = h.physical_book_name?.toLowerCase().includes(q);
+        const matchNotes = h.critical_notes?.toLowerCase().includes(q);
+        const matchStaff = h.logged_by_name?.toLowerCase().includes(q) || h.logged_by?.toLowerCase().includes(q);
+        const matchDept = h.department_name?.toLowerCase().includes(q) || h.department_code?.toLowerCase().includes(q);
+        return matchId || matchBook || matchNotes || matchStaff || matchDept;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      const aPending = a.status === 'PENDING_SIGNATURE' ? 0 : 1;
+      const bPending = b.status === 'PENDING_SIGNATURE' ? 0 : 1;
+      if (aPending !== bPending) return aPending - bPending;
+      return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+    });
+
+  const handoverTable = useTableControls(filteredHandovers, {
+    initialPageSize: 100,
+    accessors: {
+      id: (h) => h.id,
+      department: (h) => h.department_name || h.department_code || '',
+      doc_type: (h) => h.doc_type,
+      staff: (h) => h.logged_by_name || h.logged_by || '',
+      status: (h) => (h.status === 'PENDING_SIGNATURE' ? '0_PENDING' : h.status),
+      created_at: (h) => h.created_at || ''
+    }
   });
 
   const renderDocTypeBadge = (type: DocType) => {
@@ -305,21 +365,6 @@ export const ShiftHandovers: React.FC = () => {
         </Alert>
       )}
 
-      {/* Hospital Regulation Notice */}
-      <div className="wd-support-banner mb-4">
-        <div className="wd-support-icon">
-          <Info size={18} />
-        </div>
-        <div className="flex-grow-1">
-          <div className="fw-bold text-dark" style={{ fontSize: '13px' }}>
-            {t('handovers.rule_title', 'Quy Định Bàn Giao Giờ Trực')}
-          </div>
-          <div className="text-muted" style={{ fontSize: '12px' }}>
-            {t('handovers.rule_desc', 'Người giao ca và người nhận ca phải trực tiếp đối chiếu tình hình người bệnh nặng, thuốc men, tài sản và ký xác nhận vào Sổ bàn giao trực khoa.')}
-          </div>
-        </div>
-      </div>
-
       {/* Filter and Search Bar */}
       <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-3">
         {/* Navigation Tabs */}
@@ -330,6 +375,14 @@ export const ShiftHandovers: React.FC = () => {
             onClick={() => setActiveTab('all')}
           >
             {t('handovers.tab_all', 'Tất Cả Biên Bản')} ({handovers.length})
+          </button>
+          <button
+            type="button"
+            className={`wd-tab-btn ${activeTab === 'pending' ? 'active' : ''}`}
+            onClick={() => setActiveTab('pending')}
+          >
+            <PenTool size={13} className="me-1 inline-block" />
+            {t('handovers.tab_pending', 'Chờ Ký Nhận')} ({pendingCount})
           </button>
           <button
             type="button"
@@ -395,26 +448,26 @@ export const ShiftHandovers: React.FC = () => {
           <table className="wd-table">
             <thead>
               <tr>
-                <th>{t('handovers.th_code', 'MÃ BIÊN BẢN')}</th>
-                <th>{t('handovers.th_dept_shift', 'KHOA PHÒNG & CA TRỰC')}</th>
-                <th>{t('handovers.th_storage_type', 'HÌNH THỨC LƯU TRỮ')}</th>
+                <SortableTh label={t('handovers.th_code', 'MÃ BIÊN BẢN')} sortKey="created_at" activeSortKey={handoverTable.sortKey} sortDir={handoverTable.sortDir} onSort={handoverTable.toggleSort} />
+                <SortableTh label={t('handovers.th_dept_shift', 'KHOA PHÒNG & CA TRỰC')} sortKey="department" activeSortKey={handoverTable.sortKey} sortDir={handoverTable.sortDir} onSort={handoverTable.toggleSort} />
+                <SortableTh label={t('handovers.th_storage_type', 'HÌNH THỨC LƯU TRỮ')} sortKey="doc_type" activeSortKey={handoverTable.sortKey} sortDir={handoverTable.sortDir} onSort={handoverTable.toggleSort} />
                 <th>{t('handovers.th_storage_info', 'THÔNG TIN LƯU TRỮ SỔ')}</th>
-                <th>{t('handovers.th_staff', 'CÁN BỘ BÀN GIAO')}</th>
-                <th>{t('handovers.th_status', 'TRẠNG THÁI')}</th>
+                <SortableTh label={t('handovers.th_staff', 'CÁN BỘ BÀN GIAO')} sortKey="staff" activeSortKey={handoverTable.sortKey} sortDir={handoverTable.sortDir} onSort={handoverTable.toggleSort} />
+                <SortableTh label={t('handovers.th_status', 'TRẠNG THÁI')} sortKey="status" activeSortKey={handoverTable.sortKey} sortDir={handoverTable.sortDir} onSort={handoverTable.toggleSort} />
                 <th className="text-end">{t('common.actions', 'THAO TÁC')}</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 <TheoryOfNextLoader isTableBody columns={7} rows={4} />
-              ) : filteredHandovers.length === 0 ? (
+              ) : handoverTable.pagedRows.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center py-5 text-muted small">
                     {t('handovers.empty', 'Chưa có biên bản bàn giao nào phù hợp với bộ lọc hiện tại.')}
                   </td>
                 </tr>
               ) : (
-                filteredHandovers.map((item) => (
+                handoverTable.pagedRows.map((item) => (
                   <tr key={item.id}>
                     <td>
                       <span className="font-mono fw-semibold text-primary" style={{ fontSize: '12px' }}>
@@ -531,6 +584,16 @@ export const ShiftHandovers: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePaginationBar
+          page={handoverTable.page}
+          totalPages={handoverTable.totalPages}
+          totalItems={handoverTable.totalItems}
+          startIdx={handoverTable.startIdx}
+          endIdx={handoverTable.endIdx}
+          pageSize={handoverTable.pageSize}
+          onPageChange={handoverTable.setPage}
+          onPageSizeChange={handoverTable.setPageSize}
+        />
       </div>
 
       {/* Modal 1: Handover Details */}
@@ -721,7 +784,7 @@ export const ShiftHandovers: React.FC = () => {
                   <span>{t('handovers.asset_section_title', 'Bàn Giao Trang Thiết Bị, Hồ Sơ & Tài Sản Người Bệnh')}</span>
                 </div>
                 <div className="small text-muted mb-2" style={{ fontSize: '11.5px' }}>
-                  {t('handovers.asset_responsible_note', 'Người nhận bàn giao chịu trách nhiệm: Điều dưỡng trưởng (thay mặt Trưởng khoa tiếp nhận kiểm đếm). Trưởng khoa nghe báo cáo tổng hợp để chỉ đạo xử lý khi có thiếu hụt.')}
+                  {t('handovers.asset_responsible_note', 'Người nhận bàn giao chịu trách nhiệm: Điều dưỡng trưởng thay mặt Trưởng khoa tiếp nhận kiểm đếm. Trưởng khoa nghe báo cáo tổng hợp để chỉ đạo xử lý khi có thiếu hụt.')}
                 </div>
                 <div className="d-flex flex-column gap-1.5 small text-dark">
                   <div className="d-flex align-items-center gap-2">
@@ -761,7 +824,7 @@ export const ShiftHandovers: React.FC = () => {
                 {selectedHandover.status === 'PENDING_SIGNATURE' &&
                   selectedHandover.logged_by === currentStaffId && (
                   <span className="text-muted small">
-                    {t('handovers.self_sign_blocked_note', 'Chờ cán bộ nhận ca ký xác nhận (người lập không thể tự ký).')}
+                    {t('handovers.self_sign_blocked_note', 'Chờ cán bộ nhận ca ký xác nhận.')}
                   </span>
                 )}
               </div>
@@ -1026,7 +1089,7 @@ export const ShiftHandovers: React.FC = () => {
                 <span>{t('handovers.asset_section_title', 'Bàn Giao Trang Thiết Bị, Hồ Sơ & Tài Sản Người Bệnh')}</span>
               </div>
               <div className="small text-muted mb-2" style={{ fontSize: '11.5px' }}>
-                {t('handovers.asset_responsible_note', 'Người nhận bàn giao chịu trách nhiệm: Điều dưỡng trưởng (thay mặt Trưởng khoa tiếp nhận kiểm đếm). Trưởng khoa nghe báo cáo tổng hợp để chỉ đạo xử lý khi có thiếu hụt.')}
+                {t('handovers.asset_responsible_note', 'Người nhận bàn giao chịu trách nhiệm: Điều dưỡng trưởng thay mặt Trưởng khoa tiếp nhận kiểm đếm. Trưởng khoa nghe báo cáo tổng hợp để chỉ đạo xử lý khi có thiếu hụt.')}
               </div>
               <div className="d-flex flex-column gap-1.5 small text-dark">
                 <div className="d-flex align-items-center gap-2">

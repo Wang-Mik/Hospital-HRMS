@@ -234,7 +234,7 @@ export const leaveService = {
 
       // Department Head / Chief Nurse can only set DEPT_APPROVED or REJECTED
       if (status !== 'DEPT_APPROVED' && status !== 'REJECTED') {
-        const err = new Error('Trưởng khoa chỉ có thẩm quyền Phê Duyệt Cấp Khoa (DEPT_APPROVED) hoặc Từ Chối (REJECTED). Việc xác nhận hồ sơ vào quỹ viện do HR / Lãnh đạo viện thực hiện.');
+        const err = new Error('Trưởng khoa chỉ có thẩm quyền Phê Duyệt Cấp Khoa hoặc Từ Chối. Việc xác nhận hồ sơ vào quỹ viện do HR / Lãnh đạo viện thực hiện.');
         err.statusCode = 403;
         throw err;
       }
@@ -257,7 +257,7 @@ export const leaveService = {
 
     if (status === 'APPROVED' && prevStatus !== 'DEPT_APPROVED') {
       const err = new Error(
-        'Đơn nghỉ phép bắt buộc phải qua bước Trưởng khoa duyệt (DEPT_APPROVED) trước khi xác nhận chính thức (APPROVED).'
+        'Đơn nghỉ phép bắt buộc phải qua bước Trưởng khoa duyệt trước khi xác nhận chính thức.'
       );
       err.statusCode = 400;
       throw err;

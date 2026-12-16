@@ -14,6 +14,8 @@ import { payrollApi } from '../../api/payrollApi';
 import { exportTimesheetsToCsv, exportBankDisbursementToCsv } from '../../utils/payrollCsv';
 import { TheoryOfNextLoader } from '../common/TheoryOfNextLoader';
 import { useTranslation } from '../../i18n/useTranslation';
+import { useTableControls } from '../../hooks/useTableControls';
+import { SortableTh, TablePaginationBar } from '../common/DataTableControls';
 
 interface RunInspectionModalProps {
   runId: string | null;
@@ -105,6 +107,22 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
   const slips: any[] = data?.slips || [];
   const isLocked = run && ['APPROVED', 'COMPLETED', 'CANCELLED'].includes(run.status);
 
+  const inspectSlipsTable = useTableControls(slips, {
+    initialSortKey: 'staff_name',
+    initialSortDir: 'asc',
+    initialPageSize: 100,
+    accessors: {
+      staff_name: (s: any) => s.staff_name || s.staff_id || '',
+      base_pay: (s: any) => Number(s.base_pay || 0),
+      night_oncall: (s: any) => Number(s.night_differential || 0) + Number(s.on_call_allowance || 0),
+      surgery: (s: any) => Number(s.surgery_allowance || 0),
+      ot_kpi: (s: any) => Number(s.overtime_pay || 0) + Number(s.kpi_bonus || 0),
+      deductions: (s: any) => Number(s.tax_deductions || 0) + Number(s.social_insurance || 0) + Number(s.other_deductions || 0),
+      net_pay: (s: any) => Number(s.net_pay || 0),
+      import_source: (s: any) => s.import_source || ''
+    }
+  });
+
   return (
     <Modal show={Boolean(runId)} onHide={onHide} size="xl" centered>
       <Modal.Header closeButton className="border-bottom py-3" style={{ borderColor: 'var(--wd-border)' }}>
@@ -182,29 +200,30 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               </Alert>
             )}
 
-            <div className="table-responsive border rounded-2" style={{ maxHeight: '340px', overflowY: 'auto' }}>
+            <div className="border rounded-2 overflow-hidden">
+            <div className="table-responsive" style={{ maxHeight: '340px', overflowY: 'auto' }}>
               <table className="wd-table mb-0" style={{ fontSize: '12px' }}>
                 <thead>
                   <tr>
-                    <th>{t('payroll.inspect.col_staff')}</th>
-                    <th className="text-end">{t('payroll.inspect.col_base')}</th>
-                    <th className="text-end">{t('payroll.inspect.col_night_oncall')}</th>
-                    <th className="text-end">{t('payroll.inspect.col_surgery')}</th>
-                    <th className="text-end">{t('payroll.inspect.col_ot_kpi')}</th>
-                    <th className="text-end">{t('payroll.inspect.col_tax_ins')}</th>
-                    <th className="text-end">{t('payroll.inspect.col_net')}</th>
-                    <th>{t('payroll.inspect.col_source')}</th>
+                    <SortableTh label={t('payroll.inspect.col_staff')} sortKey="staff_name" activeSortKey={inspectSlipsTable.sortKey} sortDir={inspectSlipsTable.sortDir} onSort={inspectSlipsTable.toggleSort} />
+                    <SortableTh label={t('payroll.inspect.col_base')} sortKey="base_pay" activeSortKey={inspectSlipsTable.sortKey} sortDir={inspectSlipsTable.sortDir} onSort={inspectSlipsTable.toggleSort} className="text-end" />
+                    <SortableTh label={t('payroll.inspect.col_night_oncall')} sortKey="night_oncall" activeSortKey={inspectSlipsTable.sortKey} sortDir={inspectSlipsTable.sortDir} onSort={inspectSlipsTable.toggleSort} className="text-end" />
+                    <SortableTh label={t('payroll.inspect.col_surgery')} sortKey="surgery" activeSortKey={inspectSlipsTable.sortKey} sortDir={inspectSlipsTable.sortDir} onSort={inspectSlipsTable.toggleSort} className="text-end" />
+                    <SortableTh label={t('payroll.inspect.col_ot_kpi')} sortKey="ot_kpi" activeSortKey={inspectSlipsTable.sortKey} sortDir={inspectSlipsTable.sortDir} onSort={inspectSlipsTable.toggleSort} className="text-end" />
+                    <SortableTh label={t('payroll.inspect.col_tax_ins')} sortKey="deductions" activeSortKey={inspectSlipsTable.sortKey} sortDir={inspectSlipsTable.sortDir} onSort={inspectSlipsTable.toggleSort} className="text-end" />
+                    <SortableTh label={t('payroll.inspect.col_net')} sortKey="net_pay" activeSortKey={inspectSlipsTable.sortKey} sortDir={inspectSlipsTable.sortDir} onSort={inspectSlipsTable.toggleSort} className="text-end" />
+                    <SortableTh label={t('payroll.inspect.col_source')} sortKey="import_source" activeSortKey={inspectSlipsTable.sortKey} sortDir={inspectSlipsTable.sortDir} onSort={inspectSlipsTable.toggleSort} />
                   </tr>
                 </thead>
                 <tbody>
-                  {slips.length === 0 ? (
+                  {inspectSlipsTable.pagedRows.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="text-center py-4 text-muted">
                         {t('payroll.inspect.empty_slips')}
                       </td>
                     </tr>
                   ) : (
-                    slips.map((s) => (
+                    inspectSlipsTable.pagedRows.map((s) => (
                       <tr key={s.id} style={s.discrepancy_warning ? { backgroundColor: '#fffbeb' } : undefined}>
                         <td>
                           <div className="fw-semibold text-dark">{s.staff_name || s.staff_id}</div>
@@ -256,6 +275,17 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
                   )}
                 </tbody>
               </table>
+            </div>
+            <TablePaginationBar
+              page={inspectSlipsTable.page}
+              totalPages={inspectSlipsTable.totalPages}
+              totalItems={inspectSlipsTable.totalItems}
+              startIdx={inspectSlipsTable.startIdx}
+              endIdx={inspectSlipsTable.endIdx}
+              pageSize={inspectSlipsTable.pageSize}
+              onPageChange={inspectSlipsTable.setPage}
+              onPageSizeChange={inspectSlipsTable.setPageSize}
+            />
             </div>
           </>
         )}

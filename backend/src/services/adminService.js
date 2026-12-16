@@ -129,7 +129,7 @@ export const adminService = {
   async updateAccountRole(accountIdOrEmpId, roleCode, actor = {}) {
     // 1. Only allow SUPER_ADMIN or STAFF
     if (roleCode !== 'SUPER_ADMIN' && roleCode !== 'STAFF') {
-      const err = new Error('Quản trị viên chỉ có thể phân quyền giữa Quản trị viên (SUPER_ADMIN) và Người dùng thường (STAFF). Chức danh chuyên môn y tế do Phòng Tổ Chức Cán Bộ (HR) bổ nhiệm.');
+      const err = new Error('Quản trị viên chỉ có thể phân quyền giữa Quản trị viên và Người dùng thường. Chức danh chuyên môn y tế do Phòng Tổ Chức Cán Bộ bổ nhiệm.');
       err.statusCode = 400;
       throw err;
     }
@@ -360,7 +360,7 @@ export const adminService = {
     const { title, message, type = 'ANNOUNCEMENT', department_code = null, target_staff_id = null } = data;
 
     if (!title || !message) {
-      const err = new Error('Tiêu đề (title) và nội dung (message) là bắt buộc.');
+      const err = new Error('Tiêu đề và nội dung là bắt buộc.');
       err.statusCode = 400;
       throw err;
     }

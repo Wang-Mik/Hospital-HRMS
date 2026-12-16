@@ -859,7 +859,7 @@ export const shiftService = {
         emp.verified_license_count !== undefined && Number(emp.verified_license_count) === 0
     );
     if (rawStaff.length > 0 && rawStaff.length === unlicensedList.length) {
-      const err = new Error('Không còn cán bộ đủ điều kiện Chứng chỉ hành nghề hợp lệ (VERIFIED) để tự động xoay kíp.');
+      const err = new Error('Không còn cán bộ đủ điều kiện Chứng chỉ hành nghề hợp lệ để tự động xoay kíp.');
       err.statusCode = 400;
       err.code = 'NO_LICENSED_STAFF_AVAILABLE';
       throw err;
@@ -1013,7 +1013,7 @@ export const shiftService = {
         const firstErr = draftValidation.audit.item_violations[0];
         const vList = firstErr?.violations || [];
         const hasC1 = vList.some((v) => v.includes('C1_CCHN'));
-        const gateLabel = hasC1 ? 'Vi phạm Gate C1 (CCHN)' : 'Vi phạm ràng buộc lịch trực';
+        const gateLabel = hasC1 ? 'Vi phạm Gate C1' : 'Vi phạm ràng buộc lịch trực';
         const err = new Error(
           `${gateLabel}: Bản nháp lịch trực còn ${draftValidation.audit.total_violations} lỗi (${firstErr?.staff_id || ''}: ${vList.join(', ')}). Không thể phát hành.`
         );
@@ -2047,7 +2047,7 @@ export const shiftService = {
         [
           notifId,
           staff_id,
-          'LỆNH ĐIỀU ĐỘNG CẤP CỨU KHẨN CẤP (SURGE DISPATCH)',
+          'LỆNH ĐIỀU ĐỘNG CẤP CỨU KHẨN CẤP',
           `Bạn nhận được lệnh điều động khẩn cấp ca ${shift_type} tại khoa ${coverShift.department_code} từ ${finalStart.slice(11, 16)} đến ${finalEnd.slice(11, 16)} ngày ${targetDate}. Lý do: ${reason}. Vui lòng có mặt tại khoa trực.`
         ]
       );

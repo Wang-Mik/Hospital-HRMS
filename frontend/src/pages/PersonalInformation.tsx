@@ -469,7 +469,7 @@ export const PersonalInformation: React.FC = () => {
             </Badge>
           </h1>
           <p className="wd-page-subtitle">
-            {t('personal.subtitle', 'Quản lý toàn diện hồ sơ năng lực: bằng cấp, CCHN, đào tạo liên tục (CME), hợp đồng lao động, bảo hiểm và đánh giá KPI.')}
+            {t('personal.subtitle', 'Quản lý toàn diện hồ sơ năng lực: bằng cấp, CCHN, đào tạo liên tục, hợp đồng lao động, bảo hiểm và đánh giá KPI.')}
           </p>
         </div>
 
@@ -546,7 +546,7 @@ export const PersonalInformation: React.FC = () => {
             className={`wd-tab-btn ${activeTab === 'licenses' ? 'active' : ''}`}
             onClick={() => handleTabChange('licenses')}
           >
-            <span>{t('dossier.medical_licenses', 'Chứng Chỉ Hành Nghề (CCHN)')} ({medicalLicenses.length})</span>
+            <span>{t('dossier.medical_licenses', 'Chứng Chỉ Hành Nghề')} ({medicalLicenses.length})</span>
           </button>
           <button
             type="button"
@@ -957,7 +957,7 @@ export const PersonalInformation: React.FC = () => {
         <div className="wd-card">
           <div className="wd-card-header">
             <div>
-              <span className="wd-card-title">{t('dossier.medical_licenses', 'Chứng Chỉ Hành Nghề Khám Bệnh, Chữa Bệnh (CCHN)')}</span>
+              <span className="wd-card-title">{t('dossier.medical_licenses', 'Chứng Chỉ Hành Nghề Khám Bệnh, Chữa Bệnh')}</span>
               <div className="text-muted small">{t('personal.cchn_subtitle')}</div>
             </div>
           </div>
@@ -1028,7 +1028,7 @@ export const PersonalInformation: React.FC = () => {
         <div className="wd-card">
           <div className="wd-card-header">
             <div>
-              <span className="wd-card-title">{t('dossier.specialized_certifications', 'Chứng Chỉ Chuyên Môn & Đào Tạo Y Khoa Liên Tục (CME)')}</span>
+              <span className="wd-card-title">{t('dossier.specialized_certifications', 'Chứng Chỉ Chuyên Môn & Đào Tạo Y Khoa Liên Tục')}</span>
               <div className="text-muted small">{t('personal.cme_subtitle')}</div>
             </div>
             <button
@@ -1109,7 +1109,7 @@ export const PersonalInformation: React.FC = () => {
               </div>
               <div>
                 <div className="text-muted small fw-semibold text-uppercase" style={{ letterSpacing: '0.04em' }}>
-                  {t('dossier.last_salary_increment', 'Ngày Tăng Lương Cuối Cùng (Lịch Sử Nâng Bậc Lương)')}
+                  {t('dossier.last_salary_increment', 'Ngày Tăng Lương Cuối Cùng')}
                 </div>
                 <div className="d-flex align-items-center gap-2 mt-0.5">
                   {isSalaryHidden ? (
@@ -1794,7 +1794,7 @@ export const PersonalInformation: React.FC = () => {
           </div>
 
           <p className="text-muted small mb-3">
-            {t('personal.photo_note', 'Tải lên ảnh thẻ chân dung nền xanh hoặc trắng (dung lượng tối đa 2MB).')}
+            {t('personal.photo_note', 'Tải lên ảnh thẻ chân dung nền xanh hoặc trắng, dung lượng tối đa 2MB.')}
           </p>
 
           <input

@@ -51,6 +51,8 @@ import { ConfirmModal, ConfirmDetailItem } from '../components/common/ConfirmMod
 import { RosterStudioWorkspace } from '../components/RosterStudioWorkspace';
 import { useAuthStore } from '../store/authStore';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
+import { useTableControls } from '../hooks/useTableControls';
+import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
 export const HRManagement: React.FC = () => {
   const queryClient = useQueryClient();
@@ -548,6 +550,134 @@ export const HRManagement: React.FC = () => {
     return l.status === leaveFilter;
   });
 
+  const leavesTable = useTableControls(filteredLeaves, {
+    initialSortKey: 'start_date',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      staff: (lr: any) => lr.staff_name || lr.staff_id || '',
+      department: (lr: any) => lr.department_name || lr.department_code || '',
+      leave_type: (lr: any) => lr.leave_type || '',
+      start_date: (lr: any) => lr.start_date || '',
+      days: (lr: any) => Number(lr.days_requested || (lr.day_part !== 'FULL' ? 0.5 : 1.0)),
+      status: (lr: any) => lr.status || ''
+    }
+  });
+
+  const payRatesTable = useTableControls(payRates, {
+    initialPageSize: 100,
+    accessors: {
+      staff: (pr: AdminPayRate) => pr.staff_name || pr.employee_code || '',
+      department: (pr: AdminPayRate) => pr.department_name || pr.department_code || '',
+      role: (pr: AdminPayRate) => pr.role || '',
+      rate: (pr: AdminPayRate) => Number(pr.base_hourly_rate || 0),
+      tax_tier: (pr: AdminPayRate) => pr.tax_tier || '',
+      increment: (pr: AdminPayRate) => String(pr.last_salary_increment_date || '')
+    }
+  });
+
+  const runsTable = useTableControls(payrollRuns, {
+    initialSortKey: 'start_date',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      id: (r: any) => r.id || '',
+      start_date: (r: any) => r.start_date || '',
+      total_disbursed: (r: any) => Number(r.total_disbursed || 0),
+      status: (r: any) => r.status || ''
+    }
+  });
+
+  const shiftsTable = useTableControls(shifts, {
+    initialSortKey: 'start_time',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      staff: (s: any) => s.staff_name || s.staff_id || '',
+      department: (s: any) => s.department_name || s.department_code || '',
+      start_time: (s: any) => s.start_time || '',
+      shift_type: (s: any) => s.shift_type || '',
+      status: (s: any) => s.status || ''
+    }
+  });
+
+  const handoversTable = useTableControls(handovers, {
+    initialSortKey: 'id',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      id: (h: any) => h.id || '',
+      department: (h: any) => h.department_code || '',
+      giver: (h: any) => h.giver_name || h.logged_by || h.giving_staff_id || '',
+      receiver: (h: any) => h.receiver_name || h.acknowledged_by || h.receiving_staff_id || '',
+      status: (h: any) => h.status || ''
+    }
+  });
+
+  const licensesTable = useTableControls(licenses, {
+    initialSortKey: 'days_left',
+    initialSortDir: 'asc',
+    initialPageSize: 100,
+    accessors: {
+      staff: (l: any) => l.staff_name || l.staff_id || '',
+      license_number: (l: any) => l.license_number || '',
+      issued_by: (l: any) => l.issued_by || l.issuing_authority || '',
+      expiry_date: (l: any) => l.expiry_date || l.expiration_date || '',
+      days_left: (l: any) => Number(l.days_left ?? 9999)
+    }
+  });
+
+  const contractsTable = useTableControls(contracts, {
+    initialSortKey: 'start_date',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      staff: (c) => c.staff_name || c.staff_id || '',
+      contract_number: (c) => c.contract_number || '',
+      contract_type: (c) => c.contract_type || '',
+      start_date: (c) => c.start_date || '',
+      base_salary: (c) => Number(c.base_salary || 0),
+      status: (c) => c.status || ''
+    }
+  });
+
+  const insurancesTable = useTableControls(insurances, {
+    initialPageSize: 100,
+    accessors: {
+      staff: (ins) => ins.staff_name || ins.staff_id || '',
+      bhxh: (ins) => ins.bhxh_book_number || '',
+      bhyt: (ins) => ins.bhyt_card_number || '',
+      insurance_salary: (ins) => Number(ins.insurance_salary || 0)
+    }
+  });
+
+  const rewardsTable = useTableControls(commendationsDisciplines, {
+    initialSortKey: 'decision_date',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      staff: (i) => i.staff_name || i.staff_id || '',
+      record_type: (i) => i.record_type || '',
+      decision_number: (i) => i.decision_number || '',
+      title: (i) => i.title || '',
+      amount: (i) => Number(i.reward_or_fine_amount || 0),
+      decision_date: (i) => i.decision_date || ''
+    }
+  });
+
+  const hrKpisTable = useTableControls(monthlyKpis, {
+    initialSortKey: 'final_score',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      staff: (k) => k.staff_name || (k.last_name ? `${k.last_name} ${k.first_name}` : k.staff_id),
+      shifts: (k) => Number(k.actual_shifts ?? k.total_shifts ?? 0),
+      ontime: (k) => Number(k.on_time_attendance_rate ?? 100),
+      handover: (k) => Number(k.handover_compliance_rate ?? 100),
+      final_score: (k) => Number(k.total_kpi_score ?? k.final_score ?? 0)
+    }
+  });
+
   // Confirm leave decision handler
   const handleConfirmLeaveDecision = (leave: any, decision: 'APPROVED' | 'REJECTED') => {
     const isApprove = decision === 'APPROVED';
@@ -667,88 +797,6 @@ export const HRManagement: React.FC = () => {
           <span>{toastMessage}</span>
         </Alert>
       )}
-
-      {/* HR Command Ribbon - 4 Live KPIs */}
-      <Row className="g-3 mb-4">
-        {/* KPI 1: Staff */}
-        <Col xs={12} sm={6} lg={3}>
-          <div className="wd-card p-3.5 h-100 border-start border-4 border-primary">
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <span className="text-muted small fw-semibold">{t('hr_portal.kpi_total_staff', 'Tổng Cán Bộ Y Tế')}</span>
-              <div className="p-1.5 rounded-2 bg-primary bg-opacity-10 text-primary">
-                <Users size={16} />
-              </div>
-            </div>
-            <div className="h3 fw-bold text-dark my-1 font-mono">{kpis.total_employees}</div>
-            <div className="d-flex align-items-center gap-1.5 small text-muted mt-2">
-              {(() => {
-                const activeCount = allEmployees.length > 0
-                  ? allEmployees.filter((e: any) => !e.status || e.status === 'ACTIVE').length
-                  : Number(kpis.total_employees || 0);
-                return (
-                  <span className="badge bg-success bg-opacity-10 text-success fw-normal">
-                    {activeCount} {t('admin.kpi_active_count_label', 'đang hoạt động')}
-                  </span>
-                );
-              })()}
-            </div>
-          </div>
-        </Col>
-
-        {/* KPI 2: Pending Leaves */}
-        <Col xs={12} sm={6} lg={3}>
-          <div className={`wd-card p-3.5 h-100 border-start border-4 ${kpis.pending_leaves > 0 ? 'border-warning' : 'border-secondary'}`}>
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <span className="text-muted small fw-semibold">{t('hr_portal.kpi_pending_leaves', 'Phép Chờ HR Duyệt')}</span>
-              <div className={`p-1.5 rounded-2 ${kpis.pending_leaves > 0 ? 'bg-warning bg-opacity-10 text-warning' : 'bg-secondary bg-opacity-10 text-secondary'}`}>
-                <Calendar size={16} />
-              </div>
-            </div>
-            <div className="h3 fw-bold text-dark my-1 font-mono">{kpis.pending_leaves}</div>
-            <div className="small mt-2">
-              {kpis.pending_leaves > 0 ? (
-                <span className="badge bg-warning bg-opacity-15 text-dark fw-normal">{t('admin.kpi_action_needed', 'Cần duyệt ngay')}</span>
-              ) : (
-                <span className="text-muted">{t('admin.kpi_no_backlog', 'Không tồn đọng')}</span>
-              )}
-            </div>
-          </div>
-        </Col>
-
-        {/* KPI 3: Licenses Expiry */}
-        <Col xs={12} sm={6} lg={3}>
-          <div className={`wd-card p-3.5 h-100 border-start border-4 ${kpis.expiring_licenses_30d > 0 ? 'border-danger' : 'border-success'}`}>
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <span className="text-muted small fw-semibold">{t('hr_portal.kpi_cchn_expiring', 'CCHN Sắp Hết Hạn')}</span>
-              <div className={`p-1.5 rounded-2 ${kpis.expiring_licenses_30d > 0 ? 'bg-danger bg-opacity-10 text-danger' : 'bg-success bg-opacity-10 text-success'}`}>
-                <Award size={16} />
-              </div>
-            </div>
-            <div className="h3 fw-bold text-dark my-1 font-mono">{kpis.expiring_licenses_30d}</div>
-            <div className="small mt-2">
-              {kpis.expiring_licenses_30d > 0 ? (
-                <span className="badge bg-danger bg-opacity-10 text-danger fw-normal">{t('admin.kpi_urgent_renewal', 'Yêu cầu gia hạn khẩn')}</span>
-              ) : (
-                <span className="text-success fw-medium">{t('admin.kpi_no_expiring_license', 'Không có CCHN sắp hết hạn')}</span>
-              )}
-            </div>
-          </div>
-        </Col>
-
-        {/* KPI 4: Active Shifts & Handovers */}
-        <Col xs={12} sm={6} lg={3}>
-          <div className="wd-card p-3.5 h-100 border-start border-4 border-info">
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <span className="text-muted small fw-semibold">{t('hr_portal.kpi_active_shifts', 'Ca Trực & Giao Ca')}</span>
-              <div className="p-1.5 rounded-2 bg-info bg-opacity-10 text-info">
-                <Clock size={16} />
-              </div>
-            </div>
-            <div className="h3 fw-bold text-dark my-1 font-mono">{shifts.length}</div>
-            <div className="small text-muted mt-2">{t('hr_portal.kpi_shifts_desc', 'Vận hành liên tục 24/7')}</div>
-          </div>
-        </Col>
-      </Row>
 
       {/* Operational Tabs */}
       <div className="wd-tabs-container mb-4">
@@ -898,18 +946,18 @@ export const HRManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>{t('admin.col_medical_staff', 'Cán Bộ Y Tế')}</th>
-                  <th>{t('admin.col_department', 'Khoa Phòng')}</th>
-                  <th>{t('admin.col_leave_type', 'Loại Phép')}</th>
-                  <th>{t('admin.col_leave_time', 'Thời Gian Nghỉ')}</th>
-                  <th>{t('admin.col_leave_days', 'Số Ngày')}</th>
+                  <SortableTh label={t('admin.col_medical_staff', 'Cán Bộ Y Tế')} sortKey="staff" activeSortKey={leavesTable.sortKey} sortDir={leavesTable.sortDir} onSort={leavesTable.toggleSort} />
+                  <SortableTh label={t('admin.col_department', 'Khoa Phòng')} sortKey="department" activeSortKey={leavesTable.sortKey} sortDir={leavesTable.sortDir} onSort={leavesTable.toggleSort} />
+                  <SortableTh label={t('admin.col_leave_type', 'Loại Phép')} sortKey="leave_type" activeSortKey={leavesTable.sortKey} sortDir={leavesTable.sortDir} onSort={leavesTable.toggleSort} />
+                  <SortableTh label={t('admin.col_leave_time', 'Thời Gian Nghỉ')} sortKey="start_date" activeSortKey={leavesTable.sortKey} sortDir={leavesTable.sortDir} onSort={leavesTable.toggleSort} />
+                  <SortableTh label={t('admin.col_leave_days', 'Số Ngày')} sortKey="days" activeSortKey={leavesTable.sortKey} sortDir={leavesTable.sortDir} onSort={leavesTable.toggleSort} />
                   <th>{t('admin.col_leave_reason', 'Lý Do')}</th>
-                  <th>{t('common.status', 'Trạng Thái')}</th>
+                  <SortableTh label={t('common.status', 'Trạng Thái')} sortKey="status" activeSortKey={leavesTable.sortKey} sortDir={leavesTable.sortDir} onSort={leavesTable.toggleSort} />
                   <th className="text-end">{t('admin.btn_approve', 'Phê Duyệt')}</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredLeaves.map((lr: any) => (
+                {leavesTable.pagedRows.map((lr: any) => (
                   <tr key={lr.id}>
                     <td>
                       <div className="fw-semibold text-dark">{lr.staff_name || lr.staff_id}</div>
@@ -939,19 +987,19 @@ export const HRManagement: React.FC = () => {
                           case 'DEPT_APPROVED':
                             return (
                               <Badge bg="info" text="white" className="fw-normal px-2 py-1">
-                                {t('admin.status_dept_approved', 'Trưởng khoa đã duyệt (Chờ HR xác nhận)')}
+                                {t('admin.status_dept_approved', 'Trưởng khoa đã duyệt - Chờ HR xác nhận')}
                               </Badge>
                             );
                           case 'PENDING':
                             return (
                               <Badge bg="warning" text="dark" className="fw-normal px-2 py-1">
-                                {t('admin.status_submitted_pending', 'Đã nộp đơn (Chờ Trưởng khoa duyệt)')}
+                                {t('admin.status_submitted_pending', 'Đã nộp đơn - Chờ Trưởng khoa duyệt')}
                               </Badge>
                             );
                           case 'APPROVED':
                             return (
                               <Badge bg="success" text="white" className="fw-normal px-2 py-1">
-                                {t('admin.status_hr_approved', 'Đã duyệt hoàn tất (Đã trừ quỹ phép)')}
+                                {t('admin.status_hr_approved', 'Đã duyệt')}
                               </Badge>
                             );
                           case 'REJECTED':
@@ -1007,6 +1055,16 @@ export const HRManagement: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePaginationBar
+            page={leavesTable.page}
+            totalPages={leavesTable.totalPages}
+            totalItems={leavesTable.totalItems}
+            startIdx={leavesTable.startIdx}
+            endIdx={leavesTable.endIdx}
+            pageSize={leavesTable.pageSize}
+            onPageChange={leavesTable.setPage}
+            onPageSizeChange={leavesTable.setPageSize}
+          />
         </div>
       )}
 
@@ -1027,18 +1085,18 @@ export const HRManagement: React.FC = () => {
               <table className="wd-table w-100">
                 <thead>
                   <tr>
-                    <th>{t('admin.col_medical_staff', 'Cán Bộ Y Tế')}</th>
-                    <th>{t('admin.col_department', 'Khoa / Phòng')}</th>
-                    <th>{t('admin.col_role', 'Chức Danh')}</th>
-                    <th>{t('admin.col_base_hourly', 'Mức Lương Cơ Bản / Giờ')}</th>
-                    <th>{t('admin.col_monthly_est', 'Ước Tính Tháng')}</th>
-                    <th>{t('admin.col_tax_tier', 'Bậc Thuế / Chế Độ')}</th>
-                    <th>{t('admin.last_increment_date', 'Ngày Tăng Lương Cuối')}</th>
+                    <SortableTh label={t('admin.col_medical_staff', 'Cán Bộ Y Tế')} sortKey="staff" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
+                    <SortableTh label={t('admin.col_department', 'Khoa / Phòng')} sortKey="department" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
+                    <SortableTh label={t('admin.col_role', 'Chức Danh')} sortKey="role" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
+                    <SortableTh label={t('admin.col_base_hourly', 'Mức Lương Cơ Bản / Giờ')} sortKey="rate" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
+                    <SortableTh label={t('admin.col_monthly_est', 'Ước Tính Tháng')} sortKey="rate" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
+                    <SortableTh label={t('admin.col_tax_tier', 'Bậc Thuế / Chế Độ')} sortKey="tax_tier" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
+                    <SortableTh label={t('admin.last_increment_date', 'Ngày Tăng Lương Cuối')} sortKey="increment" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
                     <th className="text-end">{t('common.actions', 'Hành Động')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {payRates.map((pr: AdminPayRate) => {
+                  {payRatesTable.pagedRows.map((pr: AdminPayRate) => {
                     const hourly = Number(pr.base_hourly_rate) || 0;
                     const monthly = hourly * 176;
                     return (
@@ -1096,6 +1154,16 @@ export const HRManagement: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <TablePaginationBar
+              page={payRatesTable.page}
+              totalPages={payRatesTable.totalPages}
+              totalItems={payRatesTable.totalItems}
+              startIdx={payRatesTable.startIdx}
+              endIdx={payRatesTable.endIdx}
+              pageSize={payRatesTable.pageSize}
+              onPageChange={payRatesTable.setPage}
+              onPageSizeChange={payRatesTable.setPageSize}
+            />
           </div>
 
           {/* Payroll Runs Section */}
@@ -1130,15 +1198,15 @@ export const HRManagement: React.FC = () => {
               <table className="wd-table w-100">
                 <thead>
                   <tr>
-                    <th>{t('admin.col_cycle_code', 'Mã Kỳ')}</th>
-                    <th>{t('admin.col_cycle_period', 'Thời Gian')}</th>
-                    <th>{t('admin.col_cycle_fund', 'Tổng Quỹ Lương')}</th>
-                    <th>{t('common.status', 'Trạng Thái')}</th>
+                    <SortableTh label={t('admin.col_cycle_code', 'Mã Kỳ')} sortKey="id" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
+                    <SortableTh label={t('admin.col_cycle_period', 'Thời Gian')} sortKey="start_date" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
+                    <SortableTh label={t('admin.col_cycle_fund', 'Tổng Quỹ Lương')} sortKey="total_disbursed" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
+                    <SortableTh label={t('common.status', 'Trạng Thái')} sortKey="status" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
                     <th className="text-end">{t('admin.col_admin_actions', 'Thao Tác')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {payrollRuns.map((run: any) => (
+                  {runsTable.pagedRows.map((run: any) => (
                     <tr key={run.id}>
                       <td className="fw-bold font-mono">#{run.id}</td>
                       <td>
@@ -1203,6 +1271,16 @@ export const HRManagement: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <TablePaginationBar
+              page={runsTable.page}
+              totalPages={runsTable.totalPages}
+              totalItems={runsTable.totalItems}
+              startIdx={runsTable.startIdx}
+              endIdx={runsTable.endIdx}
+              pageSize={runsTable.pageSize}
+              onPageChange={runsTable.setPage}
+              onPageSizeChange={runsTable.setPageSize}
+            />
           </div>
         </div>
       )}
@@ -1248,15 +1326,15 @@ export const HRManagement: React.FC = () => {
               <table className="wd-table w-100">
                 <thead>
                   <tr>
-                    <th>{t('admin.col_medical_staff', 'Cán Bộ Y Tế')}</th>
-                    <th>{t('admin.col_department', 'Khoa Phòng')}</th>
-                    <th>{t('admin.col_shift_time', 'Khung Giờ Trực')}</th>
-                    <th>{t('admin.col_shift_type', 'Phân Loại Ca')}</th>
-                    <th>{t('common.status', 'Trạng Thái')}</th>
+                    <SortableTh label={t('admin.col_medical_staff', 'Cán Bộ Y Tế')} sortKey="staff" activeSortKey={shiftsTable.sortKey} sortDir={shiftsTable.sortDir} onSort={shiftsTable.toggleSort} />
+                    <SortableTh label={t('admin.col_department', 'Khoa Phòng')} sortKey="department" activeSortKey={shiftsTable.sortKey} sortDir={shiftsTable.sortDir} onSort={shiftsTable.toggleSort} />
+                    <SortableTh label={t('admin.col_shift_time', 'Khung Giờ Trực')} sortKey="start_time" activeSortKey={shiftsTable.sortKey} sortDir={shiftsTable.sortDir} onSort={shiftsTable.toggleSort} />
+                    <SortableTh label={t('admin.col_shift_type', 'Phân Loại Ca')} sortKey="shift_type" activeSortKey={shiftsTable.sortKey} sortDir={shiftsTable.sortDir} onSort={shiftsTable.toggleSort} />
+                    <SortableTh label={t('common.status', 'Trạng Thái')} sortKey="status" activeSortKey={shiftsTable.sortKey} sortDir={shiftsTable.sortDir} onSort={shiftsTable.toggleSort} />
                   </tr>
                 </thead>
                 <tbody>
-                  {shifts.slice(0, 15).map((s: any) => (
+                  {shiftsTable.pagedRows.map((s: any) => (
                     <tr key={s.id}>
                       <td className="fw-semibold text-dark">{s.staff_name || s.staff_id}</td>
                       <td>{s.department_name || s.department_code}</td>
@@ -1276,6 +1354,16 @@ export const HRManagement: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <TablePaginationBar
+              page={shiftsTable.page}
+              totalPages={shiftsTable.totalPages}
+              totalItems={shiftsTable.totalItems}
+              startIdx={shiftsTable.startIdx}
+              endIdx={shiftsTable.endIdx}
+              pageSize={shiftsTable.pageSize}
+              onPageChange={shiftsTable.setPage}
+              onPageSizeChange={shiftsTable.setPageSize}
+            />
           </div>
 
           {/* Clinical Handovers */}
@@ -1293,16 +1381,16 @@ export const HRManagement: React.FC = () => {
               <table className="wd-table w-100">
                 <thead>
                   <tr>
-                    <th>{t('admin.col_handover_id', 'Mã Bàn Giao')}</th>
-                    <th>{t('admin.col_department', 'Khoa Phòng')}</th>
-                    <th>{t('admin.col_giving_staff', 'Người Giao Ca')}</th>
-                    <th>{t('admin.col_receiving_staff', 'Người Nhận Ca')}</th>
+                    <SortableTh label={t('admin.col_handover_id', 'Mã Bàn Giao')} sortKey="id" activeSortKey={handoversTable.sortKey} sortDir={handoversTable.sortDir} onSort={handoversTable.toggleSort} />
+                    <SortableTh label={t('admin.col_department', 'Khoa Phòng')} sortKey="department" activeSortKey={handoversTable.sortKey} sortDir={handoversTable.sortDir} onSort={handoversTable.toggleSort} />
+                    <SortableTh label={t('admin.col_giving_staff', 'Người Giao Ca')} sortKey="giver" activeSortKey={handoversTable.sortKey} sortDir={handoversTable.sortDir} onSort={handoversTable.toggleSort} />
+                    <SortableTh label={t('admin.col_receiving_staff', 'Người Nhận Ca')} sortKey="receiver" activeSortKey={handoversTable.sortKey} sortDir={handoversTable.sortDir} onSort={handoversTable.toggleSort} />
                     <th>{t('admin.col_patients_status', 'Tình Trạng Bệnh Nhân')}</th>
-                    <th>{t('common.status', 'Trạng Thái')}</th>
+                    <SortableTh label={t('common.status', 'Trạng Thái')} sortKey="status" activeSortKey={handoversTable.sortKey} sortDir={handoversTable.sortDir} onSort={handoversTable.toggleSort} />
                   </tr>
                 </thead>
                 <tbody>
-                  {handovers.slice(0, 10).map((h: any) => (
+                  {handoversTable.pagedRows.map((h: any) => (
                     <tr key={h.id}>
                       <td className="fw-bold font-mono">#{h.id}</td>
                       <td>{h.department_code}</td>
@@ -1325,6 +1413,16 @@ export const HRManagement: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <TablePaginationBar
+              page={handoversTable.page}
+              totalPages={handoversTable.totalPages}
+              totalItems={handoversTable.totalItems}
+              startIdx={handoversTable.startIdx}
+              endIdx={handoversTable.endIdx}
+              pageSize={handoversTable.pageSize}
+              onPageChange={handoversTable.setPage}
+              onPageSizeChange={handoversTable.setPageSize}
+            />
           </div>
         </div>
       )}
@@ -1334,7 +1432,7 @@ export const HRManagement: React.FC = () => {
         <div className="wd-card p-3 mb-4">
           <div className="d-flex align-items-center justify-content-between mb-3 pb-3 border-bottom">
             <div>
-              <h2 className="h5 fw-bold mb-1">{t('admin.cchn_title', 'Giám Sát Chứng Chỉ Hành Nghề (CCHN) Y Tế')}</h2>
+              <h2 className="h5 fw-bold mb-1">{t('admin.cchn_title', 'Giám Sát Chứng Chỉ Hành Nghề Y Tế')}</h2>
               <p className="text-muted small mb-0">
                 {t('admin.cchn_desc', 'Theo dõi pháp lý hành nghề khám chữa bệnh theo Luật Khám bệnh, chữa bệnh.')}
               </p>
@@ -1354,16 +1452,16 @@ export const HRManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>{t('admin.col_medical_staff', 'Cán Bộ Y Tế')}</th>
-                  <th>{t('admin.col_cchn_number', 'Số CCHN & Phạm Vi')}</th>
-                  <th>{t('admin.col_issued_by', 'Cơ Quan Cấp')}</th>
-                  <th>{t('admin.col_expiry_date', 'Ngày Cấp & Hết Hạn')}</th>
-                  <th>{t('admin.col_legal_status', 'Tình Trạng Pháp Lý')}</th>
+                  <SortableTh label={t('admin.col_medical_staff', 'Cán Bộ Y Tế')} sortKey="staff" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                  <SortableTh label={t('admin.col_cchn_number', 'Số CCHN & Phạm Vi')} sortKey="license_number" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                  <SortableTh label={t('admin.col_issued_by', 'Cơ Quan Cấp')} sortKey="issued_by" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                  <SortableTh label={t('admin.col_expiry_date', 'Ngày Cấp & Hết Hạn')} sortKey="expiry_date" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                  <SortableTh label={t('admin.col_legal_status', 'Tình Trạng Pháp Lý')} sortKey="days_left" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
                   <th className="text-end">{t('admin.col_admin_actions', 'Thao Tác')}</th>
                 </tr>
               </thead>
               <tbody>
-                {licenses.map((lic: any) => {
+                {licensesTable.pagedRows.map((lic: any) => {
                   const isExpiring = lic.days_left !== undefined && lic.days_left <= 30 && lic.days_left >= 0;
                   const isExpired = lic.days_left !== undefined && lic.days_left < 0;
 
@@ -1419,6 +1517,16 @@ export const HRManagement: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePaginationBar
+            page={licensesTable.page}
+            totalPages={licensesTable.totalPages}
+            totalItems={licensesTable.totalItems}
+            startIdx={licensesTable.startIdx}
+            endIdx={licensesTable.endIdx}
+            pageSize={licensesTable.pageSize}
+            onPageChange={licensesTable.setPage}
+            onPageSizeChange={licensesTable.setPageSize}
+          />
         </div>
       )}
 
@@ -1518,24 +1626,24 @@ export const HRManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>{t('hr.col_staff')}</th>
-                  <th>{t('hr.con_col_no_pos')}</th>
-                  <th>{t('hr.con_col_type')}</th>
-                  <th>{t('hr.con_col_term_alert')}</th>
-                  <th>{t('hr.con_col_salary')}</th>
-                  <th>{t('hr.col_status')}</th>
+                  <SortableTh label={t('hr.col_staff')} sortKey="staff" activeSortKey={contractsTable.sortKey} sortDir={contractsTable.sortDir} onSort={contractsTable.toggleSort} />
+                  <SortableTh label={t('hr.con_col_no_pos')} sortKey="contract_number" activeSortKey={contractsTable.sortKey} sortDir={contractsTable.sortDir} onSort={contractsTable.toggleSort} />
+                  <SortableTh label={t('hr.con_col_type')} sortKey="contract_type" activeSortKey={contractsTable.sortKey} sortDir={contractsTable.sortDir} onSort={contractsTable.toggleSort} />
+                  <SortableTh label={t('hr.con_col_term_alert')} sortKey="start_date" activeSortKey={contractsTable.sortKey} sortDir={contractsTable.sortDir} onSort={contractsTable.toggleSort} />
+                  <SortableTh label={t('hr.con_col_salary')} sortKey="base_salary" activeSortKey={contractsTable.sortKey} sortDir={contractsTable.sortDir} onSort={contractsTable.toggleSort} />
+                  <SortableTh label={t('hr.col_status')} sortKey="status" activeSortKey={contractsTable.sortKey} sortDir={contractsTable.sortDir} onSort={contractsTable.toggleSort} />
                   <th className="text-end">{t('hr.col_actions')}</th>
                 </tr>
               </thead>
               <tbody>
-                {contracts.length === 0 ? (
+                {contractsTable.pagedRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-4 text-muted">
                       {t('hr.con_empty')}
                     </td>
                   </tr>
                 ) : (
-                  contracts.map((c) => {
+                  contractsTable.pagedRows.map((c) => {
                     const daysLeft = c.days_until_expiry;
                     const isExpiringSoon = daysLeft !== null && daysLeft !== undefined && daysLeft <= 30 && daysLeft >= 0;
                     const isExpired = daysLeft !== null && daysLeft !== undefined && daysLeft < 0;
@@ -1627,6 +1735,16 @@ export const HRManagement: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePaginationBar
+            page={contractsTable.page}
+            totalPages={contractsTable.totalPages}
+            totalItems={contractsTable.totalItems}
+            startIdx={contractsTable.startIdx}
+            endIdx={contractsTable.endIdx}
+            pageSize={contractsTable.pageSize}
+            onPageChange={contractsTable.setPage}
+            onPageSizeChange={contractsTable.setPageSize}
+          />
         </div>
       )}
 
@@ -1660,23 +1778,23 @@ export const HRManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>{t('hr.col_staff')}</th>
-                  <th>{t('hr.ins_col_bhxh')}</th>
-                  <th>{t('hr.ins_col_bhyt')}</th>
+                  <SortableTh label={t('hr.col_staff')} sortKey="staff" activeSortKey={insurancesTable.sortKey} sortDir={insurancesTable.sortDir} onSort={insurancesTable.toggleSort} />
+                  <SortableTh label={t('hr.ins_col_bhxh')} sortKey="bhxh" activeSortKey={insurancesTable.sortKey} sortDir={insurancesTable.sortDir} onSort={insurancesTable.toggleSort} />
+                  <SortableTh label={t('hr.ins_col_bhyt')} sortKey="bhyt" activeSortKey={insurancesTable.sortKey} sortDir={insurancesTable.sortDir} onSort={insurancesTable.toggleSort} />
                   <th>{t('hr.ins_col_plans')}</th>
-                  <th>{t('hr.ins_col_salary')}</th>
+                  <SortableTh label={t('hr.ins_col_salary')} sortKey="insurance_salary" activeSortKey={insurancesTable.sortKey} sortDir={insurancesTable.sortDir} onSort={insurancesTable.toggleSort} />
                   <th className="text-end">{t('hr.col_actions')}</th>
                 </tr>
               </thead>
               <tbody>
-                {insurances.length === 0 ? (
+                {insurancesTable.pagedRows.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="text-center py-4 text-muted">
                       {t('hr.ins_empty')}
                     </td>
                   </tr>
                 ) : (
-                  insurances.map((ins) => (
+                  insurancesTable.pagedRows.map((ins) => (
                     <tr key={ins.id}>
                       <td>
                         <div className="fw-semibold text-dark">{ins.staff_name || ins.staff_id}</div>
@@ -1733,6 +1851,16 @@ export const HRManagement: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePaginationBar
+            page={insurancesTable.page}
+            totalPages={insurancesTable.totalPages}
+            totalItems={insurancesTable.totalItems}
+            startIdx={insurancesTable.startIdx}
+            endIdx={insurancesTable.endIdx}
+            pageSize={insurancesTable.pageSize}
+            onPageChange={insurancesTable.setPage}
+            onPageSizeChange={insurancesTable.setPageSize}
+          />
         </div>
       )}
 
@@ -1799,23 +1927,23 @@ export const HRManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>{t('hr.col_staff')}</th>
-                  <th>{t('hr.rd_col_type')}</th>
-                  <th>{t('hr.rd_col_dec_auth')}</th>
-                  <th>{t('hr.rd_col_content')}</th>
-                  <th>{t('hr.rd_col_amount')}</th>
-                  <th>{t('hr.rd_col_date')}</th>
+                  <SortableTh label={t('hr.col_staff')} sortKey="staff" activeSortKey={rewardsTable.sortKey} sortDir={rewardsTable.sortDir} onSort={rewardsTable.toggleSort} />
+                  <SortableTh label={t('hr.rd_col_type')} sortKey="record_type" activeSortKey={rewardsTable.sortKey} sortDir={rewardsTable.sortDir} onSort={rewardsTable.toggleSort} />
+                  <SortableTh label={t('hr.rd_col_dec_auth')} sortKey="decision_number" activeSortKey={rewardsTable.sortKey} sortDir={rewardsTable.sortDir} onSort={rewardsTable.toggleSort} />
+                  <SortableTh label={t('hr.rd_col_content')} sortKey="title" activeSortKey={rewardsTable.sortKey} sortDir={rewardsTable.sortDir} onSort={rewardsTable.toggleSort} />
+                  <SortableTh label={t('hr.rd_col_amount')} sortKey="amount" activeSortKey={rewardsTable.sortKey} sortDir={rewardsTable.sortDir} onSort={rewardsTable.toggleSort} />
+                  <SortableTh label={t('hr.rd_col_date')} sortKey="decision_date" activeSortKey={rewardsTable.sortKey} sortDir={rewardsTable.sortDir} onSort={rewardsTable.toggleSort} />
                 </tr>
               </thead>
               <tbody>
-                {commendationsDisciplines.length === 0 ? (
+                {rewardsTable.pagedRows.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="text-center py-4 text-muted">
                       {t('hr.rd_empty')}
                     </td>
                   </tr>
                 ) : (
-                  commendationsDisciplines.map((item) => (
+                  rewardsTable.pagedRows.map((item) => (
                     <tr key={item.id}>
                       <td>
                         <div className="fw-semibold text-dark">{item.staff_name || item.staff_id}</div>
@@ -1851,6 +1979,16 @@ export const HRManagement: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePaginationBar
+            page={rewardsTable.page}
+            totalPages={rewardsTable.totalPages}
+            totalItems={rewardsTable.totalItems}
+            startIdx={rewardsTable.startIdx}
+            endIdx={rewardsTable.endIdx}
+            pageSize={rewardsTable.pageSize}
+            onPageChange={rewardsTable.setPage}
+            onPageSizeChange={rewardsTable.setPageSize}
+          />
         </div>
       )}
 
@@ -1931,24 +2069,24 @@ export const HRManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>{t('hr.col_staff')}</th>
-                  <th>{t('hr.kpi_col_workload')}</th>
-                  <th>{t('hr.kpi_col_discipline')}</th>
-                  <th>{t('hr.kpi_col_handover')}</th>
+                  <SortableTh label={t('hr.col_staff')} sortKey="staff" activeSortKey={hrKpisTable.sortKey} sortDir={hrKpisTable.sortDir} onSort={hrKpisTable.toggleSort} />
+                  <SortableTh label={t('hr.kpi_col_workload')} sortKey="shifts" activeSortKey={hrKpisTable.sortKey} sortDir={hrKpisTable.sortDir} onSort={hrKpisTable.toggleSort} />
+                  <SortableTh label={t('hr.kpi_col_discipline')} sortKey="ontime" activeSortKey={hrKpisTable.sortKey} sortDir={hrKpisTable.sortDir} onSort={hrKpisTable.toggleSort} />
+                  <SortableTh label={t('hr.kpi_col_handover')} sortKey="handover" activeSortKey={hrKpisTable.sortKey} sortDir={hrKpisTable.sortDir} onSort={hrKpisTable.toggleSort} />
                   <th>{t('hr.kpi_col_6g')}</th>
-                  <th>{t('hr.kpi_col_total_grade')}</th>
+                  <SortableTh label={t('hr.kpi_col_total_grade')} sortKey="final_score" activeSortKey={hrKpisTable.sortKey} sortDir={hrKpisTable.sortDir} onSort={hrKpisTable.toggleSort} />
                   <th className="text-end">{t('hr.col_actions')}</th>
                 </tr>
               </thead>
               <tbody>
-                {monthlyKpis.length === 0 ? (
+                {hrKpisTable.pagedRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-4 text-muted">
                       {t('hr.kpi_empty_p1')} {kpiMonthFilter}{t('hr.kpi_empty_p2')}
                     </td>
                   </tr>
                 ) : (
-                  monthlyKpis.map((kpi) => {
+                  hrKpisTable.pagedRows.map((kpi) => {
                     const shiftsCount = Number(kpi.actual_shifts ?? kpi.total_shifts ?? 0);
                     const hoursCount = Number(kpi.actual_hours ?? kpi.total_hours ?? 0);
                     const onTimeRate = Number(kpi.on_time_attendance_rate ?? 100);
@@ -2056,6 +2194,16 @@ export const HRManagement: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePaginationBar
+            page={hrKpisTable.page}
+            totalPages={hrKpisTable.totalPages}
+            totalItems={hrKpisTable.totalItems}
+            startIdx={hrKpisTable.startIdx}
+            endIdx={hrKpisTable.endIdx}
+            pageSize={hrKpisTable.pageSize}
+            onPageChange={hrKpisTable.setPage}
+            onPageSizeChange={hrKpisTable.setPageSize}
+          />
         </div>
       )}
 
@@ -2128,7 +2276,7 @@ export const HRManagement: React.FC = () => {
               <Form.Check
                 type="switch"
                 id="is-salary-increment-hidden-switch"
-                label={t('admin.hide_increment_label', 'Ẩn thông tin ngày tăng lương trên phiếu lương cán bộ (Chính sách bảo mật BV)')}
+                label={t('admin.hide_increment_label', 'Ẩn thông tin ngày tăng lương trên phiếu lương cán bộ')}
                 checked={newIncrementHidden}
                 onChange={(e) => setNewIncrementHidden(e.target.checked)}
                 className="small"

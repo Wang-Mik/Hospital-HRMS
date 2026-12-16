@@ -192,7 +192,7 @@ export const handoverService = {
       params.push(date);
     }
 
-    sql += ' ORDER BY h.created_at DESC';
+    sql += " ORDER BY (h.status = 'PENDING_SIGNATURE') DESC, h.created_at DESC";
     const [rows] = await pool.query(sql, params);
     return rows;
   },
@@ -256,7 +256,7 @@ export const handoverService = {
     if (!existing) return null;
 
     if (existing.status === 'COMPLETED') {
-      const err = new Error('Biên bản bàn giao đã hoàn tất ký nhận (COMPLETED) không thể chỉnh sửa.');
+      const err = new Error('Biên bản bàn giao đã hoàn tất ký nhận không thể chỉnh sửa.');
       err.statusCode = 409;
       throw err;
     }
@@ -465,7 +465,7 @@ export const handoverService = {
     const checkRes = await pool.query('SELECT id, status FROM Shift_Handovers WHERE id = ? LIMIT 1', [id]);
     const existingRows = Array.isArray(checkRes) && Array.isArray(checkRes[0]) ? checkRes[0] : [];
     if (existingRows.length > 0 && existingRows[0].status === 'COMPLETED') {
-      const err = new Error('Biên bản bàn giao đã hoàn tất ký nhận (COMPLETED) không thể xóa.');
+      const err = new Error('Biên bản bàn giao đã hoàn tất ký nhận không thể xóa.');
       err.statusCode = 409;
       throw err;
     }

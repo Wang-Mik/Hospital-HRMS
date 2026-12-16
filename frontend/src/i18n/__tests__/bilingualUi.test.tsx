@@ -97,7 +97,7 @@ describe('Bilingual UI & i18n Parity Suite', () => {
       'Outpatient Clinical Hours'
     );
     expect(getRoleAwareShiftLabel('CA1', 'NURSE', 'DEP-HSTC', 'en')).toBe(
-      'Shift 1: Morning (Ward Care)'
+      'Shift 1: Morning - Ward Care'
     );
     expect(getRoleAwareShiftLabel('CA3', 'TECHNICIAN', 'DEP-CLS', 'en')).toBe(
       'Shift 3: 24/7 Lab/Imaging Night Duty'
@@ -149,6 +149,6 @@ describe('Bilingual UI & i18n Parity Suite', () => {
     expect(screen.queryByText(/450,000 VND/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Dr\. Nguyen Van C/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Accept \(15m\)/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Decline \(Escalate\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Decline/i })).toBeInTheDocument();
   });
 });

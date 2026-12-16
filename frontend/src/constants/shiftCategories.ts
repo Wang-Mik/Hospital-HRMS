@@ -109,14 +109,14 @@ export function getRoleAwareShiftLabel(
         if (isHRorAdmin) return 'Hospital Administration';
         return 'Regular Admin Hours';
       case 'CA1':
-        if (isDoctor) return 'Shift 1: Morning (Clinical Rounds)';
-        if (isNurse) return 'Shift 1: Morning (Ward Care)';
-        if (isTech) return 'Shift 1: Morning (Imaging/Lab)';
+        if (isDoctor) return 'Shift 1: Morning - Clinical Rounds';
+        if (isNurse) return 'Shift 1: Morning - Ward Care';
+        if (isTech) return 'Shift 1: Morning - Imaging/Lab';
         return 'Shift 1: Morning';
       case 'CA2':
-        if (isDoctor) return 'Shift 2: Afternoon (Clinical Rounds)';
-        if (isNurse) return 'Shift 2: Afternoon (Patient Monitoring)';
-        if (isTech) return 'Shift 2: Afternoon (Imaging/Lab)';
+        if (isDoctor) return 'Shift 2: Afternoon - Clinical Rounds';
+        if (isNurse) return 'Shift 2: Afternoon - Patient Monitoring';
+        if (isTech) return 'Shift 2: Afternoon - Imaging/Lab';
         return 'Shift 2: Afternoon';
       case 'CA3':
         if (isDoctor) return 'Shift 3: Clinical Night Duty';
@@ -147,15 +147,15 @@ export function getRoleAwareShiftLabel(
       return 'Làm Việc Hành Chính';
 
     case 'CA1':
-      if (isDoctor) return 'Ca 1: Sáng (Khám Lâm Sàng)';
-      if (isNurse) return 'Ca 1: Sáng (Chăm Sóc & Buồng Bệnh)';
-      if (isTech) return 'Ca 1: Sáng (Kỹ Thuật CĐHA)';
+      if (isDoctor) return 'Ca 1: Sáng - Khám Lâm Sàng';
+      if (isNurse) return 'Ca 1: Sáng - Chăm Sóc & Buồng Bệnh';
+      if (isTech) return 'Ca 1: Sáng - Kỹ Thuật CĐHA';
       return 'Ca 1: Sáng';
 
     case 'CA2':
-      if (isDoctor) return 'Ca 2: Chiều (Khám Lâm Sàng)';
-      if (isNurse) return 'Ca 2: Chiều (Chăm Sóc & Theo Dõi)';
-      if (isTech) return 'Ca 2: Chiều (Kỹ Thuật CĐHA)';
+      if (isDoctor) return 'Ca 2: Chiều - Khám Lâm Sàng';
+      if (isNurse) return 'Ca 2: Chiều - Chăm Sóc & Theo Dõi';
+      if (isTech) return 'Ca 2: Chiều - Kỹ Thuật CĐHA';
       return 'Ca 2: Chiều';
 
     case 'CA3':

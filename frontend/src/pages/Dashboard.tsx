@@ -100,8 +100,11 @@ export const Dashboard: React.FC = () => {
   });
 
   const { data: handovers = [], isLoading: isHandoversLoading } = useQuery({
-    queryKey: ['handovers'],
-    queryFn: () => handoverApi.getAll(),
+    queryKey: ['handovers', isAdmin ? 'ALL' : user?.department_code || 'ALL'],
+    queryFn: () =>
+      handoverApi.getAll(
+        !isAdmin && user?.department_code ? { department_code: user.department_code } : undefined
+      ),
     enabled: !isHRorAdmin,
     staleTime: 15000
   });
@@ -776,14 +779,14 @@ export const Dashboard: React.FC = () => {
                               {t('dashboard.sign_handover_prefix', 'Ký số bàn giao ca trực #')}{h.id?.slice(0, 8)}
                             </div>
                             <div className="text-muted small mt-0.5" style={{ fontSize: '12.5px' }}>
-                              {t('dashboard.handed_over_by', 'Bàn giao bởi:')} <span className="text-dark fw-medium">{h.logged_by_name || t('dashboard.previous_doctor', 'Bác sĩ trực trước')}</span> | {t('dashboard.notes_prefix', 'Ghi chú:')} {h.general_notes || '-'}
+                              {t('dashboard.handed_over_by', 'Bàn giao bởi:')} <span className="text-dark fw-medium">{h.logged_by_name || t('dashboard.previous_doctor', 'Bác sĩ trực trước')}</span> | {t('dashboard.notes_prefix', 'Ghi chú:')} {h.critical_notes || h.general_notes || '-'}
                             </div>
                             <div className="mt-2">
                               <span className="badge bg-danger bg-opacity-10 text-danger fw-normal">{t('dashboard.need_signature_badge', 'CẦN KÝ XÁC NHẬN')}</span>
                             </div>
                           </div>
                         </div>
-                        <Link to="/handovers" className="wd-pill-btn-primary flex-shrink-0" style={{ fontSize: '12px', padding: '5px 14px' }}>
+                        <Link to={`/handovers?handoverId=${encodeURIComponent(h.id)}`} className="wd-pill-btn-primary flex-shrink-0" style={{ fontSize: '12px', padding: '5px 14px' }}>
                           {t('dashboard.sign_confirm_btn', 'Ký nhận')} &gt;
                         </Link>
                       </Card.Body>

@@ -28,6 +28,8 @@ import { departmentApi } from '../api/departmentApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { ConfirmModal } from '../components/common/ConfirmModal';
+import { useTableControls } from '../hooks/useTableControls';
+import { TablePaginationBar } from '../components/common/DataTableControls';
 
 export const Notifications: React.FC = () => {
   const { t, lang } = useTranslation();
@@ -112,6 +114,12 @@ export const Notifications: React.FC = () => {
     if (selectedType === 'TASK') return n.type === 'TASK';
 
     return true;
+  });
+
+  const notifTable = useTableControls(filteredNotifications, {
+    initialSortKey: 'created_at',
+    initialSortDir: 'desc',
+    initialPageSize: 100
   });
 
   return (
@@ -250,7 +258,7 @@ export const Notifications: React.FC = () => {
             <p className="small mb-0">{t('notifications.empty_desc', 'Hộp thông báo hiện không có nội dung mới nào theo bộ lọc đã chọn.')}</p>
           </div>
         ) : (
-          filteredNotifications.map((notif) => {
+          notifTable.pagedRows.map((notif) => {
             const isAlert = notif.type === 'ALERT';
             const isTask = notif.type === 'TASK';
             const isRead = Boolean(notif.is_read);
@@ -341,6 +349,18 @@ export const Notifications: React.FC = () => {
             );
           })
         )}
+      </div>
+      <div className="wd-card mt-3 overflow-hidden">
+        <TablePaginationBar
+          page={notifTable.page}
+          totalPages={notifTable.totalPages}
+          totalItems={notifTable.totalItems}
+          startIdx={notifTable.startIdx}
+          endIdx={notifTable.endIdx}
+          pageSize={notifTable.pageSize}
+          onPageChange={notifTable.setPage}
+          onPageSizeChange={notifTable.setPageSize}
+        />
       </div>
 
       {/* Broadcast Modal for HR/Admin */}

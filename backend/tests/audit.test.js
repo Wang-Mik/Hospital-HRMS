@@ -94,7 +94,7 @@ describe('Audit Logging & Admin Boundary Tests', () => {
 
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);
-      expect(res.body.message).toContain('SUPER_ADMIN');
+      expect(res.body.message).toContain('Quản trị viên');
     });
 
     it('should reject self-role modification with 403', async () => {

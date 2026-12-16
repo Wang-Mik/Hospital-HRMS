@@ -15,7 +15,7 @@ export const OT_CEILING_HOURS = 200;
 export const SURGE_PLAYBOOKS = [
   {
     id: 'SURGE_OVERLOAD',
-    name: 'Quá tải cấp cứu đột xuất (Mức 1)',
+    name: 'Quá tải cấp cứu đột xuất - Mức 1',
     alert_level: 'LEVEL_1_SURGE',
     scope: 'INTERNAL_DEPT',
     sla_minutes: 15,
@@ -24,7 +24,7 @@ export const SURGE_PLAYBOOKS = [
   },
   {
     id: 'FILL_GAP_ABSENCE',
-    name: 'Bù đắp vắng ca đột xuất (Fill-Gap)',
+    name: 'Bù đắp vắng ca đột xuất',
     alert_level: 'LEVEL_1_SURGE',
     scope: 'INTERNAL_DEPT',
     sla_minutes: 20,
@@ -33,7 +33,7 @@ export const SURGE_PLAYBOOKS = [
   },
   {
     id: 'MASS_CASUALTY',
-    name: 'Tai nạn hàng loạt - Đa chấn thương (Mức 2)',
+    name: 'Tai nạn hàng loạt - Đa chấn thương - Mức 2',
     alert_level: 'LEVEL_2_DISASTER',
     scope: 'CROSS_DEPARTMENT',
     sla_minutes: 15,
@@ -42,12 +42,12 @@ export const SURGE_PLAYBOOKS = [
   },
   {
     id: 'CODE_RED_INTERNAL',
-    name: 'Báo động Đỏ nội viện (Code Red)',
+    name: 'Báo động Đỏ nội viện',
     alert_level: 'CODE_RED',
     scope: 'HOSPITAL_WIDE',
     sla_minutes: 10,
     team_spec: { DOCTOR: 2, NURSE: 2, TECHNICIAN: 0 },
-    default_reason: 'BÁO ĐỘNG ĐỎ NỘI VIỆN (CODE RED): Huy động khẩn cấp kíp Hồi sức - Ngoại - Gây mê.'
+    default_reason: 'BÁO ĐỘNG ĐỎ NỘI VIỆN: Huy động khẩn cấp kíp Hồi sức - Ngoại - Gây mê.'
   }
 ];
 

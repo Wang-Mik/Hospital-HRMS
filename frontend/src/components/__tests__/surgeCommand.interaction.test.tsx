@@ -80,7 +80,7 @@ describe('Layer 2B: Frontend UI Interaction Tests (M2 Surge Command Center)', ()
     expect(screen.queryByText(/QĐ 73:/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/450,000|VND/i)).not.toBeInTheDocument();
     const acceptBtn = screen.getByRole('button', { name: /Nhận lệnh \(15p\)/i });
-    const rejectBtn = screen.getByRole('button', { name: /Từ chối \(Chuyển tầng\)/i });
+    const rejectBtn = screen.getByRole('button', { name: /Từ chối/i });
     expect(acceptBtn).toBeInTheDocument();
     expect(rejectBtn).toBeInTheDocument();
 
@@ -272,7 +272,7 @@ describe('Layer 2B: Frontend UI Interaction Tests (M2 Surge Command Center)', ()
       expect(screen.getByText(/Đối chứng trên tập nhân sự hiện tại/i)).toBeInTheDocument();
       expect(screen.getByText(/172h/i)).toBeInTheDocument();
       expect(screen.getByText(/112h/i)).toBeInTheDocument();
-      expect(screen.getByText(/0 \(An toàn 100%\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/0 - An toàn 100%/i)).toBeInTheDocument();
       expect(screen.queryByText(/Dự toán QĐ 73|1,500,000|VND/i)).not.toBeInTheDocument();
     });
   });
@@ -478,11 +478,11 @@ describe('Layer 2B: Frontend UI Interaction Tests (M2 Surge Command Center)', ()
     );
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Điều động thêm \(Báo động đỏ\)/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Điều động thêm Báo động đỏ/i })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /\+ Gọi/i })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Điều động thêm \(Báo động đỏ\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Điều động thêm Báo động đỏ/i }));
 
     await waitFor(() => {
       expect(screen.getByTestId('escalate-l2-picker')).toBeInTheDocument();

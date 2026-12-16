@@ -37,6 +37,8 @@ import { useAuthStore } from '../store/authStore';
 import { departmentApi, Department } from '../api/departmentApi';
 import { useTranslation } from '../i18n/useTranslation';
 import { ConfirmModal, ConfirmDetailItem } from '../components/common/ConfirmModal';
+import { useTableControls } from '../hooks/useTableControls';
+import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
 export const SystemManagement: React.FC = () => {
   const queryClient = useQueryClient();
@@ -338,6 +340,17 @@ export const SystemManagement: React.FC = () => {
     return matchSearch && matchDept;
   });
 
+  const accountsTable = useTableControls(filteredAccounts, {
+    initialPageSize: 100,
+    accessors: {
+      staff: (acc) => acc.staff_name || acc.first_name || acc.employee_code || '',
+      username: (acc) => acc.username || '',
+      department: (acc) => acc.department_name || acc.department_code || '',
+      role: (acc) => acc.role_name || acc.role || '',
+      status: (acc) => (acc.is_locked ? 1 : 0)
+    }
+  });
+
   // Confirmation action handlers
   const handleToggleLockAccount = (acc: AdminAccount) => {
     const isLocking = !acc.is_locked;
@@ -404,7 +417,7 @@ export const SystemManagement: React.FC = () => {
   const handleRequestBroadcast = (e: React.FormEvent) => {
     e.preventDefault();
     const deptName = broadcastData.department_code === 'ALL'
-      ? t('admin.broadcast_scope_all', 'Toàn Viện (Tất cả khoa phòng)')
+      ? t('admin.broadcast_scope_all', 'Toàn Viện')
       : departments.find(d => d.department_code === broadcastData.department_code)?.name || broadcastData.department_code;
 
     setConfirmDialog({
@@ -659,16 +672,16 @@ export const SystemManagement: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>{t('admin.col_medical_staff', 'Cán Bộ Y Tế')}</th>
-                  <th>{t('admin.col_iam_account', 'Tài Khoản IAM')}</th>
-                  <th>{t('admin.col_department', 'Khoa / Phòng Chuyên Môn')}</th>
-                  <th>{t('admin.col_role_permissions', 'Chức Danh & Phân Quyền')}</th>
-                  <th>{t('admin.col_status_col', 'Trạng Thái')}</th>
+                  <SortableTh label={t('admin.col_medical_staff', 'Cán Bộ Y Tế')} sortKey="staff" activeSortKey={accountsTable.sortKey} sortDir={accountsTable.sortDir} onSort={accountsTable.toggleSort} />
+                  <SortableTh label={t('admin.col_iam_account', 'Tài Khoản IAM')} sortKey="username" activeSortKey={accountsTable.sortKey} sortDir={accountsTable.sortDir} onSort={accountsTable.toggleSort} />
+                  <SortableTh label={t('admin.col_department', 'Khoa / Phòng Chuyên Môn')} sortKey="department" activeSortKey={accountsTable.sortKey} sortDir={accountsTable.sortDir} onSort={accountsTable.toggleSort} />
+                  <SortableTh label={t('admin.col_role_permissions', 'Chức Danh & Phân Quyền')} sortKey="role" activeSortKey={accountsTable.sortKey} sortDir={accountsTable.sortDir} onSort={accountsTable.toggleSort} />
+                  <SortableTh label={t('admin.col_status_col', 'Trạng Thái')} sortKey="status" activeSortKey={accountsTable.sortKey} sortDir={accountsTable.sortDir} onSort={accountsTable.toggleSort} />
                   <th className="text-end">{t('admin.col_admin_actions', 'Thao Tác Quản Trị')}</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredAccounts.map((acc) => (
+                {accountsTable.pagedRows.map((acc) => (
                   <tr key={acc.account_id}>
                     <td>
                       <div className="d-flex align-items-center gap-3">
@@ -759,7 +772,7 @@ export const SystemManagement: React.FC = () => {
                                 type="button"
                                 className="wd-action-btn wd-action-btn-role opacity-50"
                                 disabled
-                                title={t('admin.self_role_forbidden', 'Tài khoản của bạn (Không được phép tự thay đổi quyền hạn của chính mình)')}
+                                title={t('admin.self_role_forbidden', 'Tài khoản của bạn - Không được phép tự thay đổi quyền hạn của chính mình')}
                               >
                                 <ShieldCheck size={14} />
                                 <span>{t('admin.action_role_btn', 'Vai Trò')}</span>
@@ -815,6 +828,16 @@ export const SystemManagement: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePaginationBar
+            page={accountsTable.page}
+            totalPages={accountsTable.totalPages}
+            totalItems={accountsTable.totalItems}
+            startIdx={accountsTable.startIdx}
+            endIdx={accountsTable.endIdx}
+            pageSize={accountsTable.pageSize}
+            onPageChange={accountsTable.setPage}
+            onPageSizeChange={accountsTable.setPageSize}
+          />
         </div>
       )}
 
@@ -1444,7 +1467,7 @@ export const SystemManagement: React.FC = () => {
                 </button>
               </div>
               <div className="form-text small text-muted mt-1">
-                {t('admin.pwd_ime_hint', 'Gợi ý: Nhấn biểu tượng mắt để hiện mật khẩu, giúp gõ dấu tiếng Việt (Unikey) không bị lỗi hoặc nhầm ký tự.')}
+                {t('admin.pwd_ime_hint', 'Gợi ý: Nhấn biểu tượng mắt để hiện mật khẩu, giúp gõ dấu tiếng Việt Unikey không bị lỗi hoặc nhầm ký tự.')}
               </div>
             </Form.Group>
           </Modal.Body>
@@ -1606,7 +1629,7 @@ export const SystemManagement: React.FC = () => {
                   {isSelf && (
                     <Alert variant="danger" className="py-2.5 px-3 mb-3 small d-flex align-items-center gap-2">
                       <AlertTriangle size={16} className="text-danger flex-shrink-0" />
-                      <span>{t('admin.self_role_forbidden', 'Tài khoản của bạn (Không được phép tự thay đổi quyền hạn của chính mình)')}</span>
+                      <span>{t('admin.self_role_forbidden', 'Tài khoản của bạn - Không được phép tự thay đổi quyền hạn của chính mình')}</span>
                     </Alert>
                   )}
 
@@ -1615,8 +1638,8 @@ export const SystemManagement: React.FC = () => {
                       <ShieldCheck size={20} className={isCurrentSuperAdmin ? 'text-warning' : 'text-primary'} />
                       <h6 className="fw-bold mb-0 text-dark">
                         {isCurrentSuperAdmin 
-                          ? t('admin.role_demote_staff', 'Hạ quyền thành Người Dùng Thường (STAFF)')
-                          : t('admin.role_promote_admin', 'Nâng cấp thành Quản Trị Viên (SUPER_ADMIN)')}
+                          ? t('admin.role_demote_staff', 'Hạ quyền thành Người Dùng Thường')
+                          : t('admin.role_promote_admin', 'Nâng cấp thành Quản Trị Viên')}
                       </h6>
                     </div>
                     <p className="text-muted small mb-0">
@@ -1628,7 +1651,7 @@ export const SystemManagement: React.FC = () => {
 
                   <Alert variant="warning" className="small py-2.5 px-3 mb-0 border-0 bg-warning bg-opacity-10 text-dark">
                     <div className="fw-semibold mb-1">{t('admin.role_boundary_heading')}</div>
-                    <div>{t('admin.role_boundary_note', 'Theo chuẩn bảo mật y tế, Quản trị viên chỉ chuyển đổi giữa Admin và Người dùng thường. Các chức danh chuyên môn (Bác sĩ, Điều dưỡng, Trưởng khoa, Dược sĩ, Kỹ thuật viên) do Phòng Tổ Chức Cán Bộ (HR) bổ nhiệm.')}</div>
+                    <div>{t('admin.role_boundary_note', 'Theo chuẩn bảo mật y tế, Quản trị viên chỉ chuyển đổi giữa Admin và Người dùng thường. Các chức danh chuyên môn y tế do Phòng Tổ Chức Cán Bộ bổ nhiệm.')}</div>
                   </Alert>
                 </div>
               );

@@ -182,7 +182,7 @@ describe('Wave 1 Security (IDOR) & State Machine Regression Suite', () => {
         .send({ status: 'APPROVED' });
 
       expect(res.status).toBe(400);
-      expect(res.body.message).toContain('DEPT_APPROVED');
+      expect(res.body.message).toContain('Trưởng khoa duyệt');
     });
 
     it('blocks modifying a terminal APPROVED leave request with 409', async () => {

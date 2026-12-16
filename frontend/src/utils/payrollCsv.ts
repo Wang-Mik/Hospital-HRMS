@@ -40,18 +40,18 @@ export function downloadAccountingTemplateCsv(): void {
     'notes'
   ];
   const descriptions = [
-    'Mã nhân viên (Bắt buộc - giữ nguyên dòng 1)',
+    'Mã nhân viên',
     'Lương cơ bản (VND)',
     'Phụ cấp trực đêm (VND)',
     'Tiền tăng ca / vượt trực (VND)',
     'Phụ cấp thường trực 24/24 (VND)',
     'Phụ cấp phẫu thuật thủ thuật (VND)',
     'Thưởng KPI / thu nhập tăng thêm (VND)',
-    'Khấu trừ BHXH/BHYT/BHTN (VND)',
+    'Khấu trừ bảo hiểm bắt buộc (VND)',
     'Thuế TNCN (VND)',
     'Khấu trừ khác (VND)',
-    'Thực lĩnh (VND - bỏ trống để tự tính)',
-    'Ghi chú đối soát (bỏ qua dòng mô tả này khi tải lên)'
+    'Thực lĩnh (VND)',
+    'Ghi chú đối soát'
   ];
   const sampleRows = [
     ['EMP-DOC-001', '18000000', '2400000', '1600000', '1200000', '3500000', '2000000', '1890000', '610000', '0', '26200000', 'Bang luong TCKT'],

@@ -497,7 +497,7 @@ export const surgeDispatchService = {
           gate_code: 'GATE_CCHN',
           exclusion_reason: isLicenseExpired
             ? 'Chứng chỉ hành nghề đã hết hiệu lực, vi phạm Luật Khám bệnh chữa bệnh 2023.'
-            : 'Chứng chỉ hành nghề chưa được xác thực (UNVERIFIED).'
+            : 'Chứng chỉ hành nghề chưa được xác thực.'
         });
         continue;
       }
@@ -691,7 +691,7 @@ export const surgeDispatchService = {
 
     if (!department_code || !reason) {
       const err = new Error(
-        'Mã khoa phòng (department_code) và lý do điều động (reason) là bắt buộc.'
+        'Mã khoa phòng và lý do điều động là bắt buộc.'
       );
       err.statusCode = 400;
       throw err;
@@ -1263,7 +1263,7 @@ export const surgeDispatchService = {
                   attempted: true,
                   call_status: 'CALLING',
                   call_timestamp: nowIso,
-                  call_note: 'Tự động chuyển tầng (Auto-Failover)'
+                  call_note: 'Tự động chuyển tầng'
                 }
               : c
           );

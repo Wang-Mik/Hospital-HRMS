@@ -24,7 +24,6 @@ import {
   Clock,
   LayoutGrid,
   List,
-  Info,
   RefreshCw,
   Edit2
 } from 'lucide-react';
@@ -37,6 +36,8 @@ import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 import { formatClinicalName, getClinicalTitlePrefix } from '../utils/clinicalTitle';
+import { useTableControls } from '../hooks/useTableControls';
+import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
 export interface EmployeeItem {
   id: number;
@@ -246,7 +247,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
 
   // New License form
   const [licStaff, setLicStaff] = useState('EMP-DOC-002');
-  const [licType, setLicType] = useState(t('directory.default_acls', 'Chứng chỉ Hồi sức Tim mạch Nâng cao (ACLS)'));
+  const [licType, setLicType] = useState(t('directory.default_acls', 'Chứng chỉ Hồi sức Tim mạch Nâng cao ACLS'));
   const [licNumber, setLicNumber] = useState('');
   const [licAuthority, setLicAuthority] = useState(t('directory.default_authority', 'Bộ Y tế Việt Nam'));
   const [licExpiry, setLicExpiry] = useState('2028-12-31');
@@ -372,6 +373,46 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
     );
   });
 
+  const employeesTable = useTableControls(filteredEmployees, {
+    initialPageSize: 100,
+    accessors: {
+      name: (e) => `${e.last_name || ''} ${e.first_name || ''}`.trim(),
+      department: (e) => e.department_name || e.department_code || '',
+      role: (e) => e.role || '',
+      email: (e) => e.email || '',
+      hire_date: (e) => e.hire_date || '',
+      status: (e) => e.status || ''
+    }
+  });
+
+  const licensesTable = useTableControls(filteredLicenses, {
+    initialSortKey: 'days_until_expiry',
+    initialSortDir: 'asc',
+    initialPageSize: 100,
+    accessors: {
+      staff: (l) => l.staff_name || l.staff_code || '',
+      license_type: (l) => l.license_type || '',
+      license_number: (l) => l.license_number || '',
+      issuing_authority: (l) => l.issuing_authority || '',
+      expiration_date: (l) => l.expiration_date || '',
+      days_until_expiry: (l) => Number(l.days_until_expiry ?? 0),
+      status: (l) => l.verification_status || ''
+    }
+  });
+
+  const kpisTable = useTableControls(deptMonthlyKpis, {
+    initialSortKey: 'final_score',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      staff: (k) => k.staff_name || (k.last_name ? `${k.last_name} ${k.first_name}` : k.staff_id),
+      shifts: (k) => Number(k.actual_shifts ?? k.total_shifts ?? 0),
+      ontime: (k) => Number(k.on_time_attendance_rate ?? 100),
+      handover: (k) => Number(k.handover_compliance_rate ?? 100),
+      final_score: (k) => Number(k.total_kpi_score ?? k.final_score ?? 0)
+    }
+  });
+
   const handleAddEmployee = (e: React.FormEvent) => {
     e.preventDefault();
     createEmployeeMutation.mutate({
@@ -469,24 +510,6 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
           <span>{toastMessage}</span>
         </Alert>
       )}
-
-      {/* Support Banner */}
-      <div className="wd-support-banner">
-        <div className="wd-support-icon">
-          <Info size={18} />
-        </div>
-        <div className="flex-grow-1">
-          <div className="fw-bold text-dark" style={{ fontSize: '13px' }}>
-            {t('directory.credentialing_title', 'Hỗ trợ Cấp phép & Quản trị Nhân sự')}
-          </div>
-          <div className="text-muted" style={{ fontSize: '12px' }}>
-            {t('directory.credentialing_desc', 'Cần đối chiếu số chứng chỉ hành nghề, bổ nhiệm chức danh chuyên môn hoặc điều chuyển khoa phòng? Liên hệ')}{' '}
-            <a href="mailto:credentialing@hospital.vn" className="fw-semibold text-decoration-none" style={{ color: 'var(--wd-blue)' }}>
-              credentialing@hospital.vn
-            </a>
-          </div>
-        </div>
-      </div>
 
       {/* Navigation Tabs */}
       <div className="wd-tabs">
@@ -600,6 +623,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       {activeTab === 'staff' && (
         <>
           {viewFormat === 'grid' ? (
+            <>
             <Row className="g-3">
               {isEmployeesLoading ? (
                 Array.from({ length: 6 }).map((_, idx) => (
@@ -607,14 +631,14 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     <TheoryOfNextLoader variant="card" />
                   </Col>
                 ))
-              ) : filteredEmployees.length === 0 ? (
+              ) : employeesTable.pagedRows.length === 0 ? (
                 <Col xs={12}>
                   <div className="wd-card text-center py-5 text-muted">
                     {t('directory.no_records', 'Không tìm thấy cán bộ y tế nào phù hợp với bộ lọc.')}
                   </div>
                 </Col>
               ) : (
-                filteredEmployees.map((emp) => (
+                employeesTable.pagedRows.map((emp) => (
                   <Col xs={12} sm={6} lg={4} key={emp.id}>
                   <div className="wd-card h-100 p-4 d-flex flex-column justify-content-between">
                     <div>
@@ -675,32 +699,45 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               ))
             )}
           </Row>
+            <div className="wd-card mt-3 overflow-hidden">
+              <TablePaginationBar
+                page={employeesTable.page}
+                totalPages={employeesTable.totalPages}
+                totalItems={employeesTable.totalItems}
+                startIdx={employeesTable.startIdx}
+                endIdx={employeesTable.endIdx}
+                pageSize={employeesTable.pageSize}
+                onPageChange={employeesTable.setPage}
+                onPageSizeChange={employeesTable.setPageSize}
+              />
+            </div>
+          </>
           ) : (
             <div className="wd-card">
               <div className="table-responsive">
                 <table className="wd-table">
                   <thead>
                     <tr>
-                      <th>{t('directory.th_staff', 'CÁN BỘ Y TẾ')}</th>
-                      <th>{t('directory.th_department', 'KHOA PHÒNG')}</th>
-                      <th>{t('directory.th_role_specialty', 'CHỨC DANH & CHUYÊN MÔN')}</th>
-                      <th>{t('directory.th_contact', 'LIÊN HỆ')}</th>
-                      <th>{t('directory.th_hire_date', 'NGÀY TIẾP NHẬN')}</th>
-                      <th>{t('directory.th_status', 'TRẠNG THÁI')}</th>
+                      <SortableTh label={t('directory.th_staff', 'CÁN BỘ Y TẾ')} sortKey="name" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
+                      <SortableTh label={t('directory.th_department', 'KHOA PHÒNG')} sortKey="department" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
+                      <SortableTh label={t('directory.th_role_specialty', 'CHỨC DANH & CHUYÊN MÔN')} sortKey="role" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
+                      <SortableTh label={t('directory.th_contact', 'LIÊN HỆ')} sortKey="email" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
+                      <SortableTh label={t('directory.th_hire_date', 'NGÀY TIẾP NHẬN')} sortKey="hire_date" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
+                      <SortableTh label={t('directory.th_status', 'TRẠNG THÁI')} sortKey="status" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
                       <th className="text-end">{t('directory.th_actions', 'THAO TÁC')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {isEmployeesLoading ? (
                       <TheoryOfNextLoader isTableBody columns={7} rows={5} />
-                    ) : filteredEmployees.length === 0 ? (
+                    ) : employeesTable.pagedRows.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="text-center py-5 text-muted">
                           {t('directory.no_records', 'Không tìm thấy cán bộ y tế nào phù hợp với bộ lọc.')}
                         </td>
                       </tr>
                     ) : (
-                      filteredEmployees.map((e) => (
+                      employeesTable.pagedRows.map((e) => (
                       <tr key={e.id}>
                         <td>
                           <div className="d-flex align-items-center gap-2">
@@ -747,6 +784,16 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                 </tbody>
                 </table>
               </div>
+              <TablePaginationBar
+                page={employeesTable.page}
+                totalPages={employeesTable.totalPages}
+                totalItems={employeesTable.totalItems}
+                startIdx={employeesTable.startIdx}
+                endIdx={employeesTable.endIdx}
+                pageSize={employeesTable.pageSize}
+                onPageChange={employeesTable.setPage}
+                onPageSizeChange={employeesTable.setPageSize}
+              />
             </div>
           )}
         </>
@@ -820,26 +867,26 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               <table className="wd-table">
                 <thead>
                   <tr>
-                    <th>{t('directory.th_clinician', 'BÁC SĨ / ĐIỀU DƯỠNG')}</th>
-                    <th>{t('directory.th_license_type', 'LOẠI CHỨNG CHỈ HÀNH NGHỀ')}</th>
-                    <th>{t('directory.th_license_num', 'SỐ HIỆU CHỨNG CHỈ')}</th>
-                    <th>{t('directory.th_issuing_auth', 'CƠ QUAN CẤP PHÉP')}</th>
-                    <th>{t('directory.th_expiry_date', 'NGÀY HẾT HẠN')}</th>
-                    <th>{t('directory.th_expiry_monitor', 'GIÁM SÁT HẠN DÙNG')}</th>
-                    <th>{t('directory.th_lic_status', 'TRẠNG THÁI')}</th>
+                    <SortableTh label={t('directory.th_clinician', 'BÁC SĨ / ĐIỀU DƯỠNG')} sortKey="staff" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                    <SortableTh label={t('directory.th_license_type', 'LOẠI CHỨNG CHỈ HÀNH NGHỀ')} sortKey="license_type" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                    <SortableTh label={t('directory.th_license_num', 'SỐ HIỆU CHỨNG CHỈ')} sortKey="license_number" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                    <SortableTh label={t('directory.th_issuing_auth', 'CƠ QUAN CẤP PHÉP')} sortKey="issuing_authority" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                    <SortableTh label={t('directory.th_expiry_date', 'NGÀY HẾT HẠN')} sortKey="expiration_date" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                    <SortableTh label={t('directory.th_expiry_monitor', 'GIÁM SÁT HẠN DÙNG')} sortKey="days_until_expiry" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                    <SortableTh label={t('directory.th_lic_status', 'TRẠNG THÁI')} sortKey="status" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
                   </tr>
                 </thead>
                 <tbody>
                   {isLicensesLoading ? (
                     <TheoryOfNextLoader isTableBody columns={7} rows={5} />
-                  ) : filteredLicenses.length === 0 ? (
+                  ) : licensesTable.pagedRows.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="text-center py-5 text-muted">
                         {t('directory.no_licenses', 'Chưa có dữ liệu chứng chỉ hành nghề nào trong danh sách.')}
                       </td>
                     </tr>
                   ) : (
-                    filteredLicenses.map((lic) => (
+                    licensesTable.pagedRows.map((lic) => (
                     <tr key={lic.id}>
                       <td>
                         <div className="fw-semibold text-dark">{lic.staff_name}</div>
@@ -888,6 +935,16 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               </tbody>
               </table>
             </div>
+            <TablePaginationBar
+              page={licensesTable.page}
+              totalPages={licensesTable.totalPages}
+              totalItems={licensesTable.totalItems}
+              startIdx={licensesTable.startIdx}
+              endIdx={licensesTable.endIdx}
+              pageSize={licensesTable.pageSize}
+              onPageChange={licensesTable.setPage}
+              onPageSizeChange={licensesTable.setPageSize}
+            />
           </div>
         </div>
       )}
@@ -975,26 +1032,26 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>{t('directory.th_staff', 'CÁN BỘ Y TẾ')}</th>
-                  <th>{t('directory.kpi_col_workload')}</th>
-                  <th>{t('directory.kpi_col_discipline')}</th>
-                  <th>{t('directory.kpi_col_handover')}</th>
+                  <SortableTh label={t('directory.th_staff', 'CÁN BỘ Y TẾ')} sortKey="staff" activeSortKey={kpisTable.sortKey} sortDir={kpisTable.sortDir} onSort={kpisTable.toggleSort} />
+                  <SortableTh label={t('directory.kpi_col_workload')} sortKey="shifts" activeSortKey={kpisTable.sortKey} sortDir={kpisTable.sortDir} onSort={kpisTable.toggleSort} />
+                  <SortableTh label={t('directory.kpi_col_discipline')} sortKey="ontime" activeSortKey={kpisTable.sortKey} sortDir={kpisTable.sortDir} onSort={kpisTable.toggleSort} />
+                  <SortableTh label={t('directory.kpi_col_handover')} sortKey="handover" activeSortKey={kpisTable.sortKey} sortDir={kpisTable.sortDir} onSort={kpisTable.toggleSort} />
                   <th>{t('directory.kpi_col_6criteria')}</th>
-                  <th>{t('directory.kpi_grade_col', 'TỔNG ĐIỂM & XẾP LOẠI')}</th>
+                  <SortableTh label={t('directory.kpi_grade_col', 'TỔNG ĐIỂM & XẾP LOẠI')} sortKey="final_score" activeSortKey={kpisTable.sortKey} sortDir={kpisTable.sortDir} onSort={kpisTable.toggleSort} />
                   <th className="text-end">{t('common.actions', 'THAO TÁC')}</th>
                 </tr>
               </thead>
               <tbody>
                 {isKpiLoading ? (
                   <TheoryOfNextLoader isTableBody columns={7} rows={4} />
-                ) : deptMonthlyKpis.length === 0 ? (
+                ) : kpisTable.pagedRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-4 text-muted">
                       {t('directory.kpi_empty_prefix')} {kpiMonthFilter}{t('directory.kpi_empty_suffix')}
                     </td>
                   </tr>
                 ) : (
-                  deptMonthlyKpis.map((kpi) => {
+                  kpisTable.pagedRows.map((kpi) => {
                     const shiftsCount = Number(kpi.actual_shifts ?? kpi.total_shifts ?? 0);
                     const hoursCount = Number(kpi.actual_hours ?? kpi.total_hours ?? 0);
                     const onTimeRate = Number(kpi.on_time_attendance_rate ?? 100);
@@ -1095,6 +1152,16 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               </tbody>
             </table>
           </div>
+          <TablePaginationBar
+            page={kpisTable.page}
+            totalPages={kpisTable.totalPages}
+            totalItems={kpisTable.totalItems}
+            startIdx={kpisTable.startIdx}
+            endIdx={kpisTable.endIdx}
+            pageSize={kpisTable.pageSize}
+            onPageChange={kpisTable.setPage}
+            onPageSizeChange={kpisTable.setPageSize}
+          />
         </div>
       )}
 
@@ -1370,7 +1437,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
           <Modal.Title className="fs-6 fw-bold text-dark">
             {selectedKpiRecord
               ? t('directory.kpi_modal_title', 'Chấm Điểm & Đánh Giá KPI Cán Bộ Y Tế')
-              : t('directory.kpi_manual_modal_title', 'Tạo & Chấm Điểm KPI Thủ Công (Chuẩn KPI.md)')}
+              : t('directory.kpi_manual_modal_title', 'Tạo & Chấm Điểm KPI Thủ Công')}
           </Modal.Title>
         </Modal.Header>
         {(() => {
@@ -1619,7 +1686,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                 </Row>
 
                 <div className="fw-bold text-dark small text-uppercase tracking-wider mb-2 pt-2 border-top">
-                  2. {t('kpi.incident_cause', 'Phân Loại Sai Sót & Sự Cố Y Khoa (Mục V KPI.md)')}
+                  2. {t('kpi.incident_cause', 'Phân Loại Sai Sót & Sự Cố Y Khoa')}
                 </div>
 
                 <Row className="g-2 mb-3">
@@ -1631,17 +1698,17 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       className="form-select form-select-sm"
                     >
                       <option value="NONE">{t('kpi.cause_none', 'Không có sự cố / sai sót')}</option>
-                      <option value="INDIVIDUAL_ERROR">{t('kpi.cause_individual', 'Lỗi cá nhân thiếu trách nhiệm / vi phạm quy trình (Tính trừ điểm)')}</option>
-                      <option value="SYSTEM_PROCESS">{t('kpi.cause_system', 'Do quy trình quản lý chưa phù hợp (Không trừ điểm cá nhân)')}</option>
-                      <option value="FACILITY_EQUIPMENT">{t('kpi.cause_facility', 'Do thiếu nhân lực / trang thiết bị y tế (Không trừ điểm cá nhân)')}</option>
-                      <option value="NEAR_MISS_PREVENTED">{t('kpi.cause_near_miss', 'Sự cố được phát hiện & ngăn chặn kịp thời (Không trừ điểm)')}</option>
+                      <option value="INDIVIDUAL_ERROR">{t('kpi.cause_individual', 'Lỗi cá nhân thiếu trách nhiệm / vi phạm quy trình - Tính trừ điểm')}</option>
+                      <option value="SYSTEM_PROCESS">{t('kpi.cause_system', 'Do quy trình quản lý chưa phù hợp - Không trừ điểm cá nhân')}</option>
+                      <option value="FACILITY_EQUIPMENT">{t('kpi.cause_facility', 'Do thiếu nhân lực / trang thiết bị y tế - Không trừ điểm cá nhân')}</option>
+                      <option value="NEAR_MISS_PREVENTED">{t('kpi.cause_near_miss', 'Sự cố được phát hiện & ngăn chặn kịp thời - Không trừ điểm')}</option>
                     </Form.Select>
                   </Col>
 
                   <Col md={5}>
                     <Form.Label className="small fw-semibold">
                       {kpiEvalFormData.incident_cause === 'INDIVIDUAL_ERROR' ? (
-                        <span className="text-danger fw-bold">{t('kpi.incident_penalty', 'Điểm Trừ Lỗi Cá Nhân (0-50)')}</span>
+                        <span className="text-danger fw-bold">{t('kpi.incident_penalty', 'Điểm Trừ Lỗi Cá Nhân')}</span>
                       ) : (
                         <span className="text-muted">{t('directory.kpi_zero_penalty')}</span>
                       )}

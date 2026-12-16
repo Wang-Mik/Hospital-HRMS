@@ -25,6 +25,8 @@ import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
+import { useTableControls } from '../hooks/useTableControls';
+import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
 interface LeaveBalanceItem {
   id: string;
@@ -282,6 +284,25 @@ export const TimeOffLeaves: React.FC = () => {
       })
     : [];
 
+  const myLeavesTable = useTableControls(displayRequests, {
+    initialSortKey: 'dateRange',
+    initialSortDir: 'desc',
+    initialPageSize: 100
+  });
+
+  const deptLeavesTable = useTableControls(deptLeaves, {
+    initialSortKey: 'start_date',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      staff: (lr: any) => lr.staff_name || lr.staff_id || '',
+      leave_type: (lr: any) => lr.leave_type || '',
+      start_date: (lr: any) => lr.start_date || '',
+      days: (lr: any) => Number(lr.days_requested || (lr.day_part !== 'FULL' ? 0.5 : 1.0)),
+      status: (lr: any) => lr.status || ''
+    }
+  });
+
   return (
     <Container fluid className="px-0">
       {/* Page Header */}
@@ -400,30 +421,6 @@ export const TimeOffLeaves: React.FC = () => {
       {/* TAB 1: MY LEAVES & BALANCES */}
       {activeTab === 'my_leaves' && (
         <div>
-          {/* Support Banner (AskHR) */}
-          <div className="wd-support-banner">
-            <div className="wd-support-icon">
-              <Info size={18} />
-            </div>
-            <div className="flex-grow-1">
-              <div className="fw-bold text-dark" style={{ fontSize: '13px' }}>
-                {t('timeoff.askhr_title', 'Hỗ Trợ Nhân Sự AskHR')}
-              </div>
-              <div className="text-muted" style={{ fontSize: '12px' }}>
-                {isMale
-                  ? t('timeoff.askhr_desc_male', 'Cần giải đáp về hạn mức phép năm hoặc ghi nhận trực bù? Liên hệ askhr@hospital.vn hoặc tạo phiếu yêu cầu trực tuyến.')
-                  : t('timeoff.askhr_desc', 'Cần giải đáp về hạn mức phép năm, chế độ thai sản hoặc ghi nhận trực bù? Liên hệ askhr@hospital.vn hoặc tạo phiếu yêu cầu trực tuyến.')}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="wd-pill-btn-outline d-none d-md-inline-flex"
-              onClick={() => setShowRequestModal(true)}
-            >
-              {t('timeoff.request_leave', 'Tạo Yêu Cầu Mới')}
-            </button>
-          </div>
-
           {/* 2-Column Layout */}
           <Row className="g-4">
             {/* COLUMN 1 (LEFT): AVAILABLE BALANCE */}
@@ -493,23 +490,23 @@ export const TimeOffLeaves: React.FC = () => {
                   <table className="wd-table">
                     <thead>
                       <tr>
-                        <th>{t('timeoff.time_range', 'Thời Gian Nghỉ')}</th>
-                        <th>{t('timeoff.leave_type', 'Loại Nghỉ Phép')}</th>
-                        <th>{t('timeoff.duration', 'Thời Lượng')}</th>
-                        <th className="text-end">{t('common.status', 'Trạng Thái')}</th>
+                        <SortableTh label={t('timeoff.time_range', 'Thời Gian Nghỉ')} sortKey="dateRange" activeSortKey={myLeavesTable.sortKey} sortDir={myLeavesTable.sortDir} onSort={myLeavesTable.toggleSort} />
+                        <SortableTh label={t('timeoff.leave_type', 'Loại Nghỉ Phép')} sortKey="type" activeSortKey={myLeavesTable.sortKey} sortDir={myLeavesTable.sortDir} onSort={myLeavesTable.toggleSort} />
+                        <SortableTh label={t('timeoff.duration', 'Thời Lượng')} sortKey="quantity" activeSortKey={myLeavesTable.sortKey} sortDir={myLeavesTable.sortDir} onSort={myLeavesTable.toggleSort} />
+                        <SortableTh label={t('common.status', 'Trạng Thái')} sortKey="status" activeSortKey={myLeavesTable.sortKey} sortDir={myLeavesTable.sortDir} onSort={myLeavesTable.toggleSort} className="text-end" />
                       </tr>
                     </thead>
                     <tbody>
                       {isRequestsLoading ? (
                         <TheoryOfNextLoader isTableBody columns={4} rows={3} />
-                      ) : displayRequests.length === 0 ? (
+                      ) : myLeavesTable.pagedRows.length === 0 ? (
                         <tr>
                           <td colSpan={4} className="text-center py-4 text-muted">
                             {t('timeoff.no_upcoming', 'Chưa có lịch nghỉ phép nào được lên kế hoạch.')}
                           </td>
                         </tr>
                       ) : (
-                        displayRequests.map((leave) => (
+                        myLeavesTable.pagedRows.map((leave) => (
                           <tr key={leave.id}>
                             <td className="fw-semibold text-dark">
                               {leave.dateRange}
@@ -541,6 +538,16 @@ export const TimeOffLeaves: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+                <TablePaginationBar
+                  page={myLeavesTable.page}
+                  totalPages={myLeavesTable.totalPages}
+                  totalItems={myLeavesTable.totalItems}
+                  startIdx={myLeavesTable.startIdx}
+                  endIdx={myLeavesTable.endIdx}
+                  pageSize={myLeavesTable.pageSize}
+                  onPageChange={myLeavesTable.setPage}
+                  onPageSizeChange={myLeavesTable.setPageSize}
+                />
               </div>
             </Col>
           </Row>
@@ -569,12 +576,12 @@ export const TimeOffLeaves: React.FC = () => {
             <table className="wd-table w-100">
               <thead>
                 <tr>
-                  <th>{t('timeoff.col_staff')}</th>
-                  <th>{t('timeoff.col_leave_type')}</th>
-                  <th>{t('timeoff.col_dates')}</th>
-                  <th>{t('timeoff.col_days')}</th>
+                  <SortableTh label={t('timeoff.col_staff')} sortKey="staff" activeSortKey={deptLeavesTable.sortKey} sortDir={deptLeavesTable.sortDir} onSort={deptLeavesTable.toggleSort} />
+                  <SortableTh label={t('timeoff.col_leave_type')} sortKey="leave_type" activeSortKey={deptLeavesTable.sortKey} sortDir={deptLeavesTable.sortDir} onSort={deptLeavesTable.toggleSort} />
+                  <SortableTh label={t('timeoff.col_dates')} sortKey="start_date" activeSortKey={deptLeavesTable.sortKey} sortDir={deptLeavesTable.sortDir} onSort={deptLeavesTable.toggleSort} />
+                  <SortableTh label={t('timeoff.col_days')} sortKey="days" activeSortKey={deptLeavesTable.sortKey} sortDir={deptLeavesTable.sortDir} onSort={deptLeavesTable.toggleSort} />
                   <th>{t('timeoff.col_reason')}</th>
-                  <th>{t('timeoff.col_status')}</th>
+                  <SortableTh label={t('timeoff.col_status')} sortKey="status" activeSortKey={deptLeavesTable.sortKey} sortDir={deptLeavesTable.sortDir} onSort={deptLeavesTable.toggleSort} />
                   <th className="text-end">{t('timeoff.col_actions')}</th>
                 </tr>
               </thead>
@@ -583,12 +590,12 @@ export const TimeOffLeaves: React.FC = () => {
                   <tr>
                     <td colSpan={7} className="text-center py-3 text-muted">{t('timeoff.dept_loading')}</td>
                   </tr>
-                ) : deptLeaves.length === 0 ? (
+                ) : deptLeavesTable.pagedRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-3 text-muted">{t('timeoff.dept_empty')}</td>
                   </tr>
                 ) : (
-                  deptLeaves.map((lr: any) => (
+                  deptLeavesTable.pagedRows.map((lr: any) => (
                     <tr key={lr.id}>
                       <td>
                         <div className="fw-semibold text-dark">{lr.staff_name || lr.staff_id}</div>
@@ -653,6 +660,16 @@ export const TimeOffLeaves: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePaginationBar
+            page={deptLeavesTable.page}
+            totalPages={deptLeavesTable.totalPages}
+            totalItems={deptLeavesTable.totalItems}
+            startIdx={deptLeavesTable.startIdx}
+            endIdx={deptLeavesTable.endIdx}
+            pageSize={deptLeavesTable.pageSize}
+            onPageChange={deptLeavesTable.setPage}
+            onPageSizeChange={deptLeavesTable.setPageSize}
+          />
         </div>
       )}
 

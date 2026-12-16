@@ -32,6 +32,8 @@ import { useTranslation } from '../i18n/useTranslation';
 import type { Language } from '../i18n/useLanguageStore';
 import { getRoleAwareShiftLabel } from '../constants/shiftCategories';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
+import { useTableControls } from '../hooks/useTableControls';
+import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
 export interface AttendanceRecord {
   id: string;
@@ -349,6 +351,21 @@ export const AttendanceClock: React.FC = () => {
     });
   }, [records, hideColleagues, hidePastShifts, searchQuery, user?.employee_code, currentStaffId, todayYmd]);
 
+  const attendanceTable = useTableControls(displayRecords, {
+    initialSortKey: 'clock_in_time',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      staff: (r) => r.staff_name || r.staff_id,
+      shift: (r) => r.shift_label || '',
+      clock_in_time: (r) => r.clock_in_time || '',
+      clock_out_time: (r) => r.clock_out_time || '',
+      method: (r) => r.clock_in_method || '',
+      status: (r) => r.attendance_status || '',
+      overtime: (r) => r.overtime_minutes || 0
+    }
+  });
+
   return (
     <Container fluid className="px-0">
       {/* Page Header */}
@@ -382,21 +399,6 @@ export const AttendanceClock: React.FC = () => {
           <span>{actionNotice}</span>
         </Alert>
       )}
-
-      {/* Support Banner */}
-      <div className="wd-support-banner">
-        <div className="wd-support-icon">
-          <Info size={18} />
-        </div>
-        <div className="flex-grow-1">
-          <div className="fw-bold text-dark" style={{ fontSize: '13px' }}>
-            {t('attendance.askhr_title', 'Hỗ Trợ Chấm Công AskHR Timekeeper')}
-          </div>
-          <div className="text-muted" style={{ fontSize: '12px' }}>
-            {t('attendance.askhr_desc', 'Quên quẹt thẻ vào ca hoặc cần điều chỉnh giờ tăng ca trực cấp cứu? Liên hệ bộ phận Nhân sự qua email askhr@hospital.vn hoặc tạo phiếu yêu cầu trực tuyến.')}
-          </div>
-        </div>
-      </div>
 
       {/* Clock Terminal & KPI Row */}
       <Row className="g-4 mb-4">
@@ -719,21 +721,21 @@ export const AttendanceClock: React.FC = () => {
           <table className="wd-table">
             <thead>
               <tr>
-                <th>{t('attendance.th_staff', 'CÁN BỘ Y TẾ')}</th>
-                <th>{t('attendance.th_shift', 'CA TRỰC PHÂN CÔNG')}</th>
-                <th>{t('attendance.clock_in_time', 'GIỜ VÀO').toUpperCase()}</th>
-                <th>{t('attendance.clock_out_time', 'GIỜ RA').toUpperCase()}</th>
-                <th>{t('attendance.th_method', 'PHƯƠNG THỨC')}</th>
-                <th>{t('common.status', 'TRẠNG THÁI').toUpperCase()}</th>
-                <th>{t('attendance.th_overtime', 'TĂNG CA')}</th>
+                <SortableTh label={t('attendance.th_staff', 'CÁN BỘ Y TẾ')} sortKey="staff" activeSortKey={attendanceTable.sortKey} sortDir={attendanceTable.sortDir} onSort={attendanceTable.toggleSort} />
+                <SortableTh label={t('attendance.th_shift', 'CA TRỰC PHÂN CÔNG')} sortKey="shift" activeSortKey={attendanceTable.sortKey} sortDir={attendanceTable.sortDir} onSort={attendanceTable.toggleSort} />
+                <SortableTh label={t('attendance.clock_in_time', 'GIỜ VÀO').toUpperCase()} sortKey="clock_in_time" activeSortKey={attendanceTable.sortKey} sortDir={attendanceTable.sortDir} onSort={attendanceTable.toggleSort} />
+                <SortableTh label={t('attendance.clock_out_time', 'GIỜ RA').toUpperCase()} sortKey="clock_out_time" activeSortKey={attendanceTable.sortKey} sortDir={attendanceTable.sortDir} onSort={attendanceTable.toggleSort} />
+                <SortableTh label={t('attendance.th_method', 'PHƯƠNG THỨC')} sortKey="method" activeSortKey={attendanceTable.sortKey} sortDir={attendanceTable.sortDir} onSort={attendanceTable.toggleSort} />
+                <SortableTh label={t('common.status', 'TRẠNG THÁI').toUpperCase()} sortKey="status" activeSortKey={attendanceTable.sortKey} sortDir={attendanceTable.sortDir} onSort={attendanceTable.toggleSort} />
+                <SortableTh label={t('attendance.th_overtime', 'TĂNG CA')} sortKey="overtime" activeSortKey={attendanceTable.sortKey} sortDir={attendanceTable.sortDir} onSort={attendanceTable.toggleSort} />
                 <th>{t('attendance.th_handover', 'GHI CHÚ BÀN GIAO')}</th>
               </tr>
             </thead>
             <tbody>
               {isAttendanceLoading ? (
                 <TheoryOfNextLoader isTableBody columns={7} rows={5} />
-              ) : displayRecords.length > 0 ? (
-                displayRecords.map((r) => {
+              ) : attendanceTable.pagedRows.length > 0 ? (
+                attendanceTable.pagedRows.map((r) => {
                   const isMyRecord = r.staff_id === (user?.employee_code || currentStaffId);
                   return (
                     <tr key={r.id}>
@@ -847,6 +849,16 @@ export const AttendanceClock: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePaginationBar
+          page={attendanceTable.page}
+          totalPages={attendanceTable.totalPages}
+          totalItems={attendanceTable.totalItems}
+          startIdx={attendanceTable.startIdx}
+          endIdx={attendanceTable.endIdx}
+          pageSize={attendanceTable.pageSize}
+          onPageChange={attendanceTable.setPage}
+          onPageSizeChange={attendanceTable.setPageSize}
+        />
       </div>
 
       {/* Clock Out Modal */}

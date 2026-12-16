@@ -31,6 +31,8 @@ import { departmentApi } from '../api/departmentApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
+import { useTableControls } from '../hooks/useTableControls';
+import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
 export const DailyBriefings: React.FC = () => {
   const { t, lang } = useTranslation();
@@ -194,18 +196,17 @@ export const DailyBriefings: React.FC = () => {
     return true;
   });
 
-  // Calculate 24h Totals for top ribbon
-  const aggregateMetrics = briefings.reduce(
-    (acc, item) => {
-      const m = parseMetrics(item.summary_metrics);
-      acc.emergency += Number(m.emergency || 0);
-      acc.admitted += Number(m.admitted || 0);
-      acc.surgeries += Number(m.surgeries || 0);
-      acc.deaths += Number(m.deaths || 0);
-      return acc;
-    },
-    { emergency: 0, admitted: 0, surgeries: 0, deaths: 0 }
-  );
+  const briefingTable = useTableControls(filteredBriefings, {
+    initialSortKey: 'created_at',
+    initialSortDir: 'desc',
+    initialPageSize: 100,
+    accessors: {
+      created_at: (b) => b.created_at || '',
+      level_unit: (b) => b.department_name || b.department_code || 'HOSPITAL_BRIEFING',
+      doc_type: (b) => b.doc_type,
+      notes: (b) => b.critical_notes || ''
+    }
+  });
 
   return (
     <Container fluid className="px-0 py-3">
@@ -245,69 +246,6 @@ export const DailyBriefings: React.FC = () => {
           <span>{successToast}</span>
         </Alert>
       )}
-
-      {/* 24h Metrics Dashboard Ribbon */}
-      <Row className="g-3 mb-4">
-        <Col xs={12} sm={6} lg={3}>
-          <div className="wd-card p-3 d-flex align-items-center gap-3 border-start border-4 border-danger">
-            <div className="p-2.5 rounded-3 bg-danger-subtle text-danger">
-              <Activity size={24} />
-            </div>
-            <div>
-              <div className="text-muted text-uppercase fw-semibold" style={{ fontSize: '11px' }}>
-                {t('briefings.kpi_emergency', 'Cấp Cứu 24 Giờ')}
-              </div>
-              <div className="fs-4 fw-bold text-dark">{aggregateMetrics.emergency}</div>
-              <div className="text-secondary" style={{ fontSize: '11px' }}>{t('briefings.kpi_emergency_sub', 'Lượt khám cấp cứu')}</div>
-            </div>
-          </div>
-        </Col>
-
-        <Col xs={12} sm={6} lg={3}>
-          <div className="wd-card p-3 d-flex align-items-center gap-3 border-start border-4 border-primary">
-            <div className="p-2.5 rounded-3 bg-primary-subtle text-primary">
-              <Building2 size={24} />
-            </div>
-            <div>
-              <div className="text-muted text-uppercase fw-semibold" style={{ fontSize: '11px' }}>
-                {t('briefings.kpi_admission', 'Vào Viện / Nhập Viện')}
-              </div>
-              <div className="fs-4 fw-bold text-dark">{aggregateMetrics.admitted}</div>
-              <div className="text-secondary" style={{ fontSize: '11px' }}>{t('briefings.kpi_admission_sub', 'Bệnh nhân nội trú mới')}</div>
-            </div>
-          </div>
-        </Col>
-
-        <Col xs={12} sm={6} lg={3}>
-          <div className="wd-card p-3 d-flex align-items-center gap-3 border-start border-4 border-warning">
-            <div className="p-2.5 rounded-3 bg-warning-subtle text-warning-emphasis">
-              <CheckSquare size={24} />
-            </div>
-            <div>
-              <div className="text-muted text-uppercase fw-semibold" style={{ fontSize: '11px' }}>
-                {t('briefings.kpi_surgery', 'Phẫu Thuật Cấp Cứu')}
-              </div>
-              <div className="fs-4 fw-bold text-dark">{aggregateMetrics.surgeries}</div>
-              <div className="text-secondary" style={{ fontSize: '11px' }}>{t('briefings.kpi_surgery_sub', 'Ca mổ trong ca trực')}</div>
-            </div>
-          </div>
-        </Col>
-
-        <Col xs={12} sm={6} lg={3}>
-          <div className="wd-card p-3 d-flex align-items-center gap-3 border-start border-4 border-secondary">
-            <div className="p-2.5 rounded-3 bg-secondary-subtle text-secondary">
-              <AlertTriangle size={24} />
-            </div>
-            <div>
-              <div className="text-muted text-uppercase fw-semibold" style={{ fontSize: '11px' }}>
-                {t('briefings.kpi_death', 'Tử Vong / Tiên Lượng Nặng')}
-              </div>
-              <div className="fs-4 fw-bold text-dark">{aggregateMetrics.deaths}</div>
-              <div className="text-secondary" style={{ fontSize: '11px' }}>{t('briefings.kpi_death_sub', 'Ca cần báo cáo viện')}</div>
-            </div>
-          </div>
-        </Col>
-      </Row>
 
       {/* Hospital Regulation Banner */}
       <div className="wd-support-banner mb-4">
@@ -391,25 +329,25 @@ export const DailyBriefings: React.FC = () => {
           <table className="wd-table">
             <thead>
               <tr>
-                <th>{t('briefings.th_date', 'NGÀY GIAO BAN')}</th>
-                <th>{t('briefings.th_level_unit', 'CẤP GIAO BAN & ĐƠN VỊ')}</th>
+                <SortableTh label={t('briefings.th_date', 'NGÀY GIAO BAN')} sortKey="created_at" activeSortKey={briefingTable.sortKey} sortDir={briefingTable.sortDir} onSort={briefingTable.toggleSort} />
+                <SortableTh label={t('briefings.th_level_unit', 'CẤP GIAO BAN & ĐƠN VỊ')} sortKey="level_unit" activeSortKey={briefingTable.sortKey} sortDir={briefingTable.sortDir} onSort={briefingTable.toggleSort} />
                 <th>{t('briefings.th_metrics', 'CHỈ SỐ 24 GIỜ QUA')}</th>
-                <th>{t('briefings.th_archive', 'HỒ SƠ LƯU TRỮ')}</th>
-                <th>{t('briefings.th_directives', 'Ý KIẾN CHỈ ĐẠO & KẾT LUẬN')}</th>
+                <SortableTh label={t('briefings.th_archive', 'HỒ SƠ LƯU TRỮ')} sortKey="doc_type" activeSortKey={briefingTable.sortKey} sortDir={briefingTable.sortDir} onSort={briefingTable.toggleSort} />
+                <SortableTh label={t('briefings.th_directives', 'Ý KIẾN CHỈ ĐẠO & KẾT LUẬN')} sortKey="notes" activeSortKey={briefingTable.sortKey} sortDir={briefingTable.sortDir} onSort={briefingTable.toggleSort} />
                 <th className="text-end">{t('common.actions', 'THAO TÁC')}</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 <TheoryOfNextLoader isTableBody columns={6} rows={4} />
-              ) : filteredBriefings.length === 0 ? (
+              ) : briefingTable.pagedRows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="text-center py-5 text-muted small">
                     {t('briefings.empty', 'Không có biên bản giao ban nào phù hợp với bộ lọc hiện tại.')}
                   </td>
                 </tr>
               ) : (
-                filteredBriefings.map((item) => {
+                briefingTable.pagedRows.map((item) => {
                   const m = parseMetrics(item.summary_metrics);
                   return (
                     <tr key={item.id}>
@@ -543,6 +481,16 @@ export const DailyBriefings: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePaginationBar
+          page={briefingTable.page}
+          totalPages={briefingTable.totalPages}
+          totalItems={briefingTable.totalItems}
+          startIdx={briefingTable.startIdx}
+          endIdx={briefingTable.endIdx}
+          pageSize={briefingTable.pageSize}
+          onPageChange={briefingTable.setPage}
+          onPageSizeChange={briefingTable.setPageSize}
+        />
       </div>
 
       {/* Modal 1: Briefing Detail */}

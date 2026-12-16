@@ -11,14 +11,11 @@ import {
 import {
   CheckSquare,
   Plus,
-  Clock,
   User,
   CheckCircle2,
   Search,
   Trash2,
-  Info,
-  FileText,
-  Calendar
+  FileText
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { taskApi } from '../api/taskApi';
@@ -27,6 +24,8 @@ import { shiftApi } from '../api/shiftApi';
 import { useTranslation } from '../i18n/useTranslation';
 import { useAuthStore } from '../store/authStore';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
+import { useTableControls } from '../hooks/useTableControls';
+import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
 export interface ClinicalTask {
   id: string;
@@ -50,8 +49,10 @@ export const DailyTasks: React.FC = () => {
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showAllCompleted, setShowAllCompleted] = useState<boolean>(false);
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
+  const COMPLETED_DISPLAY_LIMIT = statusFilter === 'COMPLETED' ? 10 : 5;
 
   // TanStack Query: Fetch tasks live from MySQL
   const { data: serverTasks, isLoading: isTasksLoading } = useQuery({
@@ -175,6 +176,31 @@ export const DailyTasks: React.FC = () => {
     return matchesStatus && matchesSearch;
   });
 
+  const totalCompletedInFilter = filteredTasks.filter((tItem) => tItem.status === 'COMPLETED').length;
+  const shouldCapCompleted = !showAllCompleted && !searchQuery.trim() && totalCompletedInFilter > COMPLETED_DISPLAY_LIMIT;
+  const listVisibleTasks = (() => {
+    if (!shouldCapCompleted) return filteredTasks;
+    let completedShown = 0;
+    return filteredTasks.filter((tItem) => {
+      if (tItem.status !== 'COMPLETED') return true;
+      if (completedShown >= COMPLETED_DISPLAY_LIMIT) return false;
+      completedShown += 1;
+      return true;
+    });
+  })();
+
+  const listTasksTable = useTableControls(listVisibleTasks, {
+    initialPageSize: 100,
+    accessors: {
+      title: (tItem) => tItem.title,
+      priority: (tItem) => ({ URGENT: 0, HIGH: 1, NORMAL: 2, ROUTINE: 3 }[tItem.priority] ?? 9),
+      assigned_to: (tItem) => tItem.assigned_to_name || tItem.assigned_to,
+      shift_label: (tItem) => tItem.shift_label,
+      due_date: (tItem) => tItem.due_date,
+      status: (tItem) => tItem.status
+    }
+  });
+
   const handleCreateTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
@@ -275,69 +301,6 @@ export const DailyTasks: React.FC = () => {
         </Alert>
       )}
 
-      {/* Support Banner */}
-      <div className="wd-support-banner">
-        <div className="wd-support-icon">
-          <Info size={18} />
-        </div>
-        <div className="flex-grow-1">
-          <div className="fw-bold text-dark" style={{ fontSize: '13px' }}>
-            {t('tasks.askhr_protocol_title', 'Hỗ Trợ Quy Trình Lâm Sàng')}
-          </div>
-          <div className="text-muted" style={{ fontSize: '12px' }}>
-            {t('tasks.askhr_protocol_desc', 'Cần đối chiếu quy trình bàn giao thuốc độc bảng A hoặc quy chế kiểm tra máy thở định kỳ? Liên hệ điều dưỡng trưởng khoa.')}
-          </div>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <Row className="g-3 mb-4">
-        <Col xs={12} sm={6} lg={3}>
-          <div className="wd-card mb-0 p-3">
-            <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-              {t('tasks.stat_total', 'Tổng Số Y Lệnh Trong Ngày')}
-            </div>
-            <div className="fw-bold text-dark mt-1 font-mono" style={{ fontSize: '22px' }}>
-              {tasks.length}
-            </div>
-            <div className="text-muted mt-1" style={{ fontSize: '11px' }}>{t('tasks.stat_total_sub', 'Toàn viện')}</div>
-          </div>
-        </Col>
-        <Col xs={12} sm={6} lg={3}>
-          <div className="wd-card mb-0 p-3">
-            <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-              {t('tasks.stat_pending', 'Đang Chờ Tiếp Nhận')}
-            </div>
-            <div className="fw-bold mt-1 font-mono" style={{ fontSize: '22px', color: 'var(--wd-amber)' }}>
-              {tasks.filter((tItem) => tItem.status === 'PENDING').length}
-            </div>
-            <div className="text-muted mt-1" style={{ fontSize: '11px' }}>{t('tasks.stat_pending_sub', 'Cần xử lý ngay')}</div>
-          </div>
-        </Col>
-        <Col xs={12} sm={6} lg={3}>
-          <div className="wd-card mb-0 p-3">
-            <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-              {t('tasks.stat_in_progress', 'Đang Thực Hiện Tại Giường')}
-            </div>
-            <div className="fw-bold mt-1 font-mono" style={{ fontSize: '22px', color: 'var(--wd-blue)' }}>
-              {tasks.filter((tItem) => tItem.status === 'IN_PROGRESS').length}
-            </div>
-            <div className="text-muted mt-1" style={{ fontSize: '11px' }}>{t('tasks.stat_in_progress_sub', 'Theo sát buồng bệnh')}</div>
-          </div>
-        </Col>
-        <Col xs={12} sm={6} lg={3}>
-          <div className="wd-card mb-0 p-3">
-            <div className="text-muted fw-semibold" style={{ fontSize: '11px', textTransform: 'uppercase' }}>
-              {t('tasks.stat_completed', 'Đã Nghiệm Thu Hoàn Tất')}
-            </div>
-            <div className="fw-bold mt-1 font-mono" style={{ fontSize: '22px', color: 'var(--wd-green)' }}>
-              {tasks.filter((tItem) => tItem.status === 'COMPLETED').length}
-            </div>
-            <div className="text-muted mt-1" style={{ fontSize: '11px' }}>{t('tasks.stat_completed_sub', 'Đạt chuẩn chỉ số')}</div>
-          </div>
-        </Col>
-      </Row>
-
       {/* Filter Bar */}
       <div className="wd-card mb-4 p-3">
         <Row className="g-3">
@@ -385,6 +348,12 @@ export const DailyTasks: React.FC = () => {
         <Row className="g-3">
           {(['PENDING', 'IN_PROGRESS', 'COMPLETED'] as const).map((colStatus) => {
             const colTasks = filteredTasks.filter((tItem) => tItem.status === colStatus);
+            const isCompletedCol = colStatus === 'COMPLETED';
+            const canToggleCompleted = isCompletedCol && !searchQuery.trim() && colTasks.length > COMPLETED_DISPLAY_LIMIT;
+            const visibleColTasks =
+              isCompletedCol && !showAllCompleted && !searchQuery.trim()
+                ? colTasks.slice(0, COMPLETED_DISPLAY_LIMIT)
+                : colTasks;
             const colTitle =
               colStatus === 'PENDING'
                 ? t('tasks.col_todo', 'Chờ Tiếp Nhận')
@@ -397,18 +366,20 @@ export const DailyTasks: React.FC = () => {
                 <div className="p-3 rounded-3 border h-100" style={{ backgroundColor: '#f8fafc', borderColor: 'var(--wd-border)' }}>
                   <div className="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom" style={{ borderColor: 'var(--wd-border-light)' }}>
                     <div className="d-flex align-items-center gap-2">
-                      <span className="wd-badge-neutral">{colTasks.length}</span>
+                      <span className="wd-badge-neutral">
+                        {canToggleCompleted && !showAllCompleted ? `${visibleColTasks.length}/${colTasks.length}` : colTasks.length}
+                      </span>
                       <span className="fw-bold text-dark" style={{ fontSize: '13px' }}>{colTitle}</span>
                     </div>
                   </div>
 
                   <div className="d-flex flex-column gap-3">
-                    {colTasks.length === 0 ? (
+                    {visibleColTasks.length === 0 ? (
                       <div className="text-center py-4 text-muted small">
                         {t('tasks.empty_col', 'Không có nhiệm vụ trong mục này')}
                       </div>
                     ) : (
-                      colTasks.map((task) => (
+                      visibleColTasks.map((task) => (
                         <div key={task.id} className="wd-card mb-0 p-3">
                           <div className="d-flex align-items-start justify-content-between gap-2 mb-2">
                             {getPriorityBadge(task.priority)}
@@ -477,6 +448,18 @@ export const DailyTasks: React.FC = () => {
                         </div>
                       ))
                     )}
+                    {canToggleCompleted && (
+                      <button
+                        type="button"
+                        className="wd-pill-btn-outline w-100 justify-content-center bg-white"
+                        style={{ fontSize: '12px', padding: '6px 12px' }}
+                        onClick={() => setShowAllCompleted((prev) => !prev)}
+                      >
+                        {showAllCompleted
+                          ? t('tasks.collapse_completed', 'Thu gọn danh sách')
+                          : `${t('tasks.show_more_completed_prefix', 'Xem thêm')} ${colTasks.length - COMPLETED_DISPLAY_LIMIT} ${t('tasks.show_more_completed_suffix', 'việc đã hoàn thành')}`}
+                      </button>
+                    )}
                   </div>
                 </div>
               </Col>
@@ -490,26 +473,26 @@ export const DailyTasks: React.FC = () => {
             <table className="wd-table">
               <thead>
                 <tr>
-                  <th>{t('tasks.th_task', 'Y LỆNH / NHIỆM VỤ')}</th>
-                  <th>{t('tasks.th_priority', 'MỨC ƯU TIÊN')}</th>
-                  <th>{t('tasks.th_assignee', 'CÁN BỘ THỰC HIỆN')}</th>
-                  <th>{t('tasks.th_shift_ward', 'CA TRỰC / BUỒNG BỆNH')}</th>
-                  <th>{t('tasks.th_due_date', 'HẠN HOÀN THÀNH')}</th>
-                  <th>{t('common.status', 'TRẠNG THÁI').toUpperCase()}</th>
+                  <SortableTh label={t('tasks.th_task', 'Y LỆNH / NHIỆM VỤ')} sortKey="title" activeSortKey={listTasksTable.sortKey} sortDir={listTasksTable.sortDir} onSort={listTasksTable.toggleSort} />
+                  <SortableTh label={t('tasks.th_priority', 'MỨC ƯU TIÊN')} sortKey="priority" activeSortKey={listTasksTable.sortKey} sortDir={listTasksTable.sortDir} onSort={listTasksTable.toggleSort} />
+                  <SortableTh label={t('tasks.th_assignee', 'CÁN BỘ THỰC HIỆN')} sortKey="assigned_to" activeSortKey={listTasksTable.sortKey} sortDir={listTasksTable.sortDir} onSort={listTasksTable.toggleSort} />
+                  <SortableTh label={t('tasks.th_shift_ward', 'CA TRỰC / BUỒNG BỆNH')} sortKey="shift_label" activeSortKey={listTasksTable.sortKey} sortDir={listTasksTable.sortDir} onSort={listTasksTable.toggleSort} />
+                  <SortableTh label={t('tasks.th_due_date', 'HẠN HOÀN THÀNH')} sortKey="due_date" activeSortKey={listTasksTable.sortKey} sortDir={listTasksTable.sortDir} onSort={listTasksTable.toggleSort} />
+                  <SortableTh label={t('common.status', 'TRẠNG THÁI').toUpperCase()} sortKey="status" activeSortKey={listTasksTable.sortKey} sortDir={listTasksTable.sortDir} onSort={listTasksTable.toggleSort} />
                   <th className="text-end">{t('common.actions', 'THAO TÁC').toUpperCase()}</th>
                 </tr>
               </thead>
               <tbody>
                 {isTasksLoading ? (
                   <TheoryOfNextLoader isTableBody columns={7} rows={4} />
-                ) : filteredTasks.length === 0 ? (
+                ) : listTasksTable.pagedRows.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-5 text-muted small">
                       {t('tasks.no_tasks', 'Không có nhiệm vụ nào phù hợp với bộ lọc.')}
                     </td>
                   </tr>
                 ) : (
-                  filteredTasks.map((tItem) => (
+                  listTasksTable.pagedRows.map((tItem) => (
                   <tr key={tItem.id}>
                     <td>
                       <div className="fw-semibold text-dark">{tItem.title}</div>
@@ -555,6 +538,35 @@ export const DailyTasks: React.FC = () => {
             </tbody>
             </table>
           </div>
+          <TablePaginationBar
+            page={listTasksTable.page}
+            totalPages={listTasksTable.totalPages}
+            totalItems={listTasksTable.totalItems}
+            startIdx={listTasksTable.startIdx}
+            endIdx={listTasksTable.endIdx}
+            pageSize={listTasksTable.pageSize}
+            onPageChange={listTasksTable.setPage}
+            onPageSizeChange={listTasksTable.setPageSize}
+          />
+          {!searchQuery.trim() && totalCompletedInFilter > COMPLETED_DISPLAY_LIMIT && (
+            <div className="p-2.5 border-top d-flex align-items-center justify-content-between bg-light" style={{ borderColor: 'var(--wd-border-light)' }}>
+              <span className="small text-muted">
+                {showAllCompleted
+                  ? `${t('tasks.showing_all_completed_prefix', 'Đang hiển thị tất cả')} ${totalCompletedInFilter} ${t('tasks.show_more_completed_suffix', 'việc đã hoàn thành')}`
+                  : `${t('tasks.showing_limited_completed_prefix', 'Đang hiển thị')} ${COMPLETED_DISPLAY_LIMIT} / ${totalCompletedInFilter} ${t('tasks.show_more_completed_suffix', 'việc đã hoàn thành mới nhất')}`}
+              </span>
+              <button
+                type="button"
+                className="wd-pill-btn-outline bg-white"
+                style={{ fontSize: '12px', padding: '4px 12px' }}
+                onClick={() => setShowAllCompleted((prev) => !prev)}
+              >
+                {showAllCompleted
+                  ? t('tasks.collapse_completed', 'Thu gọn danh sách')
+                  : `${t('tasks.show_more_completed_prefix', 'Xem thêm')} ${totalCompletedInFilter - COMPLETED_DISPLAY_LIMIT} ${t('tasks.show_more_completed_suffix', 'việc đã hoàn thành')}`}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

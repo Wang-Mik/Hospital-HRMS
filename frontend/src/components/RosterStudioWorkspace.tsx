@@ -827,7 +827,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
             }}
           >
             <CalendarDays size={14} />
-            <span>{t('shifts.modal_tab_batch', 'Lịch Định Kỳ (Hàng Loạt)')}</span>
+            <span>{t('shifts.modal_tab_batch', 'Lịch Định Kỳ')}</span>
           </button>
 
           <button
@@ -1237,7 +1237,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
               <div>
                 <div className="d-flex align-items-center justify-content-between mb-1.5">
                   <Form.Label className="fw-semibold small text-dark mb-0">
-                    {t('shifts.dow_label', 'Chọn Các Thứ Trong Tuần (Tự Động Sinh Lịch)')}
+                    {t('shifts.dow_label', 'Chọn Các Thứ Trong Tuần')}
                   </Form.Label>
                   <div className="d-flex gap-1">
                     <button
