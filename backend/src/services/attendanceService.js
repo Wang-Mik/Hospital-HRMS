@@ -291,6 +291,8 @@ export const attendanceService = {
 
         const [rows] = await connection.query(
         `SELECT a.*, 
+                s.shift_type AS shift_type,
+                s.status AS shift_status,
                 s.end_time AS shift_end_time,
                 s.scheduled_end_time,
                 s.is_overrun AS shift_is_overrun,
@@ -336,13 +338,18 @@ export const attendanceService = {
       let finalStatus = attendance.attendance_status;
       let isEarlyDeparture = false;
 
+      const isEmergencyCover =
+        attendance.shift_type === 'EMERGENCY_COVER' ||
+        attendance.shift_status === 'EMERGENCY_ACTIVE' ||
+        String(attendance.shift_id || '').startsWith('SHF-SURGE-');
+
       const baselineEndStr = attendance.scheduled_end_time || attendance.shift_end_time;
       if (baselineEndStr) {
         const baselineEndTimestamp = parseTimestamp(baselineEndStr);
         if (clockOutTimestamp > baselineEndTimestamp) {
           const diffMs = clockOutTimestamp - baselineEndTimestamp;
           diffOvertime = Math.floor(diffMs / (1000 * 60));
-        } else if (clockOutTimestamp < baselineEndTimestamp) {
+        } else if (!isEmergencyCover && clockOutTimestamp < baselineEndTimestamp) {
           const earlyMinutes = Math.floor((baselineEndTimestamp - clockOutTimestamp) / (1000 * 60));
           if (earlyMinutes > 15 && finalStatus === 'PRESENT') {
             isEarlyDeparture = true;
@@ -420,13 +427,13 @@ export const attendanceService = {
         id
       ]);
 
-      // 2. Đồng bộ sang bảng Shifts (bảo toàn end_time kế hoạch nếu nhân sự ra về sớm)
+      // 2. Đồng bộ sang bảng Shifts (bảo toàn end_time kế hoạch nếu ra sớm, trừ ca EMERGENCY_COVER co theo giờ thực)
       if (attendance.shift_id) {
         await connection.execute(
           `UPDATE Shifts 
            SET status = "COMPLETED", 
                end_time = CASE
-                 WHEN ? >= COALESCE(scheduled_end_time, end_time) THEN ?
+                 WHEN ? = 1 OR ? >= COALESCE(scheduled_end_time, end_time) THEN ?
                  ELSE end_time
                END,
                is_overrun = ?,
@@ -437,6 +444,7 @@ export const attendanceService = {
                updated_at = CURRENT_TIMESTAMP 
            WHERE id = ?`,
           [
+            isEmergencyCover ? 1 : 0,
             formattedClockOut,
             formattedClockOut,
             effectiveOvertime > 0,

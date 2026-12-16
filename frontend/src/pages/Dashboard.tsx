@@ -128,6 +128,100 @@ export const Dashboard: React.FC = () => {
     staleTime: 15000
   });
 
+  const isDispatchShift = (s: any) =>
+    s.shift_type === 'EMERGENCY_COVER' ||
+    s.status === 'EMERGENCY_ACTIVE' ||
+    String(s.id || '').startsWith('SHF-SURGE-');
+
+  const renderActiveHospitalShiftsSection = () => {
+    const activeHospitalShifts = (shifts || [])
+      .filter((s: any) => s.status !== 'CANCELLED' && s.status !== 'COMPLETED')
+      .sort((a: any, b: any) => {
+        const rank = (s: any) =>
+          isDispatchShift(s) ? 0 : s.status === 'IN_PROGRESS' ? 1 : s.status === 'ON_CALL' ? 2 : 3;
+        const ra = rank(a);
+        const rb = rank(b);
+        if (ra !== rb) return ra - rb;
+        return String(b.start_time || '').localeCompare(String(a.start_time || ''));
+      });
+
+    return (
+      <div className="mb-4">
+        <div className="d-flex align-items-center justify-content-between mb-2">
+          <h5 className="fw-bold text-dark mb-0" style={{ fontSize: '17px' }}>
+            {t('dashboard.active_hospital_shifts', 'Ca trực Bệnh viện Đang Hoạt động')}
+          </h5>
+          <Link to="/shifts" className="text-decoration-none fw-semibold text-primary small">
+            {t('dashboard.view_all_shifts', 'Xem toàn bộ lịch trực')} &gt;
+          </Link>
+        </div>
+
+        <Card className="wd-card overflow-hidden">
+          <div className="table-responsive">
+            <table className="wd-table">
+              <thead>
+                <tr>
+                  <th>{t('dashboard.th_clinical_staff', 'Nhân sự Y tế')}</th>
+                  <th>{t('dashboard.th_department', 'Khoa / Phòng')}</th>
+                  <th>{t('dashboard.th_shift', 'Ca trực')}</th>
+                  <th>{t('dashboard.th_time', 'Thời gian')}</th>
+                  <th>{t('dashboard.th_status', 'Trạng Thái')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {isShiftsLoading ? (
+                  <TheoryOfNextLoader isTableBody columns={5} rows={4} />
+                ) : activeHospitalShifts.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="text-center py-4 text-muted small">
+                      {t('dashboard.no_active_shifts', 'Không có ca trực nào đang hoạt động.')}
+                    </td>
+                  </tr>
+                ) : (
+                  activeHospitalShifts.slice(0, 6).map((s: any) => {
+                    const isDispatch = isDispatchShift(s);
+                    return (
+                      <tr key={s.id}>
+                        <td>
+                          <div className="fw-semibold text-dark">{s.staff_name || s.staff_id}</div>
+                          <span className="text-muted font-mono" style={{ fontSize: '11px' }}>{s.staff_id}</span>
+                        </td>
+                        <td className="small text-secondary">{s.department_name || s.department_code}</td>
+                        <td>
+                          {isDispatch ? (
+                            <Badge bg="danger" className="fw-semibold">
+                              {t('dashboard.shift_dispatch', 'Dispatch')}
+                            </Badge>
+                          ) : (
+                            <Badge bg="info" className="fw-normal">{s.shift_type}</Badge>
+                          )}
+                        </td>
+                        <td className="small font-mono text-dark">
+                          {s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)}
+                        </td>
+                        <td>
+                          {isDispatch ? (
+                            <Badge bg="danger" className="fw-normal">
+                              {t('dashboard.shift_dispatch', 'Dispatch')}
+                            </Badge>
+                          ) : (
+                            <Badge bg={s.status === 'IN_PROGRESS' ? 'success' : 'secondary'} className="fw-normal">
+                              {s.status === 'IN_PROGRESS' ? t('dashboard.shift_active', 'Đang trực') : t('dashboard.shift_scheduled', 'Đã xếp lịch')}
+                            </Badge>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </div>
+    );
+  };
+
   // =========================================================================
   // VIEW 1: DEDICATED HR / ADMIN MANAGEMENT DASHBOARD
   // (No clinical ward rounds, no doctor bedside tasks, no shift handovers)
@@ -395,6 +489,8 @@ export const Dashboard: React.FC = () => {
                 </div>
               </Card>
             </div>
+
+            {renderActiveHospitalShiftsSection()}
           </Col>
 
           {/* RIGHT COLUMN: Broadcast Feed & Quick Shortcuts */}
@@ -770,64 +866,7 @@ export const Dashboard: React.FC = () => {
           </div>
 
           {/* Section: Active Shift Roster Summary Table */}
-          <div className="mb-4">
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <h5 className="fw-bold text-dark mb-0" style={{ fontSize: '17px' }}>
-                {t('dashboard.active_hospital_shifts', 'Ca trực Bệnh viện Đang Hoạt động')}
-              </h5>
-              <Link to="/shifts" className="text-decoration-none fw-semibold text-primary small">
-                {t('dashboard.view_all_shifts', 'Xem toàn bộ lịch trực')} &gt;
-              </Link>
-            </div>
-
-            <Card className="wd-card overflow-hidden">
-              <div className="table-responsive">
-                <table className="wd-table">
-                  <thead>
-                    <tr>
-                      <th>{t('dashboard.th_clinical_staff', 'Nhân sự Y tế')}</th>
-                      <th>{t('dashboard.th_department', 'Khoa / Phòng')}</th>
-                      <th>{t('dashboard.th_shift', 'Ca trực')}</th>
-                      <th>{t('dashboard.th_time', 'Thời gian')}</th>
-                      <th>{t('dashboard.th_status', 'Trạng Thái')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {isShiftsLoading ? (
-                      <TheoryOfNextLoader isTableBody columns={5} rows={4} />
-                    ) : shifts.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="text-center py-4 text-muted small">
-                          {t('dashboard.no_active_shifts', 'Không có ca trực nào đang hoạt động.')}
-                        </td>
-                      </tr>
-                    ) : (
-                      shifts.slice(0, 4).map((s: any) => (
-                        <tr key={s.id}>
-                          <td>
-                            <div className="fw-semibold text-dark">{s.staff_name || s.staff_id}</div>
-                            <span className="text-muted font-mono" style={{ fontSize: '11px' }}>{s.staff_id}</span>
-                          </td>
-                          <td className="small text-secondary">{s.department_name || s.department_code}</td>
-                          <td>
-                            <Badge bg="info" className="fw-normal">{s.shift_type}</Badge>
-                          </td>
-                          <td className="small font-mono text-dark">
-                            {s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)}
-                          </td>
-                          <td>
-                            <Badge bg={s.status === 'IN_PROGRESS' ? 'success' : 'secondary'} className="fw-normal">
-                              {s.status === 'IN_PROGRESS' ? t('dashboard.shift_active', 'Đang trực') : t('dashboard.shift_scheduled', 'Đã xếp lịch')}
-                            </Badge>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          </div>
+          {renderActiveHospitalShiftsSection()}
         </Col>
 
         {/* RIGHT COLUMN: Announcements & Important Dates */}

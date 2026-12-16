@@ -258,6 +258,38 @@ describe('Backend Attendance Routes & Controller Tests', () => {
       expect(mockConnection.commit).toHaveBeenCalled();
     });
 
+    it('should NOT flag EARLY_DEPARTURE and should shrink shift end_time when EMERGENCY_COVER finishes in 2 hours', async () => {
+      const surgeAttendance = {
+        id: 'att-surge-1',
+        shift_id: 'SHF-SURGE-ABCD1234',
+        staff_id: 'EMP-DOC-001',
+        clock_in_time: '2026-12-16 08:00:00',
+        clock_out_time: null,
+        attendance_status: 'PRESENT',
+        shift_type: 'EMERGENCY_COVER',
+        shift_status: 'EMERGENCY_ACTIVE',
+        shift_end_time: '2026-12-16 12:00:00'
+      };
+
+      mockConnection.query.mockResolvedValueOnce([[surgeAttendance]]);
+      mockConnection.execute
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([{ affectedRows: 1 }]);
+
+      const res = await request(app)
+        .post('/api/attendance/att-surge-1/clock-out')
+        .send({
+          clock_out_time: '2026-12-16 10:00:00',
+          handover_notes: 'Completed emergency cover in 2h.'
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.attendance_status).toBe('PRESENT');
+      const shiftUpdateCall = mockConnection.execute.mock.calls[1];
+      expect(shiftUpdateCall[1][0]).toBe(1); // isEmergencyCover = 1 -> shrinks Shifts.end_time
+      expect(shiftUpdateCall[1][2]).toBe('2026-12-16 10:00:00');
+    });
+
     it('should return 400 if attendance already clocked out', async () => {
       const alreadyClockedOut = {
         id: 'att-123',

@@ -368,6 +368,7 @@
 /* RIGHT CALENDAR VIEW AREA */
 .gcal-view-area {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -411,12 +412,14 @@
 
 .gcal-week-cols-header {
   flex: 1;
+  min-width: 0;
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   width: calc(100% - 60px);
 }
 
 .gcal-col-header-cell {
+  min-width: 0;
   border-right: 1px solid var(--gcal-border);
   padding: 8px 4px 12px 4px;
   display: flex;
@@ -496,13 +499,15 @@
 
 .gcal-days-grid {
   flex: 1;
+  min-width: 0;
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   position: relative;
   width: calc(100% - 60px);
 }
 
 .gcal-day-column {
+  min-width: 0;
   border-right: 1px solid var(--gcal-border);
   position: relative;
   height: 100%;
@@ -614,26 +619,35 @@
 /* MONTH VIEW */
 .gcal-month-grid {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .gcal-month-header-row {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  width: 100%;
   border-bottom: 1px solid var(--gcal-border);
   background: #ffffff;
+  flex-shrink: 0;
 }
 
 .gcal-month-header-cell {
-  padding: 8px 0;
+  min-width: 0;
+  padding: 8px 4px;
   text-align: center;
   font-size: 11px;
   font-weight: 600;
   color: var(--gcal-text-secondary);
   text-transform: uppercase;
   border-right: 1px solid var(--gcal-border);
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gcal-month-header-cell:last-child {
@@ -644,17 +658,22 @@
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-width: 0;
   min-height: 550px;
 }
 
 .gcal-month-week-row {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  width: 100%;
   border-bottom: 1px solid var(--gcal-border);
   flex: 1;
 }
 
 .gcal-month-cell {
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
   border-right: 1px solid var(--gcal-border);
   padding: 4px;
   display: flex;
@@ -706,6 +725,9 @@
 }
 
 .gcal-month-chip {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   border-radius: 4px;
   padding: 2px 6px;
   font-size: 11px;

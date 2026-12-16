@@ -527,5 +527,30 @@ describe('Hệ Thống Điều Động Tăng Cường & Bù Đắp Nhân Lực T
       expect(result.allowance_note).toContain('QĐ 73/2011/QĐ-TTg');
       expect(mockConn.execute).toHaveBeenCalledTimes(2);
     });
+
+    it('should insert a 4-hour EMERGENCY_COVER shift when off-duty and cap end_time before next shift within 4h', async () => {
+      const mockConn = {
+        query: jest
+          .fn()
+          .mockResolvedValueOnce([[]]) // no imminent/active shift around NOW()
+          .mockResolvedValueOnce([[{ start_time: '2026-12-16 14:00:00' }]]), // next shift starts within 4h
+        execute: jest.fn().mockResolvedValue([{ affectedRows: 1 }])
+      };
+
+      await surgeDispatchService._syncEmergencyShiftForResponder(
+        {
+          selected_staff_id: 'EMP-DOC-016',
+          department_code: 'DEP-HSTC'
+        },
+        mockConn
+      );
+
+      expect(mockConn.execute).toHaveBeenCalledTimes(1);
+      const [sql, params] = mockConn.execute.mock.calls[0];
+      expect(sql).toContain('INTERVAL 4 HOUR');
+      expect(sql).not.toContain('INTERVAL 8 HOUR');
+      expect(sql).toContain('LEAST(DATE_ADD(NOW(), INTERVAL 4 HOUR)');
+      expect(params[3]).toBe('2026-12-16 14:00:00');
+    });
   });
 });

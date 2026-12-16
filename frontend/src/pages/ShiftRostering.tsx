@@ -331,9 +331,14 @@ export const ShiftRostering: React.FC = () => {
   });
   const shifts: ShiftItem[] = Array.isArray(serverShifts) ? serverShifts : [];
 
-  // Filter pending shifts waiting for department head approval
+  const isSurgeDispatchShift = (s: ShiftItem) =>
+    s.shift_type === 'EMERGENCY_COVER' ||
+    (s.status as string) === 'EMERGENCY_ACTIVE' ||
+    String(s.id || '').startsWith('SHF-SURGE-');
+
+  // Filter pending shifts waiting for department head approval (excluding surge dispatch shifts)
   const pendingShifts = useMemo(() => {
-    return shifts.filter((s) => s.approval_status === 'PENDING_APPROVAL');
+    return shifts.filter((s) => s.approval_status === 'PENDING_APPROVAL' && !isSurgeDispatchShift(s));
   }, [shifts]);
 
   // Query employees for staff switcher dropdown
@@ -477,9 +482,10 @@ export const ShiftRostering: React.FC = () => {
       : `${t('shifts.cal_month_prefix')} ${m} / ${y}`;
   }, [activeDate, viewMode, currentWeekDays, lang, t]);
 
-  // Filter personal shifts: strictly selectedStaffId + enabledCategories
+  // Filter personal shifts: strictly selectedStaffId + enabledCategories (Surge Dispatch shifts are excluded from planned roster)
   const personalShifts = useMemo(() => {
     return shifts.filter((s) => {
+      if (isSurgeDispatchShift(s)) return false;
       if (s.staff_id !== selectedStaffId) return false;
       const cat = classifyShift(s);
       return enabledCategories[cat];
@@ -1449,7 +1455,7 @@ export const ShiftRostering: React.FC = () => {
                         </div>
 
                         {/* Event Chips (Including overnight continuation chips) */}
-                        <div className="d-flex flex-column gap-1 flex-grow-1 overflow-hidden">
+                        <div className="d-flex flex-column gap-1 flex-grow-1 overflow-hidden w-100" style={{ minWidth: 0 }}>
                           {cell.segments.slice(0, 3).map((segment) => {
                             const shift = segment.shift;
                             const cat = classifyShift(shift);
@@ -1466,16 +1472,18 @@ export const ShiftRostering: React.FC = () => {
                                 title={`${segment.displayTitle} (${shift.start_time.slice(11, 16)} - ${shift.end_time.slice(11, 16)})`}
                               >
                                 {segment.isContinuationFromYesterday ? (
-                                  <span className="d-inline-flex align-items-center gap-0.5">
+                                  <span className="d-inline-flex align-items-center gap-0.5 flex-shrink-0 font-mono">
                                     <ArrowRight size={10} />
                                     <span>{shift.end_time.slice(11, 16)}</span>
                                   </span>
                                 ) : (
-                                  <span>{shift.start_time.slice(11, 16)}</span>
+                                  <span className="flex-shrink-0 font-mono">{shift.start_time.slice(11, 16)}</span>
                                 )}
-                                <span className="text-truncate">{segment.displayTitle}</span>
+                                <span className="text-truncate flex-grow-1" style={{ minWidth: 0 }}>
+                                  {segment.displayTitle}
+                                </span>
                                 {shift.approval_status === 'PENDING_APPROVAL' && (
-                                  <span className="badge bg-warning text-dark px-1 py-0 ms-auto" style={{ fontSize: '8px', fontWeight: 700 }}>{t('shifts.cal_pending_badge')}</span>
+                                  <span className="badge bg-warning text-dark px-1 py-0 ms-auto flex-shrink-0" style={{ fontSize: '8px', fontWeight: 700 }}>{t('shifts.cal_pending_badge')}</span>
                                 )}
                               </div>
                             );
