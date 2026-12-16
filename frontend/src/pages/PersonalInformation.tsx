@@ -652,9 +652,6 @@ export const PersonalInformation: React.FC = () => {
                       <span className="fw-bold text-dark" style={{ fontSize: '16.5px', letterSpacing: '-0.01em' }}>
                         {legalName}
                       </span>
-                      <span className="wd-badge-locked">
-                        <Lock size={10} /> {t('personal.badge_hr_locked', 'Khóa bởi HR')}
-                      </span>
                     </div>
                     <div className="text-muted" style={{ fontSize: '13px' }}>
                       {roleTitle} | <span className="font-mono text-dark fw-semibold">{currentStaffId}</span>
@@ -766,9 +763,6 @@ export const PersonalInformation: React.FC = () => {
                 <div>
                   <span className="wd-card-title">{t('personal.card_work_contact_title', 'Thông Tin Công Vụ Y Tế')}</span>
                 </div>
-                <span className="wd-badge-locked">
-                  <Lock size={9} /> {t('personal.badge_hospital_managed', 'Quản lý bởi Bệnh viện')}
-                </span>
               </div>
               <div className="wd-card-body">
                 <Row className="g-3" style={{ fontSize: '13px' }}>

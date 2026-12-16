@@ -620,6 +620,13 @@ export const Dashboard: React.FC = () => {
   // =========================================================================
   const pendingHandovers = handovers?.filter((h: any) => h.status === 'PENDING_SIGNATURE') || [];
   const pendingTasks = tasks?.filter((taskItem: any) => taskItem.status !== 'COMPLETED') || [];
+  const maxAwaitingItems = 6;
+  const visibleLeaves = deptPendingLeaves.slice(0, maxAwaitingItems);
+  const visibleHandovers = pendingHandovers.slice(0, Math.max(0, maxAwaitingItems - visibleLeaves.length));
+  const visibleTasks = pendingTasks.slice(
+    0,
+    Math.max(0, maxAwaitingItems - visibleLeaves.length - visibleHandovers.length)
+  );
   const annualBal = Array.isArray(leaveBalances) ? leaveBalances.find((b: any) => b.leave_type === 'ANNUAL') : null;
   const annualRemaining = annualBal ? annualBal.remaining_days : 0;
   const upcomingLeave = Array.isArray(leaveRequests) ? leaveRequests.find((r: any) => r.status === 'APPROVED' || r.status === 'PENDING') : null;
@@ -713,7 +720,7 @@ export const Dashboard: React.FC = () => {
           <div className="mb-4">
             <div className="d-flex align-items-center justify-content-between mb-2">
               <h5 className="fw-bold text-dark mb-0" style={{ fontSize: '17px' }}>
-                {t('dashboard.clinical_awaiting', 'Đang chờ xử lý lâm sàng')}
+                {t('dashboard.clinical_awaiting', 'Đang chờ xử lý')}
               </h5>
               <span className="text-muted small">
                 {pendingHandovers.length + pendingTasks.length + deptPendingLeaves.length} {t('dashboard.items_need_confirm', 'mục cần xác nhận')}
@@ -734,7 +741,7 @@ export const Dashboard: React.FC = () => {
               ) : (
                 <>
                   {/* Department Head Pending Leaves */}
-                  {deptPendingLeaves.map((dl: any) => (
+                  {visibleLeaves.map((dl: any) => (
                     <Card key={dl.id} className="wd-card mb-0">
                       <Card.Body className="p-3.5 d-flex align-items-start justify-content-between gap-3">
                         <div className="d-flex align-items-start gap-3">
@@ -764,7 +771,7 @@ export const Dashboard: React.FC = () => {
                   ))}
 
                   {/* Shift Handover Signatures */}
-                  {pendingHandovers.map((h: any) => (
+                  {visibleHandovers.map((h: any) => (
                     <Card key={h.id} className="wd-card mb-0">
                       <Card.Body className="p-3.5 d-flex align-items-start justify-content-between gap-3">
                         <div className="d-flex align-items-start gap-3">
@@ -794,7 +801,7 @@ export const Dashboard: React.FC = () => {
                   ))}
 
                   {/* Tasks */}
-                  {pendingTasks.slice(0, 2).map((taskItem: any) => (
+                  {visibleTasks.map((taskItem: any) => (
                     <Card key={taskItem.id} className="wd-card mb-0">
                       <Card.Body className="p-3.5 d-flex align-items-start justify-content-between gap-3">
                         <div className="d-flex align-items-start gap-3">

@@ -12,7 +12,6 @@ import {
   Plus,
   Clock,
   FileText,
-  ShieldCheck,
   BookOpen,
   Camera,
   Link as LinkIcon,
@@ -251,29 +250,25 @@ export const ShiftHandovers: React.FC = () => {
     switch (type) {
       case 'PHYSICAL_BOOK':
         return (
-          <span className="badge rounded-pill bg-light text-primary border border-primary-subtle d-inline-flex align-items-center gap-1.5 px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
-            <BookOpen size={12} />
+          <span className="badge rounded-pill bg-light text-primary border border-primary-subtle d-inline-flex align-items-center px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
             <span>{t('handovers.source_physical', 'Sổ Vật Lý')}</span>
           </span>
         );
       case 'IMAGE_UPLOAD':
         return (
-          <span className="badge rounded-pill bg-light text-success border border-success-subtle d-inline-flex align-items-center gap-1.5 px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
-            <Camera size={12} />
+          <span className="badge rounded-pill bg-light text-success border border-success-subtle d-inline-flex align-items-center px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
             <span>{t('handovers.source_upload', 'Ảnh Chụp Trang Sổ')}</span>
           </span>
         );
       case 'DOCUMENT_LINK':
         return (
-          <span className="badge rounded-pill bg-light text-info border border-info-subtle d-inline-flex align-items-center gap-1.5 px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
-            <LinkIcon size={12} />
+          <span className="badge rounded-pill bg-light text-info border border-info-subtle d-inline-flex align-items-center px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
             <span>{t('handovers.source_link', 'Link Tài Liệu')}</span>
           </span>
         );
       case 'TEXT_NOTES':
         return (
-          <span className="badge rounded-pill bg-light text-secondary border d-inline-flex align-items-center gap-1.5 px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
-            <FileText size={12} />
+          <span className="badge rounded-pill bg-light text-secondary border d-inline-flex align-items-center px-2.5 py-1 fw-medium" style={{ fontSize: '11px' }}>
             <span>{t('handovers.source_text', 'Ghi Chú Text')}</span>
           </span>
         );
@@ -381,7 +376,6 @@ export const ShiftHandovers: React.FC = () => {
             className={`wd-tab-btn ${activeTab === 'pending' ? 'active' : ''}`}
             onClick={() => setActiveTab('pending')}
           >
-            <PenTool size={13} className="me-1 inline-block" />
             {t('handovers.tab_pending', 'Chờ Ký Nhận')} ({pendingCount})
           </button>
           <button
@@ -389,7 +383,6 @@ export const ShiftHandovers: React.FC = () => {
             className={`wd-tab-btn ${activeTab === 'physical' ? 'active' : ''}`}
             onClick={() => setActiveTab('physical')}
           >
-            <BookOpen size={13} className="me-1 inline-block" />
             {t('handovers.tab_physical', 'Sổ Vật Lý')} ({handovers.filter((h) => h.doc_type === 'PHYSICAL_BOOK').length})
           </button>
           <button
@@ -397,7 +390,6 @@ export const ShiftHandovers: React.FC = () => {
             className={`wd-tab-btn ${activeTab === 'image' ? 'active' : ''}`}
             onClick={() => setActiveTab('image')}
           >
-            <Camera size={13} className="me-1 inline-block" />
             {t('handovers.tab_image', 'Ảnh Chụp Trang Sổ')} ({handovers.filter((h) => h.doc_type === 'IMAGE_UPLOAD').length})
           </button>
           <button
@@ -405,7 +397,6 @@ export const ShiftHandovers: React.FC = () => {
             className={`wd-tab-btn ${activeTab === 'link' ? 'active' : ''}`}
             onClick={() => setActiveTab('link')}
           >
-            <LinkIcon size={13} className="me-1 inline-block" />
             {t('handovers.tab_link_notes', 'Link / Ghi Chú')} ({handovers.filter((h) => h.doc_type === 'DOCUMENT_LINK' || h.doc_type === 'TEXT_NOTES').length})
           </button>
         </div>
@@ -668,12 +659,7 @@ export const ShiftHandovers: React.FC = () => {
                 }}
               >
                 <div className="d-flex align-items-center justify-content-between mb-2">
-                  <div className="fw-semibold small d-flex align-items-center gap-1.5" style={{ color: selectedHandover.status === 'COMPLETED' ? '#15803d' : '#b45309' }}>
-                    {selectedHandover.status === 'COMPLETED' ? (
-                      <CheckCircle2 size={16} />
-                    ) : (
-                      <Clock size={16} />
-                    )}
+                  <div className="fw-semibold small" style={{ color: selectedHandover.status === 'COMPLETED' ? '#15803d' : '#b45309' }}>
                     <span>{t('handovers.acknowledged_by_title', 'Cán Bộ Nhận Ca & Ký Xác Nhận')}</span>
                   </div>
                   {renderStatusBadge(selectedHandover.status)}
@@ -779,24 +765,23 @@ export const ShiftHandovers: React.FC = () => {
 
               {/* Equipment, Records & Patient Assets Verification Card */}
               <div className="p-3 rounded-2 border mb-3" style={{ backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' }}>
-                <div className="fw-semibold text-success small mb-1.5 d-flex align-items-center gap-1.5">
-                  <ShieldCheck size={16} className="text-success" />
+                <div className="fw-bold text-success small mb-1.5">
                   <span>{t('handovers.asset_section_title', 'Bàn Giao Trang Thiết Bị, Hồ Sơ & Tài Sản Người Bệnh')}</span>
                 </div>
                 <div className="small text-muted mb-2" style={{ fontSize: '11.5px' }}>
                   {t('handovers.asset_responsible_note', 'Người nhận bàn giao chịu trách nhiệm: Điều dưỡng trưởng thay mặt Trưởng khoa tiếp nhận kiểm đếm. Trưởng khoa nghe báo cáo tổng hợp để chỉ đạo xử lý khi có thiếu hụt.')}
                 </div>
                 <div className="d-flex flex-column gap-1.5 small text-dark">
-                  <div className="d-flex align-items-center gap-2">
-                    <CheckCircle2 size={14} className="text-success flex-shrink-0" />
+                  <div className="d-flex align-items-start gap-1.5">
+                    <span>-</span>
                     <span>{t('handovers.check_equipment', 'Trang thiết bị y sinh, máy thở, monitor & cơ sở vật chất: Đầy đủ, vận hành tốt')}</span>
                   </div>
-                  <div className="d-flex align-items-center gap-2">
-                    <CheckCircle2 size={14} className="text-success flex-shrink-0" />
+                  <div className="d-flex align-items-start gap-1.5">
+                    <span>-</span>
                     <span>{t('handovers.check_records', 'Hồ sơ bệnh án nội trú, kết quả xét nghiệm & y lệnh điều trị: Khớp sổ trực')}</span>
                   </div>
-                  <div className="d-flex align-items-center gap-2">
-                    <CheckCircle2 size={14} className="text-success flex-shrink-0" />
+                  <div className="d-flex align-items-start gap-1.5">
+                    <span>-</span>
                     <span>{t('handovers.check_patient_assets', 'Tài sản & tư trang người bệnh nội trú/cấp cứu: Đã kiểm kê và bàn giao')}</span>
                   </div>
                 </div>
@@ -1084,35 +1069,26 @@ export const ShiftHandovers: React.FC = () => {
 
             {/* Equipment, Records & Patient Assets Verification Card */}
             <div className="p-3 rounded-2 border mb-3" style={{ backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' }}>
-              <div className="fw-semibold text-success small mb-1.5 d-flex align-items-center gap-1.5">
-                <ShieldCheck size={16} className="text-success" />
+              <div className="fw-bold text-success small mb-1.5">
                 <span>{t('handovers.asset_section_title', 'Bàn Giao Trang Thiết Bị, Hồ Sơ & Tài Sản Người Bệnh')}</span>
               </div>
               <div className="small text-muted mb-2" style={{ fontSize: '11.5px' }}>
                 {t('handovers.asset_responsible_note', 'Người nhận bàn giao chịu trách nhiệm: Điều dưỡng trưởng thay mặt Trưởng khoa tiếp nhận kiểm đếm. Trưởng khoa nghe báo cáo tổng hợp để chỉ đạo xử lý khi có thiếu hụt.')}
               </div>
               <div className="d-flex flex-column gap-1.5 small text-dark">
-                <div className="d-flex align-items-center gap-2">
-                  <CheckCircle2 size={14} className="text-success flex-shrink-0" />
+                <div className="d-flex align-items-start gap-1.5">
+                  <span>-</span>
                   <span>{t('handovers.check_equipment', 'Trang thiết bị y sinh, máy thở, monitor & cơ sở vật chất: Đầy đủ, vận hành tốt')}</span>
                 </div>
-                <div className="d-flex align-items-center gap-2">
-                  <CheckCircle2 size={14} className="text-success flex-shrink-0" />
+                <div className="d-flex align-items-start gap-1.5">
+                  <span>-</span>
                   <span>{t('handovers.check_records', 'Hồ sơ bệnh án nội trú, kết quả xét nghiệm & y lệnh điều trị: Khớp sổ trực')}</span>
                 </div>
-                <div className="d-flex align-items-center gap-2">
-                  <CheckCircle2 size={14} className="text-success flex-shrink-0" />
+                <div className="d-flex align-items-start gap-1.5">
+                  <span>-</span>
                   <span>{t('handovers.check_patient_assets', 'Tài sản & tư trang người bệnh nội trú/cấp cứu: Đã kiểm kê và bàn giao')}</span>
                 </div>
               </div>
-            </div>
-
-            <div className="p-3 rounded-2 small text-muted border bg-light">
-              <div className="d-flex align-items-center gap-1.5 fw-medium text-dark mb-0.5">
-                <ShieldCheck size={14} className="text-success" />
-                <span>{t('handovers.compliance_title', 'Xác nhận tuân thủ Quy chế Bệnh viện:')}</span>
-              </div>
-              {t('handovers.compliance_desc', 'Bác sĩ và điều dưỡng giao - nhận ca đã trực tiếp kiểm tra và ký tay xác nhận trong sổ trực vật lý tại khoa phòng.')}
             </div>
           </Modal.Body>
           <Modal.Footer className="border-top py-2.5" style={{ borderColor: 'var(--wd-border)' }}>

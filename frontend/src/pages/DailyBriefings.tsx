@@ -21,7 +21,6 @@ import {
   CheckCircle2,
   CheckSquare,
   Users,
-  Activity,
   AlertTriangle,
   Clock
 } from 'lucide-react';
@@ -503,12 +502,9 @@ export const DailyBriefings: React.FC = () => {
         {selectedBriefing && (
           <>
             <Modal.Header closeButton className="border-bottom py-3" style={{ borderColor: 'var(--wd-border)' }}>
-              <div className="d-flex align-items-center gap-2">
-                <BookOpen size={18} style={{ color: 'var(--wd-blue)' }} />
-                <Modal.Title className="fs-6 fw-bold text-dark mb-0">
-                  {t('briefings.detail_title', 'Biên Bản Giao Ban:')} {selectedBriefing.handover_category === 'HOSPITAL_BRIEFING' ? t('briefings.entire_hospital', 'Bệnh Viện') : selectedBriefing.department_name}
-                </Modal.Title>
-              </div>
+              <Modal.Title className="fs-6 fw-bold text-dark mb-0">
+                {t('briefings.detail_title', 'Biên Bản Giao Ban:')} {selectedBriefing.handover_category === 'HOSPITAL_BRIEFING' ? t('briefings.entire_hospital', 'Bệnh Viện') : selectedBriefing.department_name}
+              </Modal.Title>
             </Modal.Header>
 
             <Modal.Body className="p-4">
@@ -584,8 +580,7 @@ export const DailyBriefings: React.FC = () => {
               {/* Storage Details */}
               {selectedBriefing.doc_type === 'PHYSICAL_BOOK' && (
                 <div className="p-3 rounded-2 border mb-3 bg-warning-subtle text-warning-emphasis small">
-                  <div className="fw-bold mb-1 d-flex align-items-center gap-1.5">
-                    <BookOpen size={15} />
+                  <div className="fw-bold mb-1">
                     <span>{t('briefings.physical_storage_title', 'LƯU TRỮ TẠI SỔ GIAO BAN VẬT LÝ')}</span>
                   </div>
                   <div>{t('briefings.book_name_label', 'Tên quyển sổ:')} <strong>{selectedBriefing.physical_book_name || t('briefings.default_book_name', 'Sổ giao ban bệnh viện')}</strong></div>
@@ -709,8 +704,7 @@ export const DailyBriefings: React.FC = () => {
 
             {/* 24h Metrics Inputs */}
             <div className="p-3 rounded-2 border mb-3 bg-light">
-              <div className="fw-semibold text-dark small mb-2 d-flex align-items-center gap-1.5">
-                <Activity size={15} className="text-primary" />
+              <div className="fw-semibold text-dark small mb-2">
                 <span>{t('briefings.modal_metrics_title', 'Số Liệu Thống Kê 24 Giờ Qua')}</span>
               </div>
               <Row className="g-2">
@@ -811,8 +805,7 @@ export const DailyBriefings: React.FC = () => {
             {/* Dynamic Input based on docType */}
             {docType === 'PHYSICAL_BOOK' && (
               <div className="p-3 rounded-2 border mb-3 bg-light">
-                <div className="fw-semibold text-dark small mb-2 d-flex align-items-center gap-1.5">
-                  <BookOpen size={14} className="text-primary" />
+                <div className="fw-semibold text-dark small mb-2">
                   <span>{t('briefings.modal_section_physical', 'Khai Báo Thông Tin Sổ Giao Ban Giấy')}</span>
                 </div>
                 <Row className="g-2">
