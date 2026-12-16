@@ -20,7 +20,12 @@ export const createTaskSchema = z.object({
     })
     .optional()
     .default('PENDING'),
-  priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional().default('MEDIUM'),
+  priority: z
+    .preprocess((val) => {
+      if (val === 'NORMAL') return 'MEDIUM';
+      if (val === 'ROUTINE') return 'LOW';
+      return val;
+    }, z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional().default('MEDIUM')),
   due_date: z.string().trim().optional().nullable(),
   department_code: z.string().trim().optional().nullable()
 });

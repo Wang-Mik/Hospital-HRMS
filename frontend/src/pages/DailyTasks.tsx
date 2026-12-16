@@ -38,7 +38,7 @@ export interface ClinicalTask {
   shift_id: string | null;
   shift_label: string;
   status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
-  priority: 'URGENT' | 'HIGH' | 'NORMAL' | 'ROUTINE';
+  priority: 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW' | 'NORMAL' | 'ROUTINE';
   due_date: string;
   created_at: string;
 }
@@ -79,6 +79,18 @@ export const DailyTasks: React.FC = () => {
   const isDeptHead = user?.role === 'DEPARTMENT_HEAD';
   const myDeptCode = user?.department_code;
 
+  // Form state
+  const [newTitle, setNewTitle] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+  const [newAssignedTo, setNewAssignedTo] = useState('EMP-DOC-002');
+  const [newPriority, setNewPriority] = useState<'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW'>('HIGH');
+  const [newDueDate, setNewDueDate] = useState(() => {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} 18:00:00`;
+  });
+  const [newShiftId, setNewShiftId] = useState('');
+
   // Business Rule: Department Head (e.g. Nguyễn Văn B) can only assign tasks to staff in their own department
   const assignableEmployees = React.useMemo(() => {
     if (!serverEmployees) return [];
@@ -90,16 +102,19 @@ export const DailyTasks: React.FC = () => {
 
   const assignableShifts = React.useMemo(() => {
     if (!serverShifts) return [];
-    if (isDeptHead && myDeptCode) {
-      return serverShifts.filter((s: any) => s.department_code === myDeptCode);
-    }
-    return serverShifts;
-  }, [serverShifts, isDeptHead, myDeptCode]);
+    const baseShifts = (
+      isDeptHead && myDeptCode
+        ? serverShifts.filter((s: any) => s.department_code === myDeptCode)
+        : serverShifts
+    )
+      .filter((s: any) => s.status !== 'CANCELLED')
+      .sort((a: any, b: any) => String(b.start_time || '').localeCompare(String(a.start_time || '')));
 
-  // Form state
-  const [newTitle, setNewTitle] = useState('');
-  const [newDescription, setNewDescription] = useState('');
-  const [newAssignedTo, setNewAssignedTo] = useState('EMP-DOC-002');
+    const staffShifts = newAssignedTo
+      ? baseShifts.filter((s: any) => s.staff_id === newAssignedTo)
+      : [];
+    return staffShifts.length > 0 ? staffShifts : baseShifts;
+  }, [serverShifts, isDeptHead, myDeptCode, newAssignedTo]);
 
   // Synchronize default assignee with first allowed staff
   React.useEffect(() => {
@@ -107,12 +122,10 @@ export const DailyTasks: React.FC = () => {
       const exists = assignableEmployees.some((e: any) => e.employee_code === newAssignedTo);
       if (!exists) {
         setNewAssignedTo(assignableEmployees[0].employee_code);
+        setNewShiftId('');
       }
     }
   }, [assignableEmployees]);
-  const [newPriority, setNewPriority] = useState<'URGENT' | 'HIGH' | 'NORMAL' | 'ROUTINE'>('HIGH');
-  const [newDueDate, setNewDueDate] = useState('2026-09-19 18:00:00');
-  const [newShiftId, setNewShiftId] = useState('');
 
   // Mutations
   const createTaskMutation = useMutation({
@@ -159,7 +172,7 @@ export const DailyTasks: React.FC = () => {
         assigned_by: taskItem.assigned_by || 'EMP-DOC-001',
         assigned_by_name: taskItem.assigned_by_name || t('tasks.attending_physician', 'Bác sĩ phụ trách'),
         shift_id: taskItem.shift_id,
-        shift_label: taskItem.shift_type ? `${t('shifts.morning', 'Ca')} ${taskItem.shift_type}` : t('attendance.emergency_icu_dept', 'Khoa Cấp Cứu / ICU'),
+        shift_label: taskItem.shift_type ? `${t('handovers.shift_prefix', 'Ca')} ${taskItem.shift_type}` : t('attendance.emergency_icu_dept', 'Khoa Cấp Cứu / ICU'),
         status: taskItem.status,
         priority: taskItem.priority || 'HIGH',
         due_date: taskItem.due_date ? taskItem.due_date.slice(0, 16) : t('tasks.during_shift', 'Trong ca trực'),
@@ -193,7 +206,7 @@ export const DailyTasks: React.FC = () => {
     initialPageSize: 100,
     accessors: {
       title: (tItem) => tItem.title,
-      priority: (tItem) => ({ URGENT: 0, HIGH: 1, NORMAL: 2, ROUTINE: 3 }[tItem.priority] ?? 9),
+      priority: (tItem) => ({ URGENT: 0, HIGH: 1, MEDIUM: 2, NORMAL: 2, LOW: 3, ROUTINE: 3 }[tItem.priority] ?? 9),
       assigned_to: (tItem) => tItem.assigned_to_name || tItem.assigned_to,
       shift_label: (tItem) => tItem.shift_label,
       due_date: (tItem) => tItem.due_date,
@@ -229,8 +242,10 @@ export const DailyTasks: React.FC = () => {
         return <span className="wd-badge-urgent">{t('tasks.priority_urgent', 'Khẩn Cấp')}</span>;
       case 'HIGH':
         return <span className="wd-badge-warning">{t('tasks.priority_high', 'Ưu Tiên Cao')}</span>;
+      case 'MEDIUM':
       case 'NORMAL':
         return <span className="wd-badge-neutral">{t('tasks.priority_medium', 'Bình Thường')}</span>;
+      case 'LOW':
       case 'ROUTINE':
         return <span className="wd-badge-neutral">{t('tasks.priority_routine', 'Định Kỳ')}</span>;
     }
@@ -607,7 +622,10 @@ export const DailyTasks: React.FC = () => {
                 <select
                   aria-label={t('tasks.assignee', 'Cán Bộ Phân Công')}
                   value={newAssignedTo}
-                  onChange={(e) => setNewAssignedTo(e.target.value)}
+                  onChange={(e) => {
+                    setNewAssignedTo(e.target.value);
+                    setNewShiftId('');
+                  }}
                   className="wd-select w-100"
                 >
                   {assignableEmployees && assignableEmployees.length > 0 ? (
@@ -631,8 +649,8 @@ export const DailyTasks: React.FC = () => {
                 >
                   <option value="URGENT">{t('tasks.priority_urgent', 'Khẩn Cấp')}</option>
                   <option value="HIGH">{t('tasks.priority_high', 'Ưu Tiên Cao')}</option>
-                  <option value="NORMAL">{t('tasks.priority_medium', 'Bình Thường')}</option>
-                  <option value="ROUTINE">{t('tasks.priority_routine_shift', 'Định Kỳ Ca')}</option>
+                  <option value="MEDIUM">{t('tasks.priority_medium', 'Bình Thường')}</option>
+                  <option value="LOW">{t('tasks.priority_routine_shift', 'Định Kỳ Ca')}</option>
                 </select>
               </Col>
             </Row>
@@ -642,14 +660,23 @@ export const DailyTasks: React.FC = () => {
               <select
                 aria-label={t('tasks.modal_shift', 'Ca Trực Phụ Trách')}
                 value={newShiftId}
-                onChange={(e) => setNewShiftId(e.target.value)}
+                onChange={(e) => {
+                  const chosenId = e.target.value;
+                  setNewShiftId(chosenId);
+                  if (chosenId) {
+                    const chosenShift = assignableShifts.find((s: any) => s.id === chosenId);
+                    if (chosenShift?.end_time) {
+                      setNewDueDate(String(chosenShift.end_time).replace('T', ' ').slice(0, 19));
+                    }
+                  }
+                }}
                 className="wd-select w-100"
               >
                 <option value="">{t('tasks.modal_no_shift', '-- Không chỉ định / Chung trong ngày --')}</option>
                 {assignableShifts && assignableShifts.length > 0 ? (
                   assignableShifts.map((s: any) => (
                     <option key={s.id} value={s.id}>
-                      {s.department_name || s.department_code} - {t('shifts.morning', 'Ca')} {s.shift_type} ({s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)})
+                      {s.start_time?.slice(0, 10)} | {s.staff_name || s.staff_id} | {t('handovers.shift_prefix', 'Ca')} {s.shift_type}: {s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)}
                     </option>
                   ))
                 ) : null}

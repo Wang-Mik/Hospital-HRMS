@@ -58,7 +58,7 @@ export const ShiftHandovers: React.FC = () => {
   const [successToast, setSuccessToast] = useState<string | null>(null);
 
   // Create Form State
-  const defaultDeptCode = user?.department_code || 'DEP-CC-HSTC';
+  const defaultDeptCode = user?.department_code || 'DEP-HSTC';
   const [departmentCode, setDepartmentCode] = useState(defaultDeptCode);
   const [outgoingShiftId, setOutgoingShiftId] = useState('');
   const [incomingShiftId, setIncomingShiftId] = useState('');
@@ -226,23 +226,21 @@ export const ShiftHandovers: React.FC = () => {
       }
 
       return true;
-    })
-    .sort((a, b) => {
-      const aPending = a.status === 'PENDING_SIGNATURE' ? 0 : 1;
-      const bPending = b.status === 'PENDING_SIGNATURE' ? 0 : 1;
-      if (aPending !== bPending) return aPending - bPending;
-      return String(b.created_at || '').localeCompare(String(a.created_at || ''));
     });
 
   const handoverTable = useTableControls(filteredHandovers, {
+    initialSortKey: 'created_at',
+    initialSortDir: 'desc',
     initialPageSize: 100,
     accessors: {
-      id: (h) => h.id,
       department: (h) => h.department_name || h.department_code || '',
       doc_type: (h) => h.doc_type,
       staff: (h) => h.logged_by_name || h.logged_by || '',
       status: (h) => (h.status === 'PENDING_SIGNATURE' ? '0_PENDING' : h.status),
-      created_at: (h) => h.created_at || ''
+      created_at: (h) => {
+        const ts = h.created_at ? new Date(h.created_at).getTime() : 0;
+        return Number.isFinite(ts) ? ts : 0;
+      }
     }
   });
 
@@ -841,7 +839,10 @@ export const ShiftHandovers: React.FC = () => {
                   required
                   aria-label={t('nav.department', 'Khoa / Phòng Trực')}
                   value={departmentCode}
-                  onChange={(e) => setDepartmentCode(e.target.value)}
+                  onChange={(e) => {
+                    setDepartmentCode(e.target.value);
+                    setOutgoingShiftId('');
+                  }}
                   disabled={user?.role === 'DEPARTMENT_HEAD'}
                   className="wd-select w-100"
                 >
@@ -864,11 +865,15 @@ export const ShiftHandovers: React.FC = () => {
                   className="wd-select w-100"
                 >
                   <option value="">{t('handovers.select_shift_placeholder', '-- Chọn ca trực bàn giao --')}</option>
-                  {serverShifts?.map((s: any) => (
-                    <option key={s.id} value={s.id}>
-                      {s.department_name || s.department_code} - {t('handovers.shift_prefix', 'Ca')} {s.shift_type} : {s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)}
-                    </option>
-                  ))}
+                  {(serverShifts || [])
+                    .filter((s: any) => !departmentCode || s.department_code === departmentCode)
+                    .filter((s: any) => s.status !== 'CANCELLED')
+                    .sort((a: any, b: any) => String(b.start_time || '').localeCompare(String(a.start_time || '')))
+                    .map((s: any) => (
+                      <option key={s.id} value={s.id}>
+                        {s.start_time?.slice(0, 10)} | {s.staff_name || s.staff_id} | {t('handovers.shift_prefix', 'Ca')} {s.shift_type}: {s.start_time?.slice(11, 16)} - {s.end_time?.slice(11, 16)}
+                      </option>
+                    ))}
                 </select>
               </Col>
 
