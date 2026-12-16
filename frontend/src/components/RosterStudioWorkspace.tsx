@@ -785,6 +785,16 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     );
   };
 
+  const calendarTargetStaffId =
+    createTab === 'SINGLE'
+      ? createForm.staff_id
+      : createTab === 'BATCH'
+      ? batchForm.staff_id
+      : selectedStaffForRotate[0] || resolvedDefaultStaff;
+  const calendarTargetHref = calendarTargetStaffId
+    ? `/shifts?staffId=${encodeURIComponent(calendarTargetStaffId)}`
+    : '/shifts';
+
   return (
     <div className={isModalMode ? '' : 'wd-card p-3'}>
       {/* Mode Tab Bar */}
@@ -850,7 +860,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
 
         {!isModalMode && (
           <Link
-            to="/shifts"
+            to={calendarTargetHref}
             className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1.5 text-decoration-none"
           >
             <Calendar size={14} />
@@ -923,7 +933,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
               <span>{formSuccess}</span>
             </div>
             {!isModalMode && (
-              <Link to="/shifts" className="fw-semibold text-success text-decoration-underline">
+              <Link to={calendarTargetHref} className="fw-semibold text-success text-decoration-underline">
                 {t('roster.studio.view_on_calendar')}
               </Link>
             )}

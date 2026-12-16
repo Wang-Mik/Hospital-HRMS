@@ -29,7 +29,7 @@ import {
   AlertTriangle,
   ShieldAlert
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shiftApi } from '../api/shiftApi';
 import { surgeDispatchApi } from '../api/surgeDispatchApi';
@@ -238,6 +238,8 @@ export const ShiftRostering: React.FC = () => {
     [t]
   );
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const queryStaffId = searchParams.get('staffId');
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
 
@@ -264,9 +266,15 @@ export const ShiftRostering: React.FC = () => {
   const [isSavingDelegate, setIsSavingDelegate] = useState<boolean>(false);
   const [isApprovingPending, setIsApprovingPending] = useState<boolean>(false);
 
-  // 1. Staff selection: default to logged-in user or doctor EMP-DOC-001
-  const defaultStaffId = user?.employee_code || 'EMP-DOC-001';
+  // 1. Staff selection: default to ?staffId query param, logged-in user, or doctor EMP-DOC-001
+  const defaultStaffId = queryStaffId || user?.employee_code || 'EMP-DOC-001';
   const [selectedStaffId, setSelectedStaffId] = useState<string>(defaultStaffId);
+
+  useEffect(() => {
+    if (queryStaffId) {
+      setSelectedStaffId(queryStaffId);
+    }
+  }, [queryStaffId]);
 
   // 2. View Mode: 'WEEK' | 'MONTH' | 'AGENDA'
   const [viewMode, setViewMode] = useState<'WEEK' | 'MONTH' | 'AGENDA'>('WEEK');
@@ -355,6 +363,47 @@ export const ShiftRostering: React.FC = () => {
     queryFn: () => departmentApi.getAll(),
     staleTime: 60000
   });
+
+  // Group staff dropdown options by department (current user's department first)
+  const staffByDepartment = useMemo(() => {
+    const deptNameByCode = new Map(
+      serverDepartments.map((d) => [d.department_code, d.name])
+    );
+    const groups = new Map<string, { code: string; name: string; staff: any[] }>();
+    for (const emp of employees) {
+      const code = emp.department_code || 'OTHER';
+      const name = deptNameByCode.get(code) || code;
+      if (!groups.has(code)) {
+        groups.set(code, { code, name, staff: [] });
+      }
+      groups.get(code)!.staff.push(emp);
+    }
+    const rolePriority: Record<string, number> = {
+      DEPARTMENT_HEAD: 1,
+      CHIEF_NURSE: 2,
+      DOCTOR: 3,
+      NURSE: 4,
+      TECHNICIAN: 5
+    };
+    return Array.from(groups.values())
+      .map((g) => ({
+        ...g,
+        staff: [...g.staff].sort((a, b) => {
+          const pa = rolePriority[a.role] || 9;
+          const pb = rolePriority[b.role] || 9;
+          if (pa !== pb) return pa - pb;
+          return `${a.last_name || ''} ${a.first_name || ''}`.localeCompare(
+            `${b.last_name || ''} ${b.first_name || ''}`,
+            'vi'
+          );
+        })
+      }))
+      .sort((a, b) => {
+        if (a.code === userDeptCode) return -1;
+        if (b.code === userDeptCode) return 1;
+        return a.name.localeCompare(b.name, 'vi');
+      });
+  }, [employees, serverDepartments, userDeptCode]);
 
   // Selected Staff Details
   const selectedStaff = useMemo(() => {
@@ -934,59 +983,32 @@ export const ShiftRostering: React.FC = () => {
 
         {/* Right: Staff Switcher Dropdown, View Mode Segmented Switcher, Clock-in Link */}
         <div className="gcal-topbar-right">
-          {/* Staff Switcher Dropdown */}
+          {/* Staff Switcher Dropdown grouped by Department */}
           <select
             aria-label={t('shifts.cal_select_staff_aria')}
             value={selectedStaffId}
             onChange={(e) => setSelectedStaffId(e.target.value)}
             className="gcal-select"
-            style={{ maxWidth: '240px' }}
+            style={{ maxWidth: '260px' }}
           >
-            <optgroup label={t('shifts.cal_group_doctors')}>
-              {employees
-                .filter((e) => e.role === 'DOCTOR' || e.role === 'DEPARTMENT_HEAD')
-                .map((emp) => (
+            {staffByDepartment.map((deptGroup) => (
+              <optgroup key={deptGroup.code} label={deptGroup.name}>
+                {deptGroup.staff.map((emp) => (
                   <option key={emp.employee_code} value={emp.employee_code}>
-                    {formatClinicalName(lang === 'vi' ? `${emp.last_name} ${emp.first_name}` : `${emp.first_name} ${emp.last_name}`, {
-                      prefix: (emp as any).clinical_title_prefix,
-                      role: emp.role,
-                      degreeLevel: (emp as any).highest_degree_level,
-                      lang
-                    })}{' '}
+                    {formatClinicalName(
+                      lang === 'vi' ? `${emp.last_name} ${emp.first_name}` : `${emp.first_name} ${emp.last_name}`,
+                      {
+                        prefix: (emp as any).clinical_title_prefix,
+                        role: emp.role,
+                        degreeLevel: (emp as any).highest_degree_level,
+                        lang
+                      }
+                    )}{' '}
                     ({emp.employee_code})
                   </option>
                 ))}
-            </optgroup>
-            <optgroup label={t('shifts.cal_group_nurses')}>
-              {employees
-                .filter((e) => e.role === 'NURSE' || e.role === 'CHIEF_NURSE')
-                .map((emp) => (
-                  <option key={emp.employee_code} value={emp.employee_code}>
-                    {formatClinicalName(lang === 'vi' ? `${emp.last_name} ${emp.first_name}` : `${emp.first_name} ${emp.last_name}`, {
-                      prefix: (emp as any).clinical_title_prefix,
-                      role: emp.role,
-                      degreeLevel: (emp as any).highest_degree_level,
-                      lang
-                    })}{' '}
-                    ({emp.employee_code})
-                  </option>
-                ))}
-            </optgroup>
-            <optgroup label={t('shifts.cal_group_others')}>
-              {employees
-                .filter((e) => e.role !== 'DOCTOR' && e.role !== 'DEPARTMENT_HEAD' && e.role !== 'NURSE' && e.role !== 'CHIEF_NURSE')
-                .map((emp) => (
-                  <option key={emp.employee_code} value={emp.employee_code}>
-                    {formatClinicalName(lang === 'vi' ? `${emp.last_name} ${emp.first_name}` : `${emp.first_name} ${emp.last_name}`, {
-                      prefix: (emp as any).clinical_title_prefix,
-                      role: emp.role,
-                      degreeLevel: (emp as any).highest_degree_level,
-                      lang
-                    })}{' '}
-                    ({emp.employee_code})
-                  </option>
-                ))}
-            </optgroup>
+              </optgroup>
+            ))}
           </select>
 
           {/* View Mode Segmented Switcher */}
