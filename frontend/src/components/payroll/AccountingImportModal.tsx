@@ -134,9 +134,28 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
     setSourceFilename(file.name);
     const reader = new FileReader();
     reader.onload = (ev) => {
-      setRawText(String(ev.target?.result || ''));
+      const buf = ev.target?.result;
+      if (buf instanceof ArrayBuffer) {
+        const bytes = new Uint8Array(buf);
+        let decoded = '';
+        if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+          decoded = new TextDecoder('utf-16le').decode(bytes.subarray(2));
+        } else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+          decoded = new TextDecoder('utf-16be').decode(bytes.subarray(2));
+        } else {
+          decoded = new TextDecoder('utf-8').decode(bytes);
+        }
+        setRawText(decoded);
+      } else {
+        setRawText(String(buf || ''));
+      }
     };
-    reader.readAsText(file, 'utf-8');
+    if (typeof reader.readAsArrayBuffer === 'function') {
+      reader.readAsArrayBuffer(file);
+    } else {
+      reader.readAsText(file, 'utf-8');
+    }
+    e.target.value = '';
   };
 
   const formatVnd = (val: number) =>
@@ -270,6 +289,12 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
             {previewAnalysis.unknownIds.length > 0 && (
               <div>{t('payroll.import.unknown_ids')} {previewAnalysis.unknownIds.join(', ')}</div>
             )}
+          </Alert>
+        )}
+
+        {parsed.rows.length > 0 && parsed.sourceKind === 'TIMESHEET' && (
+          <Alert variant="info" className="small py-2 mb-3">
+            {t('payroll.import.timesheet_auto_note')}
           </Alert>
         )}
 

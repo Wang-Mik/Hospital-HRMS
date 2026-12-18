@@ -2324,6 +2324,7 @@ export const translations = {
     'payroll.import.submitting': 'Đang nhập dữ liệu...',
     'payroll.import.btn_confirm_prefix': 'Xác Nhận Nhập',
     'payroll.import.btn_confirm_suffix': 'Phiếu Lương',
+    'payroll.import.timesheet_auto_note': 'Đã nhận diện Bảng tổng hợp công trực & KPI -- hệ thống tự động quy đổi giờ công, ca đêm (+30%), vượt trực (150%), trực 24/24, thưởng KPI và khấu trừ BHXH (10,5%) / thuế TNCN thành phiếu lương.',
 
     // SurgeDispatchModal
     'surge.modal.default_reason': 'Bổ sung nhân lực trực tăng cường và bù đắp thiếu hụt ca lâm sàng',
@@ -5557,6 +5558,7 @@ export const translations = {
     'payroll.import.submitting': 'Importing data...',
     'payroll.import.btn_confirm_prefix': 'Confirm Import of',
     'payroll.import.btn_confirm_suffix': 'Payslips',
+    'payroll.import.timesheet_auto_note': 'Timesheet & KPI summary CSV detected -- automatically converting work hours, night shifts (+30%), overtime (150%), 24h on-call, KPI bonus, and SI (10.5%) / PIT deductions into payslips.',
 
     // SurgeDispatchModal
     'surge.modal.default_reason': 'Clinical surge staffing reinforcement and urgent shift gap coverage',
