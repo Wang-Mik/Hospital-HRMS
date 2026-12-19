@@ -1,5 +1,6 @@
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -11,6 +12,14 @@ const dbHost = process.env.DB_HOST || 'localhost';
 const isCloudSsl =
   process.env.DB_SSL === 'true' ||
   /tidbcloud\.com|aivencloud\.com|clever-cloud\.com|psdb\.cloud/i.test(dbHost);
+const dbSslCaPath = process.env.DB_SSL_CA;
+const dbSslOptions = isCloudSsl
+  ? {
+      minVersion: 'TLSv1.2',
+      rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
+      ...(dbSslCaPath ? { ca: fs.readFileSync(path.resolve(dbSslCaPath), 'utf8') } : {})
+    }
+  : undefined;
 
 /**
  * MySQL Connection Pool Configuration for HRMS Application
@@ -28,7 +37,7 @@ const pool = mysql.createPool({
   keepAliveInitialDelay: 0,
   charset: 'utf8mb4',
   dateStrings: true,
-  ...(isCloudSsl ? { ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: false } } : {})
+  ...(dbSslOptions ? { ssl: dbSslOptions } : {})
 });
 
 /**

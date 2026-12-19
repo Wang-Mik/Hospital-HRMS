@@ -1,6 +1,19 @@
 import hrService from '../services/hrService.js';
+import recognitionService from '../services/recognitionService.js';
 
 export const hrController = {
+  async listRecognitionNominations(req, res) {
+    try { return res.json({ success: true, data: await recognitionService.list(req.query, req.user) }); }
+    catch (error) { return res.status(error.statusCode || 500).json({ success: false, message: error.message }); }
+  },
+  async createRecognitionNomination(req, res) {
+    try { return res.status(201).json({ success: true, data: await recognitionService.nominate(req.body, { ...(req.user || {}), ip: req.ip }) }); }
+    catch (error) { return res.status(error.statusCode || 400).json({ success: false, message: error.message }); }
+  },
+  async decideRecognitionNomination(req, res) {
+    try { return res.json({ success: true, data: await recognitionService.decide(req.params.id, req.body, { ...(req.user || {}), ip: req.ip }) }); }
+    catch (error) { return res.status(error.statusCode || 400).json({ success: false, message: error.message }); }
+  },
   /**
    * GET /api/hr/contracts
    */

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import pool from '../db.js';
 import { buildClinicalTitlePrefix } from './surgeIntelligenceService.js';
+import auditService from './auditService.js';
 
 export const employeeService = {
   /**
@@ -36,13 +37,16 @@ export const employeeService = {
         d.name AS department_name,
         e.role,
         e.specialty,
+        e.academic_title,
+        e.job_category_code,
+        e.professional_scope,
         e.hire_date,
         e.status,
         (
           SELECT ad.degree_level
           FROM Academic_Degrees ad
           WHERE ad.staff_id = e.employee_code
-          ORDER BY FIELD(ad.degree_level, 'PHD', 'SPECIALIST_2', 'SPECIALIST_1', 'MASTER', 'BACHELOR', 'ASSOCIATE') ASC
+          ORDER BY FIELD(ad.degree_level, 'DOCTORATE', 'SPECIALIST_2', 'SPECIALIST_1', 'MASTER', 'BACHELOR', 'COLLEGE', 'OTHER') ASC
           LIMIT 1
         ) AS highest_degree_level,
         e.created_at,
@@ -121,13 +125,16 @@ export const employeeService = {
         d.name AS department_name,
         e.role,
         e.specialty,
+        e.academic_title,
+        e.job_category_code,
+        e.professional_scope,
         e.hire_date,
         e.status,
         (
           SELECT ad.degree_level
           FROM Academic_Degrees ad
           WHERE ad.staff_id = e.employee_code
-          ORDER BY FIELD(ad.degree_level, 'PHD', 'SPECIALIST_2', 'SPECIALIST_1', 'MASTER', 'BACHELOR', 'ASSOCIATE') ASC
+          ORDER BY FIELD(ad.degree_level, 'DOCTORATE', 'SPECIALIST_2', 'SPECIALIST_1', 'MASTER', 'BACHELOR', 'COLLEGE', 'OTHER') ASC
           LIMIT 1
         ) AS highest_degree_level,
         e.created_at,
@@ -188,6 +195,10 @@ export const employeeService = {
       department_id = null,
       role = 'STAFF',
       specialty = null,
+      academic_title = null,
+      job_category_code = null,
+      professional_scope = null,
+      academic_degree = null,
       hire_date = null,
       status = 'ACTIVE',
       medical_licenses = []
@@ -238,8 +249,9 @@ export const employeeService = {
       // Insert employee
       const insertSql = `
         INSERT INTO Employees (
-          employee_code, first_name, last_name, email, phone, department_code, role, specialty, hire_date, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          employee_code, first_name, last_name, email, phone, department_code, role, specialty,
+          academic_title, job_category_code, professional_scope, hire_date, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
 
       const [insertResult] = await connection.execute(insertSql, [
@@ -251,12 +263,23 @@ export const employeeService = {
         resolvedDeptCode,
         role,
         specialty,
+        academic_title,
+        job_category_code,
+        professional_scope,
         hire_date,
         status
       ]);
 
       const newEmployeeId = insertResult.insertId;
       const insertedLicenses = [];
+
+      if (academic_degree?.degree_level && academic_degree.degree_name && academic_degree.institution_name && academic_degree.graduation_year) {
+        await connection.execute(
+          `INSERT INTO Academic_Degrees (id, staff_id, degree_level, degree_name, institution_name, graduation_year)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [randomUUID(), employee_code, academic_degree.degree_level, academic_degree.degree_name, academic_degree.institution_name, Number(academic_degree.graduation_year)]
+        );
+      }
 
       if (Array.isArray(medical_licenses) && medical_licenses.length > 0) {
         const insertLicSql = `
@@ -300,6 +323,9 @@ export const employeeService = {
         department_id: resolvedDeptId,
         role,
         specialty,
+        academic_title,
+        job_category_code,
+        professional_scope,
         hire_date,
         status,
         medical_licenses: insertedLicenses
@@ -477,6 +503,9 @@ export const employeeService = {
         l.expiration_date,
         DATEDIFF(l.expiration_date, CURDATE()) AS days_until_expiry,
         l.verification_status,
+        l.specialty_code,
+        l.department_scope_json,
+        l.scope_verified,
         l.document_url,
         l.notes,
         l.created_at,
@@ -518,6 +547,9 @@ export const employeeService = {
       issue_date,
       expiration_date,
       verification_status = 'VERIFIED',
+      specialty_code = null,
+      department_scope_json = null,
+      scope_verified = false,
       document_url = null,
       notes = null
     } = data;
@@ -535,8 +567,8 @@ export const employeeService = {
     }
 
     const [result] = await pool.query(
-      `INSERT INTO Medical_Licenses (employee_id, license_type, license_number, issuing_authority, issue_date, expiration_date, verification_status, document_url, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO Medical_Licenses (employee_id, license_type, license_number, issuing_authority, issue_date, expiration_date, verification_status, specialty_code, department_scope_json, scope_verified, document_url, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         targetEmpId,
         license_type,
@@ -545,6 +577,9 @@ export const employeeService = {
         issue_date || new Date().toISOString().slice(0, 10),
         expiration_date,
         verification_status,
+        specialty_code,
+        department_scope_json ? JSON.stringify(department_scope_json) : null,
+        Boolean(scope_verified),
         document_url,
         notes
       ]
@@ -597,6 +632,28 @@ export const employeeService = {
     return rows[0] || null;
   },
 
+  async updateLicenseScope(licenseId, { specialty_code, department_scope_json, verified = false }, actor = {}) {
+    if (!specialty_code || !Array.isArray(department_scope_json) || department_scope_json.length === 0 || department_scope_json.some((value) => !String(value || '').trim())) {
+      const error = new Error('Cần ghi rõ chuyên khoa/phạm vi giấy phép và ít nhất một khoa/phòng được phép hành nghề.');
+      error.statusCode = 400;
+      throw error;
+    }
+    const [beforeRows] = await pool.query('SELECT id, specialty_code, department_scope_json, scope_verified, verification_status FROM Medical_Licenses WHERE id = ? LIMIT 1', [licenseId]);
+    if (!beforeRows.length) { const error = new Error('Không tìm thấy giấy phép hành nghề.'); error.statusCode = 404; throw error; }
+    await pool.execute(
+      `UPDATE Medical_Licenses SET specialty_code = ?, department_scope_json = ?, scope_verified = ?,
+         verification_status = CASE WHEN verification_status IN ('PENDING','VERIFIED') THEN IF(? = TRUE, 'VERIFIED', 'PENDING') ELSE verification_status END,
+         updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [String(specialty_code).trim(), JSON.stringify([...new Set(department_scope_json.map((value) => String(value).trim()))]), Boolean(verified), Boolean(verified), licenseId]
+    );
+    const [rows] = await pool.query(
+      `SELECT l.*, e.employee_code AS staff_code, CONCAT(e.last_name, ' ', e.first_name) AS staff_name
+       FROM Medical_Licenses l JOIN Employees e ON e.id = l.employee_id WHERE l.id = ?`, [licenseId]
+    );
+    await auditService.logAudit({ actor_id: actor.employee_code, actor_name: actor.name, action: 'VERIFY_LICENSE_SCOPE', resource_type: 'Medical_Licenses', resource_id: licenseId, old_values: beforeRows[0], new_values: { specialty_code, department_scope_json, scope_verified: Boolean(verified), verification_status: verified ? 'VERIFIED' : 'PENDING' }, ip_address: actor.ip });
+    return rows[0];
+  },
+
   /**
    * Full HR Admin update for an employee - unlocks all fields
    */
@@ -627,6 +684,9 @@ export const employeeService = {
       'department_code',
       'role',
       'specialty',
+      'academic_title',
+      'job_category_code',
+      'professional_scope',
       'hire_date',
       'status'
     ];

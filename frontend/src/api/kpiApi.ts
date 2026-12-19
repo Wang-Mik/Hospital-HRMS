@@ -48,6 +48,7 @@ export interface MonthlyKpiRecord {
   total_kpi_score: number;
   final_score?: number;
   kpi_grade: string;
+  rule_version_id?: string | null;
   evaluation_notes?: string;
   evaluated_by?: string;
   status: 'DRAFT' | 'PENDING' | 'SUBMITTED' | 'APPROVED' | 'REVIEW_STALE';
@@ -106,6 +107,11 @@ export const kpiApi = {
     return res.data?.data || [];
   },
 
+  getMyKpiProgress: async (params: { start_date: string; end_date: string; group_by: 'DAY' | 'WEEK'; staff_id?: string }) => {
+    const res = await axiosClient.get('/kpi/my-progress', { params });
+    return res.data?.data || [];
+  },
+
   autoComputeMonthlyKpi: async (month: string, departmentCode?: string) => {
     const res = await axiosClient.post('/kpi/auto-compute', {
       month,
@@ -116,6 +122,26 @@ export const kpiApi = {
 
   saveKpiEvaluation: async (payload: EvaluateKpiPayload) => {
     const res = await axiosClient.post('/kpi/evaluate', payload);
+    return res.data?.data;
+  },
+
+  approveKpi: async (id: string) => {
+    const res = await axiosClient.patch(`/kpi/${id}/approve`);
+    return res.data?.data;
+  },
+
+  submitReview: async (payload: { kpi_id: string; employee_statement: string; evidence_json?: unknown }) => {
+    const res = await axiosClient.post('/kpi/reviews', payload);
+    return res.data?.data;
+  },
+
+  getReviews: async (params?: { staff_id?: string; kpi_id?: string }) => {
+    const res = await axiosClient.get('/kpi/reviews', { params });
+    return res.data?.data || [];
+  },
+
+  decideReview: async (reviewId: string, data: { status: 'ACCEPTED' | 'REJECTED'; reviewer_response: string }) => {
+    const res = await axiosClient.patch(`/kpi/reviews/${reviewId}`, data);
     return res.data?.data;
   }
 };

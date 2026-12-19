@@ -22,6 +22,15 @@ export const employeeBaseSchema = z.object({
   department_id: z.union([z.string().trim(), z.number().int()]).optional().nullable(),
   role: z.string().trim().optional().default('STAFF'),
   specialty: z.string().trim().optional().nullable(),
+  academic_title: z.string().trim().max(80).optional().nullable(),
+  job_category_code: z.string().trim().max(40).optional().nullable(),
+  professional_scope: z.string().trim().optional().nullable(),
+  academic_degree: z.object({
+    degree_level: z.enum(['COLLEGE', 'BACHELOR', 'MASTER', 'SPECIALIST_1', 'SPECIALIST_2', 'DOCTORATE', 'OTHER']),
+    degree_name: z.string().trim().min(1),
+    institution_name: z.string().trim().min(1),
+    graduation_year: z.coerce.number().int().min(1900).max(2200)
+  }).optional().nullable(),
   dob: z.string().trim().optional().nullable(),
   hire_date: z.string().trim().optional().nullable(),
   status: z.enum(['ACTIVE', 'INACTIVE', 'ON_LEAVE', 'TERMINATED']).optional().default('ACTIVE'),

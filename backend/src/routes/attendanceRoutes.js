@@ -2,8 +2,16 @@ import { Router } from 'express';
 import { attendanceController } from '../controllers/attendanceController.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { clockInSchema, clockOutSchema } from '../validations/attendanceValidation.js';
+import attendanceDeviceController from '../controllers/attendanceDeviceController.js';
+import { requireRole } from '../middlewares/authMiddleware.js';
+import { ROLE_GROUPS } from '../constants/roles.js';
 
 const router = Router();
+const hrOnly = requireRole(...ROLE_GROUPS.HR_OPERATIONS);
+
+router.get('/devices', hrOnly, attendanceDeviceController.list);
+router.post('/devices', hrOnly, attendanceDeviceController.register);
+router.patch('/devices/:id', hrOnly, attendanceDeviceController.update);
 
 /**
  * @swagger

@@ -31,7 +31,7 @@ export const shiftController = {
       status = 'SCHEDULED',
       requires_handover = true,
       allow_insufficient_rest = false,
-      allow_unverified_license = false
+      // License checks are server-enforced and cannot be bypassed by request data.
     } = req.body;
 
     // RBAC Scope Check: Hospital Admin, Department Head (within their department), or Delegated Ward Secretary
@@ -122,7 +122,6 @@ export const shiftController = {
         status,
         requires_handover,
         allow_insufficient_rest: Boolean(allow_insufficient_rest),
-        allow_unverified_license: Boolean(allow_unverified_license),
         approval_status: approvalStatus,
         submitted_by: req.user?.employee_code || staff_id
       });

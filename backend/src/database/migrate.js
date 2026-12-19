@@ -46,6 +46,13 @@ async function ensureIndex(connection, dbName, tableName, indexName, clause) {
 }
 
 async function applyIncrementalMigrations(connection, dbName) {
+  // Create additive workflow tables before ensuring columns on those tables.
+  const planV2Path = path.join(__dirname, '../migrations/20261218_hrms_plan_v2.sql');
+  if (fs.existsSync(planV2Path)) {
+    console.log('[Migration] Applying additive 20261218_hrms_plan_v2.sql tables...');
+    await connection.query(fs.readFileSync(planV2Path, 'utf8'));
+  }
+
   // Shifts runtime columns
   await ensureColumn(connection, dbName, 'Shifts', 'approval_status', "ENUM('DRAFT', 'PENDING_APPROVAL', 'APPROVED') NOT NULL DEFAULT 'APPROVED'");
   await ensureColumn(connection, dbName, 'Shifts', 'submitted_by', 'VARCHAR(50) NULL');
@@ -71,8 +78,23 @@ async function applyIncrementalMigrations(connection, dbName) {
   await ensureColumn(connection, dbName, 'Attendances', 'overrun_approved_at', 'DATETIME NULL');
   await ensureColumn(connection, dbName, 'Attendances', 'settled_run_id', 'VARCHAR(36) NULL');
   await ensureColumn(connection, dbName, 'Attendances', 'overtime_settled_run_id', 'VARCHAR(36) NULL');
+  await ensureColumn(connection, dbName, 'Attendances', 'source_device_id', 'VARCHAR(36) NULL');
+  await ensureColumn(connection, dbName, 'Attendances', 'source_event_id', 'VARCHAR(150) NULL');
   await ensureIndex(connection, dbName, 'Attendances', 'idx_att_settled_run', 'KEY `idx_att_settled_run` (`settled_run_id`)');
   await ensureIndex(connection, dbName, 'Attendances', 'idx_att_ot_settled_run', 'KEY `idx_att_ot_settled_run` (`overtime_settled_run_id`)');
+  await ensureIndex(connection, dbName, 'Attendances', 'uk_attendance_source_event', 'UNIQUE KEY `uk_attendance_source_event` (`source_device_id`,`source_event_id`)');
+  const [clockMethodRows] = await connection.query(
+    `SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+     WHERE LOWER(TABLE_SCHEMA) = LOWER(?) AND LOWER(TABLE_NAME) = 'attendances'
+       AND LOWER(COLUMN_NAME) = 'clock_in_method' LIMIT 1`, [dbName]
+  );
+  const clockMethodType = clockMethodRows[0]?.COLUMN_TYPE;
+  if (clockMethodType?.startsWith('enum(') && !clockMethodType.includes("'DEVICE_API'")) {
+    const enumValues = [...clockMethodType.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((match) => match[1]);
+    enumValues.push('DEVICE_API');
+    const enumSql = enumValues.map((value) => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`).join(', ');
+    await connection.query(`ALTER TABLE \`Attendances\` MODIFY COLUMN \`clock_in_method\` ENUM(${enumSql}) NOT NULL DEFAULT 'KIOSK_TERMINAL'`);
+  }
 
   // Pay_Rates increment columns
   await ensureColumn(connection, dbName, 'Pay_Rates', 'last_salary_increment_date', 'DATE NULL');
@@ -83,6 +105,10 @@ async function applyIncrementalMigrations(connection, dbName) {
 
   // Pay_Slips KPI bonus, deductions, import source & notes (sync older deployed schemas)
   await ensureColumn(connection, dbName, 'Pay_Slips', 'kpi_bonus', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'education_allowance', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'specialty_allowance', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'tenure_allowance', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'job_category_allowance', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
   await ensureColumn(connection, dbName, 'Pay_Slips', 'social_insurance', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
   await ensureColumn(connection, dbName, 'Pay_Slips', 'tax_deductions', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
   await ensureColumn(connection, dbName, 'Pay_Slips', 'other_deductions', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
@@ -112,6 +138,76 @@ async function applyIncrementalMigrations(connection, dbName) {
   );
   await ensureIndex(connection, dbName, 'Surge_Dispatches', 'uk_surge_active_dept', 'UNIQUE KEY `uk_surge_active_dept` (`active_dept_lock`)');
   await ensureIndex(connection, dbName, 'Surge_Dispatches', 'uk_surge_active_staff', 'UNIQUE KEY `uk_surge_active_staff` (`active_staff_lock`)');
+
+  // Hospital HRMS plan v2: additive fields and workflows, preserving existing rows/tables.
+  await ensureColumn(connection, dbName, 'Employees', 'academic_title', 'VARCHAR(80) NULL');
+  await ensureColumn(connection, dbName, 'Employees', 'job_category_code', 'VARCHAR(40) NULL');
+  await ensureColumn(connection, dbName, 'Employees', 'professional_scope', 'TEXT NULL');
+  await ensureColumn(connection, dbName, 'Employment_Contracts', 'annual_leave_days', 'DECIMAL(6,2) NULL');
+  await ensureColumn(connection, dbName, 'Medical_Licenses', 'specialty_code', 'VARCHAR(100) NULL');
+  await ensureColumn(connection, dbName, 'Medical_Licenses', 'department_scope_json', 'JSON NULL');
+  await ensureColumn(connection, dbName, 'Medical_Licenses', 'scope_verified', 'BOOLEAN NOT NULL DEFAULT FALSE');
+  await ensureColumn(connection, dbName, 'License_Renewal_Requests', 'document_url', 'VARCHAR(500) NULL');
+  await ensureColumn(connection, dbName, 'Attendance_Device_Registry', 'api_token_hash', 'CHAR(64) NULL');
+  await ensureColumn(connection, dbName, 'Attendance_Device_Registry', 'device_mappings_json', 'JSON NULL');
+  await ensureColumn(connection, dbName, 'Attendance_Device_Events', 'processing_note', 'VARCHAR(500) NULL');
+  await ensureColumn(connection, dbName, 'Attendance_Device_Events', 'processing_started_at', 'DATETIME NULL');
+  const [deviceEventStatusRows] = await connection.query(
+    `SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+     WHERE LOWER(TABLE_SCHEMA) = LOWER(?) AND LOWER(TABLE_NAME) = 'attendance_device_events'
+       AND LOWER(COLUMN_NAME) = 'processing_status' LIMIT 1`, [dbName]
+  );
+  const deviceEventStatusType = deviceEventStatusRows[0]?.COLUMN_TYPE;
+  if (deviceEventStatusType?.startsWith('enum(') && !deviceEventStatusType.includes("'PROCESSING'")) {
+    const enumValues = [...deviceEventStatusType.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((match) => match[1]);
+    enumValues.push('PROCESSING');
+    const enumSql = enumValues.map((value) => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`).join(', ');
+    await connection.query(`ALTER TABLE \`Attendance_Device_Events\` MODIFY COLUMN \`processing_status\` ENUM(${enumSql}) NOT NULL DEFAULT 'RECEIVED'`);
+  }
+  await ensureColumn(connection, dbName, 'Leave_Requests', 'supporting_data', 'JSON NULL');
+  await ensureColumn(connection, dbName, 'Monthly_KPIs', 'approved_by', 'VARCHAR(50) NULL');
+  await ensureColumn(connection, dbName, 'Monthly_KPIs', 'approved_at', 'DATETIME NULL');
+  await ensureColumn(connection, dbName, 'Shifts', 'replacement_for_shift_id', 'VARCHAR(36) NULL');
+  await ensureIndex(connection, dbName, 'Shifts', 'uk_shifts_replacement_for_shift', 'UNIQUE KEY `uk_shifts_replacement_for_shift` (`replacement_for_shift_id`)');
+  await ensureColumn(connection, dbName, 'Payroll_Runs', 'rule_snapshot', 'JSON NULL');
+  await ensureColumn(connection, dbName, 'Payroll_Runs', 'created_by', 'VARCHAR(50) NULL');
+  await ensureColumn(connection, dbName, 'Payroll_Runs', 'reconciliation_batch_id', 'VARCHAR(36) NULL');
+  await ensureColumn(connection, dbName, 'Payroll_Runs', 'run_kind', "VARCHAR(20) NOT NULL DEFAULT 'LEGACY'");
+  await ensureColumn(connection, dbName, 'Payroll_Runs', 'idempotency_key', 'CHAR(64) NULL');
+  await ensureIndex(connection, dbName, 'Payroll_Runs', 'uk_payroll_runs_idempotency_key', 'UNIQUE KEY `uk_payroll_runs_idempotency_key` (`idempotency_key`)');
+  await ensureIndex(connection, dbName, 'Payroll_Runs', 'uk_payroll_runs_reconciliation_batch', 'UNIQUE KEY `uk_payroll_runs_reconciliation_batch` (`reconciliation_batch_id`)');
+  await ensureColumn(connection, dbName, 'Monthly_KPIs', 'rule_version_id', 'VARCHAR(36) NULL');
+  await ensureColumn(connection, dbName, 'Leave_Requests', 'policy_snapshot', 'JSON NULL');
+  await ensureColumn(connection, dbName, 'Leave_Requests', 'coverage_status', 'VARCHAR(32) NULL');
+
+  const [leaveTypeRows] = await connection.query(
+    `SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+     WHERE LOWER(TABLE_SCHEMA) = LOWER(?) AND LOWER(TABLE_NAME) = 'leave_requests'
+       AND LOWER(COLUMN_NAME) = 'leave_type' LIMIT 1`,
+    [dbName]
+  );
+  const leaveColumnType = leaveTypeRows[0]?.COLUMN_TYPE;
+  if (leaveColumnType?.startsWith('enum(') && !leaveColumnType.includes("'PATERNITY'")) {
+    const enumValues = [...leaveColumnType.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((match) => match[1]);
+    enumValues.push('PATERNITY');
+    const enumSql = enumValues.map((value) => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`).join(', ');
+    await connection.query(`ALTER TABLE \`Leave_Requests\` MODIFY COLUMN \`leave_type\` ENUM(${enumSql}) NOT NULL DEFAULT 'ANNUAL'`);
+  }
+
+  await ensureColumn(connection, dbName, 'Leave_Balances', 'reserved_days', 'DECIMAL(6,2) NOT NULL DEFAULT 0.00');
+  const [leaveStatusRows] = await connection.query(
+    `SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+     WHERE LOWER(TABLE_SCHEMA) = LOWER(?) AND LOWER(TABLE_NAME) = 'leave_requests'
+       AND LOWER(COLUMN_NAME) = 'status' LIMIT 1`,
+    [dbName]
+  );
+  const leaveStatusType = leaveStatusRows[0]?.COLUMN_TYPE;
+  if (leaveStatusType?.startsWith('enum(') && !leaveStatusType.includes("'CANCELLED'")) {
+    const enumValues = [...leaveStatusType.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((match) => match[1]);
+    enumValues.push('CANCELLED');
+    const enumSql = enumValues.map((value) => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`).join(', ');
+    await connection.query(`ALTER TABLE \`Leave_Requests\` MODIFY COLUMN \`status\` ENUM(${enumSql}) NOT NULL DEFAULT 'PENDING'`);
+  }
 
   // Execute ENUM sync + backfill SQL file
   const upgradeSqlPath = path.join(__dirname, '../../migrations/20261204_advisor_feedback_upgrades.sql');

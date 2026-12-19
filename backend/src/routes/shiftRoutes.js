@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { shiftController } from '../controllers/shiftController.js';
-import { verifyToken, requireRole } from '../middlewares/authMiddleware.js';
+import { verifyToken, requireRole, requireClinicalDispatcher } from '../middlewares/authMiddleware.js';
 import { ROLE_GROUPS } from '../constants/roles.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import {
@@ -80,8 +80,8 @@ router.post('/batch', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_ADMIN_OPERA
 router.get('/departments/:code/delegate', verifyToken, shiftController.getDepartmentRosterDelegate);
 router.post('/departments/:code/delegate', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_APPROVERS), shiftController.setDepartmentRosterDelegate);
 router.post('/approve-batch', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_APPROVERS), shiftController.approveDepartmentShifts);
-router.get('/fill-gap/candidates', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_APPROVERS), shiftController.getFillGapCandidates);
-router.post('/fill-gap/dispatch', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_APPROVERS), shiftController.dispatchSurgeCover);
+router.get('/fill-gap/candidates', verifyToken, requireClinicalDispatcher, shiftController.getFillGapCandidates);
+router.post('/fill-gap/dispatch', verifyToken, requireClinicalDispatcher, shiftController.dispatchSurgeCover);
 router.get('/overrun/pending', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_APPROVERS), shiftController.getPendingOverrunShifts);
 router.post('/:id/overrun/approve', verifyToken, requireRole(...ROLE_GROUPS.ROSTER_APPROVERS), validateRequest({ body: approveOverrunSchema }), shiftController.approveShiftOverrun);
 router.post('/:id/overrun', verifyToken, requireRole(...ROLE_GROUPS.CLINICAL_STAFF), validateRequest({ body: recordOverrunSchema }), shiftController.recordShiftOverrun);

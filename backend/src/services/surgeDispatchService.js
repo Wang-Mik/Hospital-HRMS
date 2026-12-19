@@ -2,6 +2,7 @@ import pool from '../db.js';
 import { randomUUID } from 'crypto';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles.js';
 import { mapDbConcurrencyError } from '../utils/dbTx.js';
+import hrRuleService from './hrRuleService.js';
 import {
   SURGE_PLAYBOOKS,
   evaluateDonorDeptImpact,
@@ -49,6 +50,25 @@ function parseSnapshotArray(raw) {
     }
   }
   return [];
+}
+
+async function assertClinicalDispatcher(actor, departmentCode) {
+  if (actor?.role === 'CHIEF_NURSE' && (!actor.department_code || actor.department_code === departmentCode)) return;
+  if (!actor?.employee_code || !departmentCode) {
+    const error = new Error('Điều động chỉ dành cho Điều dưỡng trưởng hoặc người đang được phân công quản lý lịch trực.');
+    error.statusCode = 403;
+    throw error;
+  }
+  const [rows] = await pool.query(
+    `SELECT id FROM Department_Roster_Delegations
+     WHERE department_code = ? AND delegated_staff_id = ? AND is_active = TRUE LIMIT 1`,
+    [departmentCode, actor.employee_code]
+  );
+  if (!rows.length) {
+    const error = new Error('Bạn không có quyền điều động tại khoa này. Chỉ Điều dưỡng trưởng hoặc người được ủy quyền quản lý lịch trực mới được thao tác.');
+    error.statusCode = 403;
+    throw error;
+  }
 }
 
 function extractBusyStaffIdsFromDispatches(rows = []) {
@@ -246,6 +266,8 @@ export const surgeDispatchService = {
     const alertLevel = options.alert_level || 'LEVEL_1_SURGE';
     const allowCrossDepartment = isMultiResponderLevel(alertLevel);
     const dateStr = target_date || new Date().toISOString().slice(0, 10);
+    const activeLicenseRules = await hrRuleService.getEffective('LICENSE', dateStr);
+    const licenseBlockDays = Number(activeLicenseRules?.rules_json?.block_days_before_expiry ?? 30);
 
     // 1. Query staff who have an ON_CALL shift today or active clinical staff in department
     let sql = `
@@ -304,13 +326,16 @@ export const surgeDispatchService = {
 
     // 2. Query Medical Licenses verification, issue_date & expiration
     const licRes = await pool.query(
-      `SELECT employee_id, license_type, license_number, verification_status, issue_date, expiration_date 
+      `SELECT employee_id, license_type, license_number, verification_status, issue_date, expiration_date,
+              specialty_code, department_scope_json, scope_verified
        FROM Medical_Licenses`
     );
     const licenses = Array.isArray(licRes) && Array.isArray(licRes[0]) ? licRes[0] : [];
     const licenseMap = new Map();
     for (const lic of licenses || []) {
-      licenseMap.set(lic.employee_id, lic);
+      const employeeLicenses = licenseMap.get(lic.employee_id) || [];
+      employeeLicenses.push(lic);
+      licenseMap.set(lic.employee_id, employeeLicenses);
     }
 
     // 3. Query Night Shifts that ended in the last 24 hours (between NOW - 24h and NOW) to enforce Biological Rest Interval
@@ -353,7 +378,7 @@ export const surgeDispatchService = {
       const leaveRes = await pool.query(
         `SELECT staff_id, leave_type, start_date, end_date
          FROM Leave_Requests
-         WHERE status IN ('APPROVED', 'DEPT_APPROVED')
+         WHERE status IN ('PENDING', 'APPROVED', 'DEPT_APPROVED')
            AND start_date <= ? AND end_date >= ?`,
         [dateStr, dateStr]
       );
@@ -452,7 +477,23 @@ export const surgeDispatchService = {
       seenStaffCodes.add(staffCode);
 
       const fullName = `${emp.last_name || ''} ${emp.first_name || ''}`.trim();
-      const license = licenseMap.get(emp.emp_id);
+      const licenseOptions = licenseMap.get(emp.emp_id) || [];
+      const expiryThreshold = new Date(`${dateStr.slice(0, 10)}T00:00:00Z`);
+      expiryThreshold.setUTCDate(expiryThreshold.getUTCDate() + licenseBlockDays);
+      const licenseExpiry = (item) => item.expiration_date instanceof Date
+        ? item.expiration_date
+        : new Date(`${String(item.expiration_date || '').slice(0, 10)}T00:00:00Z`);
+      const license = licenseOptions.find((item) => {
+        if (item.verification_status !== 'VERIFIED' || !item.scope_verified || !item.expiration_date) return false;
+        if (licenseExpiry(item) <= expiryThreshold) return false;
+        if (!item.specialty_code || item.specialty_code !== emp.specialty) return false;
+        let scopes;
+        try { scopes = Array.isArray(item.department_scope_json) ? item.department_scope_json : JSON.parse(item.department_scope_json || 'null'); }
+        catch { return false; }
+        const targetDepartment = departmentCode && departmentCode !== 'ALL' ? departmentCode : emp.department_code;
+        if (!Array.isArray(scopes) || (!scopes.includes('*') && !scopes.includes(targetDepartment))) return false;
+        return true;
+      });
       const isResting = restingStaffSet.has(staffCode);
       const isBusySurge = busySurgeStaffSet.has(staffCode);
       const leaveRecord = onLeaveStaffMap.get(staffCode);
@@ -476,10 +517,9 @@ export const surgeDispatchService = {
       }
 
       // HARD CONSTRAINT 2: Legal Medical License verification & expiration
-      const isLicenseExpired =
-        license && license.expiration_date && new Date(license.expiration_date) < new Date(dateStr);
-      const isLicenseInvalid =
-        !license || license.verification_status !== 'VERIFIED' || isLicenseExpired;
+      const isLicenseExpired = licenseOptions.some((item) => item.expiration_date && licenseExpiry(item) <= expiryThreshold);
+      const hasScopeMismatch = licenseOptions.some((item) => item.verification_status === 'VERIFIED' && item.expiration_date && licenseExpiry(item) >= expiryThreshold && (!item.scope_verified || (item.specialty_code && item.specialty_code !== emp.specialty)));
+      const isLicenseInvalid = !license;
       if (
         isLicenseInvalid &&
         (emp.role === 'DOCTOR' ||
@@ -496,8 +536,10 @@ export const surgeDispatchService = {
           phone: emp.phone || '0908123456',
           gate_code: 'GATE_CCHN',
           exclusion_reason: isLicenseExpired
-            ? 'Chứng chỉ hành nghề đã hết hiệu lực, vi phạm Luật Khám bệnh chữa bệnh 2023.'
-            : 'Chứng chỉ hành nghề chưa được xác thực.'
+            ? `Chứng chỉ hành nghề đã hết hạn hoặc nằm trong cửa sổ chặn ${licenseBlockDays} ngày trước hạn.`
+            : hasScopeMismatch
+              ? 'Phạm vi hành nghề chưa được xác minh hoặc không phù hợp với chuyên khoa/khoa nhận.'
+              : 'Chưa có chứng chỉ hành nghề đã xác minh và phù hợp với phạm vi ca.'
         });
         continue;
       }
@@ -697,23 +739,8 @@ export const surgeDispatchService = {
       throw err;
     }
 
-    // RBAC Guard: Trưởng khoa / Bác sĩ chỉ được phép phát lệnh điều động cho chính khoa mình
-    const isHospitalCoordinator = hasAnyRole(actor, [
-      ...ROLE_GROUPS.EXECUTIVE,
-      ...ROLE_GROUPS.HR_TEAM,
-      ...ROLE_GROUPS.CLINICAL_QA
-    ]);
-    if (
-      !isHospitalCoordinator &&
-      actor.department_code &&
-      department_code !== actor.department_code
-    ) {
-      const err = new Error(
-        `Trưởng khoa / Cán bộ khoa ${actor.department_code} không có thẩm quyền tự ý điều động nhân lực cho khoa khác (${department_code}). Chỉ Ban Giám Đốc / Trực Lãnh Đạo Viện hoặc Phòng Nhân Sự mới được điều phối liên khoa.`
-      );
-      err.statusCode = 403;
-      throw err;
-    }
+    await assertClinicalDispatcher(actor, department_code);
+    const isHospitalCoordinator = actor.role === 'CHIEF_NURSE';
 
     return withDepartmentLock(department_code, async () => {
       // Pre-compute eligible candidate snapshot BEFORE opening TX connection
@@ -1689,11 +1716,9 @@ export const surgeDispatchService = {
       throw err;
     }
 
-    const isHospitalCoordinator = hasAnyRole(actor, [
-      ...ROLE_GROUPS.EXECUTIVE,
-      ...ROLE_GROUPS.HR_TEAM,
-      ...ROLE_GROUPS.CLINICAL_QA
-    ]);
+    const isHospitalCoordinator = actor.role === 'CHIEF_NURSE';
+    if (isHospitalCoordinator) await assertClinicalDispatcher(actor, dispatch.department_code);
+    else await assertClinicalDispatcher(actor, dispatch.department_code);
 
     if (!isHospitalCoordinator) {
       // Department Head / Chief Nurse -> send escalation request notification to Hospital Coordinators

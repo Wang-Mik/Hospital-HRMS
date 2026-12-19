@@ -8,6 +8,10 @@ export const payrollController = {
   async createPayrollRun(req, res) {
     const { start_date, end_date, status = 'DRAFT', attendance_cutoff_at = null } = req.body;
 
+    if (status !== 'DRAFT') {
+      return res.status(400).json({ success: false, message: 'Đợt lương mới phải bắt đầu ở trạng thái dự thảo; chỉ luồng đối soát kế toán mới tạo bảng lương chính thức.' });
+    }
+
     if (!start_date || !end_date) {
       return res.status(400).json({
         success: false,
@@ -236,6 +240,13 @@ export const payrollController = {
    * POST /api/payroll/runs/:id/import-slips
    */
   async importPaySlipsForRun(req, res) {
+    return res.status(409).json({
+      success: false,
+      code: 'PAYROLL_RECONCILIATION_REQUIRED',
+      message: 'Không nhập đè phiếu lương trực tiếp vào đợt lương. Kế toán cần nạp bảng vào Đối soát, nhân viên xác nhận và HR tạo đợt chính thức từ lô đã xác nhận.'
+    });
+
+    /* Legacy implementation retained temporarily for historical compatibility; route is intentionally closed. */
     const { id } = req.params;
     try {
       const actor = { ...(req.user || {}), ip: req.ip };
@@ -301,6 +312,13 @@ export const payrollController = {
    * POST /api/payroll/payslips
    */
   async createPaySlip(req, res) {
+    return res.status(409).json({
+      success: false,
+      code: 'PAYROLL_RECONCILIATION_REQUIRED',
+      message: 'Không tạo phiếu lương chính thức thủ công; hãy dùng luồng đối soát bảng lương kế toán.'
+    });
+
+    /* Legacy implementation retained temporarily; route is intentionally closed. */
     const { run_id, staff_id } = req.body;
 
     if (!run_id || !staff_id) {
@@ -525,7 +543,8 @@ export const payrollController = {
       const run = await payrollService.generatePayrollRunForPeriod(
         start_date,
         end_date,
-        attendance_cutoff_at
+        attendance_cutoff_at,
+        { ...(req.user || {}), ip: req.ip }
       );
       return res.status(201).json({
         success: true,

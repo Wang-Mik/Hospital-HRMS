@@ -13,46 +13,33 @@ import { useTranslation } from '../../i18n/useTranslation';
 interface AccountingImportModalProps {
   show: boolean;
   onHide: () => void;
-  runs: Array<{
-    id: string;
-    period_label: string;
-    status: string;
-  }>;
-  initialRunId?: string;
   onSuccess: (message: string) => void;
 }
 
 export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
   show,
   onHide,
-  runs,
-  initialRunId,
   onSuccess
 }) => {
   const { t, locale } = useTranslation();
   const queryClient = useQueryClient();
-  const editableRuns = useMemo(
-    () => runs.filter((r) => !['APPROVED', 'COMPLETED', 'CANCELLED'].includes(r.status)),
-    [runs]
-  );
-
-  const [selectedRunId, setSelectedRunId] = useState<string>('');
-  const [importMode, setImportMode] = useState<'UPSERT' | 'REPLACE_RUN_SLIPS'>('UPSERT');
-  const [slipStatus, setSlipStatus] = useState<'CALCULATED' | 'DRAFT'>('CALCULATED');
+  const monthStart = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  };
+  const monthEnd = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()).padStart(2, '0')}`;
+  };
+  const [periodStart, setPeriodStart] = useState(monthStart);
+  const [periodEnd, setPeriodEnd] = useState(monthEnd);
   const [rawText, setRawText] = useState<string>('');
   const [sourceFilename, setSourceFilename] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (show) {
-      setSubmitError(null);
-      if (initialRunId && editableRuns.some((r) => r.id === initialRunId)) {
-        setSelectedRunId(initialRunId);
-      } else if (editableRuns.length > 0 && !editableRuns.some((r) => r.id === selectedRunId)) {
-        setSelectedRunId(editableRuns[0].id);
-      }
-    }
-  }, [show, initialRunId, editableRuns, selectedRunId]);
+    if (show) setSubmitError(null);
+  }, [show]);
 
   const { data: employees } = useQuery({
     queryKey: ['employeesForPayrollImport'],
@@ -76,10 +63,7 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
     return map;
   }, [employees]);
 
-  const parsed = useMemo(
-    () => parseAccountingSpreadsheetText(rawText, slipStatus),
-    [rawText, slipStatus]
-  );
+  const parsed = useMemo(() => parseAccountingSpreadsheetText(rawText, 'CALCULATED'), [rawText]);
 
   const previewAnalysis = useMemo(() => {
     const seen = new Set<string>();
@@ -106,21 +90,20 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
   }, [parsed.rows, employeeMap]);
 
   const importMutation = useMutation({
-    mutationFn: () =>
-      payrollApi.importRunSlips(selectedRunId, {
-        mode: importMode,
-        source_filename: sourceFilename || 'manual_paste_or_csv',
-        slips: parsed.rows
-      }),
+    mutationFn: () => {
+      return payrollApi.createReconciliationBatch({
+        period_start: periodStart,
+        period_end: periodEnd,
+        rows: parsed.rows
+      });
+    },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['payrollRuns'] });
-      queryClient.invalidateQueries({ queryKey: ['runSlips', selectedRunId] });
       queryClient.invalidateQueries({ queryKey: ['payslips'] });
+      queryClient.invalidateQueries({ queryKey: ['payrollReconciliationBatches'] });
       setRawText('');
       setSourceFilename(null);
-      onSuccess(
-        `${t('payroll.import.success_prefix')} ${data?.imported_count || parsed.rows.length} ${t('payroll.import.success_mid')} ${selectedRunId}.`
-      );
+      onSuccess(`Đã tạo lô đối soát ${data?.id || ''}. Trạng thái: ${data?.status || 'ACCOUNTING_REVIEW'}; chưa tạo đợt trả lương.`);
       onHide();
     },
     onError: (err: any) => {
@@ -162,7 +145,9 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
     new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(val || 0);
 
   const hasBlockingErrors =
-    !selectedRunId ||
+    !periodStart ||
+    !periodEnd ||
+    periodStart > periodEnd ||
     parsed.rows.length === 0 ||
     parsed.errors.length > 0 ||
     previewAnalysis.duplicateIds.length > 0 ||
@@ -191,52 +176,18 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
           </Alert>
         )}
 
-        {editableRuns.length === 0 && (
-          <Alert variant="warning" className="small py-2 mb-3 d-flex align-items-center gap-2">
-            <AlertTriangle size={16} />
-            <span>
-              {t('payroll.import.no_runs')}
-            </span>
-          </Alert>
-        )}
+        <Alert variant="info" className="small py-2 mb-3">
+          Chọn kỳ và tải bảng lương kế toán. Hệ thống sẽ tự tạo bản đối chiếu nội bộ từ hợp đồng, công, nghỉ và cấu hình đã duyệt, rồi báo chênh lệch. Bản này không phải bảng lương chính thức.
+        </Alert>
 
         <Row className="g-3 mb-3">
-          <Col md={5}>
-            <label className="wd-label">{t('payroll.import.lbl_run')}</label>
-            <select
-              value={selectedRunId}
-              onChange={(e) => setSelectedRunId(e.target.value)}
-              className="wd-select w-100"
-              disabled={editableRuns.length === 0}
-            >
-              {editableRuns.map((run) => (
-                <option key={run.id} value={run.id}>
-                  {run.period_label} ({run.status})
-                </option>
-              ))}
-            </select>
+          <Col md={6}>
+            <label className="wd-label">Kỳ lương từ ngày</label>
+            <input type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} className="wd-input w-100" />
           </Col>
-          <Col md={4}>
-            <label className="wd-label">{t('payroll.import.lbl_mode')}</label>
-            <select
-              value={importMode}
-              onChange={(e) => setImportMode(e.target.value as 'UPSERT' | 'REPLACE_RUN_SLIPS')}
-              className="wd-select w-100"
-            >
-              <option value="UPSERT">{t('payroll.import.mode_upsert')}</option>
-              <option value="REPLACE_RUN_SLIPS">{t('payroll.import.mode_replace')}</option>
-            </select>
-          </Col>
-          <Col md={3}>
-            <label className="wd-label">{t('payroll.import.lbl_status')}</label>
-            <select
-              value={slipStatus}
-              onChange={(e) => setSlipStatus(e.target.value as 'CALCULATED' | 'DRAFT')}
-              className="wd-select w-100"
-            >
-              <option value="CALCULATED">{t('payroll.import.status_calc')}</option>
-              <option value="DRAFT">{t('payroll.import.status_draft')}</option>
-            </select>
+          <Col md={6}>
+            <label className="wd-label">Đến ngày</label>
+            <input type="date" value={periodEnd} min={periodStart} onChange={(event) => setPeriodEnd(event.target.value)} className="wd-input w-100" />
           </Col>
         </Row>
 
@@ -273,7 +224,7 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
           onChange={(e) => setRawText(e.target.value)}
         />
         <div className="text-muted mb-3" style={{ fontSize: '11.5px' }}>
-          {t('payroll.import.hint_rows')}
+          {t('payroll.import.hint_rows')} Dấu phân cách dấu phẩy, chấm phẩy và tab được tự nhận diện theo thiết lập vùng; file chỉ được đưa vào đối soát, chưa ghi đè phiếu lương.
         </div>
 
         {(parsed.errors.length > 0 ||
@@ -364,8 +315,8 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
             onClick={() => importMutation.mutate()}
           >
             {importMutation.isPending
-              ? t('payroll.import.submitting')
-              : `${t('payroll.import.btn_confirm_prefix')} ${parsed.rows.length} ${t('payroll.import.btn_confirm_suffix')}`}
+              ? 'Đang đối soát...'
+              : `Đưa ${parsed.rows.length} dòng vào đối soát`}
           </button>
         </div>
       </Modal.Footer>

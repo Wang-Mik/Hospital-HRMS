@@ -3,6 +3,7 @@ import healthRoutes from './healthRoutes.js';
 import employeeRoutes from './employeeRoutes.js';
 import shiftRoutes from './shiftRoutes.js';
 import attendanceRoutes from './attendanceRoutes.js';
+import attendanceDeviceRoutes from './attendanceDeviceRoutes.js';
 import leaveRoutes from './leaveRoutes.js';
 import leaveBalanceRoutes from './leaveBalanceRoutes.js';
 import payrollRoutes from './payrollRoutes.js';
@@ -17,6 +18,7 @@ import hrRoutes from './hrRoutes.js';
 import surgeDispatchRoutes from './surgeDispatchRoutes.js';
 import { employeeController } from '../controllers/employeeController.js';
 import { verifyToken, requireRole } from '../middlewares/authMiddleware.js';
+import { ROLE_GROUPS } from '../constants/roles.js';
 
 const router = Router();
 
@@ -27,10 +29,10 @@ router.use('/api/v1/auth', authRoutes);
 
 // Protected Clinical & Operational Routes (Requiring Valid JWT Token)
 // Licenses Direct Routes
-router.get('/api/licenses', verifyToken, employeeController.getAllLicenses);
-router.post('/api/licenses', verifyToken, employeeController.createLicense);
-router.get('/api/v1/licenses', verifyToken, employeeController.getAllLicenses);
-router.post('/api/v1/licenses', verifyToken, employeeController.createLicense);
+router.get('/api/licenses', verifyToken, requireRole(...ROLE_GROUPS.HR_OPERATIONS), employeeController.getAllLicenses);
+router.post('/api/licenses', verifyToken, requireRole(...ROLE_GROUPS.HR_OPERATIONS), employeeController.createLicense);
+router.get('/api/v1/licenses', verifyToken, requireRole(...ROLE_GROUPS.HR_OPERATIONS), employeeController.getAllLicenses);
+router.post('/api/v1/licenses', verifyToken, requireRole(...ROLE_GROUPS.HR_OPERATIONS), employeeController.createLicense);
 
 // Department Catalog & Details Routes
 router.use('/api/departments', verifyToken, departmentRoutes);
@@ -45,6 +47,8 @@ router.use('/api/shifts', shiftRoutes);
 router.use('/api/v1/shifts', shiftRoutes);
 
 // Attendance & Clock-In/Out Routes
+router.use('/api/device/attendance', attendanceDeviceRoutes);
+router.use('/api/v1/device/attendance', attendanceDeviceRoutes);
 router.use('/api/attendance', verifyToken, attendanceRoutes);
 router.use('/api/v1/attendance', verifyToken, attendanceRoutes);
 

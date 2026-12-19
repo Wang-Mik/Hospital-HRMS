@@ -36,7 +36,7 @@ import {
   EyeOff
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminApi, AdminPayRate, AdminOverviewData } from '../api/adminApi';
+import { adminApi, AdminOverviewData } from '../api/adminApi';
 import { departmentApi } from '../api/departmentApi';
 import { leaveApi } from '../api/leaveApi';
 import { payrollApi } from '../api/payrollApi';
@@ -58,6 +58,10 @@ export const HRManagement: React.FC = () => {
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
   const canApprovePayroll = hasAnyRole(user, ROLE_GROUPS.PAYROLL_APPROVERS);
+  const canApproveKpi = hasAnyRole(user, ROLE_GROUPS.HOSPITAL_APPROVERS);
+  const canManageHr = hasAnyRole(user, ROLE_GROUPS.HR_OPERATIONS);
+  const canNominateRecognition = hasAnyRole(user, [...ROLE_GROUPS.HR_OPERATIONS, ...ROLE_GROUPS.DEPARTMENT_LEADERS]);
+  const canReviewRecognition = hasAnyRole(user, ROLE_GROUPS.HR_OPERATIONS);
   const { t, lang, locale } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabsContainerRef = useRef<HTMLDivElement>(null);
@@ -168,11 +172,6 @@ export const HRManagement: React.FC = () => {
     queryFn: departmentApi.getAll
   });
 
-  const { data: payRates = [] as AdminPayRate[], refetch: refetchPayRates } = useQuery<AdminPayRate[]>({
-    queryKey: ['admin-pay-rates'],
-    queryFn: adminApi.getAllPayRates
-  });
-
   const { data: payrollRuns = [] as any[], refetch: refetchPayrollRuns } = useQuery<any[]>({
     queryKey: ['payroll-runs'],
     queryFn: () => payrollApi.getRuns()
@@ -197,6 +196,12 @@ export const HRManagement: React.FC = () => {
     queryKey: ['licenses'],
     queryFn: () => employeeApi.getAllLicenses()
   });
+  const { data: licenseRenewals = [], refetch: refetchLicenseRenewals } = useQuery<any[]>({
+    queryKey: ['license-renewals'],
+    queryFn: () => employeeApi.getLicenseRenewals(),
+    enabled: activeTab === 'licensing'
+  });
+  const [renewalLicenseByRequest, setRenewalLicenseByRequest] = useState<Record<string, string>>({});
 
   // 5. Contracts Queries & State
   const [contractExpiryFilter, setContractExpiryFilter] = useState<number | undefined>(undefined);
@@ -209,6 +214,10 @@ export const HRManagement: React.FC = () => {
       contract_type: contractTypeFilter || undefined,
       search: contractSearch || undefined
     })
+  });
+  const { data: activeContracts = [], refetch: refetchActiveContracts } = useQuery<EmploymentContract[]>({
+    queryKey: ['hr-active-contracts-compensation'],
+    queryFn: () => hrApi.getContracts({ status: 'ACTIVE' })
   });
 
   // 6. Insurances Queries & State
@@ -224,6 +233,16 @@ export const HRManagement: React.FC = () => {
     queryKey: ['hr-rewards-disciplines', recordTypeFilter],
     queryFn: () => hrApi.getCommendationsDisciplines({ record_type: recordTypeFilter })
   });
+  const { data: recognitionNominations = [], refetch: refetchRecognitionNominations } = useQuery<any[]>({
+    queryKey: ['hr-recognition-nominations'],
+    queryFn: () => hrApi.getRecognitionNominations(),
+    enabled: activeTab === 'rewards_disciplines'
+  });
+  const [nominationForm, setNominationForm] = useState({
+    staff_id: '', record_type: 'COMMENDATION' as 'COMMENDATION' | 'DISCIPLINE', award_cycle: 'MONTHLY' as 'MONTHLY' | 'YEARLY',
+    period: new Date().toISOString().slice(0, 7), title: '', nomination_reason: '', criteria_text: '', evidence_url: ''
+  });
+  const [nominationReviewerNotes, setNominationReviewerNotes] = useState<Record<string, string>>({});
 
   // 8. Monthly KPIs Queries & State
   const [kpiMonthFilter, setKpiMonthFilter] = useState<string>(new Date().toISOString().slice(0, 7));
@@ -251,7 +270,8 @@ export const HRManagement: React.FC = () => {
     start_date: new Date().toISOString().slice(0, 10),
     end_date: '',
     job_title: '',
-    base_salary: 15000000,
+    base_salary: 0,
+    annual_leave_days: 0,
     status: 'ACTIVE',
     notes: ''
   });
@@ -275,56 +295,29 @@ export const HRManagement: React.FC = () => {
     record_type: 'COMMENDATION',
     decision_number: '',
     decision_date: new Date().toISOString().slice(0, 10),
-    signatory_authority: t('hr.default_signatory'),
+    signatory_authority: '',
     title: '',
     reason: '',
-    reward_or_fine_amount: 1000000
+    reward_or_fine_amount: 0
   });
 
   const [showKpiEvalModal, setShowKpiEvalModal] = useState(false);
   const [selectedKpiRecord, setSelectedKpiRecord] = useState<MonthlyKpiRecord | null>(null);
   const [manualKpiStaffId, setManualKpiStaffId] = useState('');
   const [kpiEvalFormData, setKpiEvalFormData] = useState({
-    score_discipline: 100,
-    score_task_completion: 90,
-    score_work_quality: 90,
-    score_communication: 95,
-    score_competence: 90,
-    score_innovation: 80,
+    score_discipline: 0,
+    score_task_completion: 0,
+    score_work_quality: 0,
+    score_communication: 0,
+    score_competence: 0,
+    score_innovation: 0,
     incident_cause: 'NONE' as IncidentCauseType,
     incident_penalty_points: 0,
     incident_notes: '',
     evaluation_notes: '',
-    actual_shifts: 20,
-    actual_hours: 160
+    actual_shifts: 0,
+    actual_hours: 0
   });
-
-  const getRoleWeights = (role?: string) => {
-    const r = (role || '').toUpperCase();
-    if (r.includes('DOC') || r === 'DEPARTMENT_HEAD' || r === 'HOSPITAL_DIRECTOR' || r === 'VICE_DIRECTOR') {
-      return { discipline: 0.15, task_completion: 0.20, work_quality: 0.25, communication: 0.15, competence: 0.15, innovation: 0.10, title: t('hr.role_doctor') };
-    }
-    if (r.includes('NUR') || r === 'CHIEF_NURSE') {
-      return { discipline: 0.20, task_completion: 0.15, work_quality: 0.20, communication: 0.25, competence: 0.10, innovation: 0.10, title: t('hr.role_nurse') };
-    }
-    if (r.includes('TECH') || r.includes('PHAR')) {
-      return { discipline: 0.20, task_completion: 0.25, work_quality: 0.25, communication: 0.10, competence: 0.15, innovation: 0.05, title: t('hr.role_tech_pharm') };
-    }
-    return { discipline: 0.25, task_completion: 0.30, work_quality: 0.15, communication: 0.15, competence: 0.10, innovation: 0.05, title: t('hr.role_admin') };
-  };
-
-  const calculatePreviewScore = (data: typeof kpiEvalFormData, role?: string) => {
-    const w = getRoleWeights(role);
-    const raw =
-      Number(data.score_discipline || 0) * w.discipline +
-      Number(data.score_task_completion || 0) * w.task_completion +
-      Number(data.score_work_quality || 0) * w.work_quality +
-      Number(data.score_communication || 0) * w.communication +
-      Number(data.score_competence || 0) * w.competence +
-      Number(data.score_innovation || 0) * w.innovation;
-    const penalty = data.incident_cause === 'INDIVIDUAL_ERROR' ? Number(data.incident_penalty_points || 0) : 0;
-    return Math.max(0, Math.min(100, Math.round((raw - penalty) * 10) / 10));
-  };
 
   // Filter states
   const initialLeaveStatus = searchParams.get('status') as any;
@@ -343,13 +336,6 @@ export const HRManagement: React.FC = () => {
   }, [searchParams]);
 
   // Modals state
-  const [showPayRateModal, setShowPayRateModal] = useState(false);
-  const [selectedPayRate, setSelectedPayRate] = useState<AdminPayRate | null>(null);
-  const [newHourlyRate, setNewHourlyRate] = useState('');
-  const [newTaxTier, setNewTaxTier] = useState('');
-  const [newIncrementDate, setNewIncrementDate] = useState('');
-  const [newIncrementHidden, setNewIncrementHidden] = useState(false);
-
   const [showNewRunModal, setShowNewRunModal] = useState(false);
   const [newRunStartDate, setNewRunStartDate] = useState(new Date().toISOString().slice(0, 7) + '-01');
   const [newRunEndDate, setNewRunEndDate] = useState(new Date().toISOString().slice(0, 7) + '-30');
@@ -364,24 +350,6 @@ export const HRManagement: React.FC = () => {
   });
 
   // Mutations
-  const updatePayRateMutation = useMutation({
-    mutationFn: async ({ staffId, base_hourly_rate, tax_tier, last_salary_increment_date, is_salary_increment_hidden }: any) => {
-      await adminApi.updatePayRate(staffId, { base_hourly_rate: Number(base_hourly_rate), tax_tier });
-      await hrApi.updateSalaryIncrement(staffId, {
-        last_salary_increment_date: last_salary_increment_date || null,
-        is_salary_increment_hidden: Boolean(is_salary_increment_hidden)
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-pay-rates'] });
-      setShowPayRateModal(false);
-      showToast(t('admin.toast_rate_success', 'Đã cập nhật định mức lương thành công!'));
-    },
-    onError: (err: any) => {
-      showToast(`${t('admin.toast_rate_failed', 'Lỗi cập nhật lương')}: ${err.message || ''}`, 'danger');
-    }
-  });
-
   const generateRunMutation = useMutation({
     mutationFn: ({ start_date, end_date }: any) =>
       adminApi.generatePayrollRun(start_date, end_date),
@@ -390,7 +358,7 @@ export const HRManagement: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['payrollRuns'] });
       queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
       setShowNewRunModal(false);
-      showToast(t('admin.modal_create_run_title', 'Khởi Tạo Kỳ Lương Mới Bệnh Viện'));
+      showToast('Đã tạo hoặc cập nhật bản dự tính lương hệ thống. Đây chưa phải bảng lương chính thức.');
     },
     onError: (err: any) => {
       showToast(`${t('admin.toast_run_failed', 'Lỗi khởi tạo kỳ lương')}: ${err.message || ''}`, 'danger');
@@ -432,6 +400,12 @@ export const HRManagement: React.FC = () => {
     onError: (err: any) => {
       showToast(`${t('admin.toast_update_failed', 'Lỗi')}: ${err.message || ''}`, 'danger');
     }
+  });
+  const updateLicenseRenewalMutation = useMutation({
+    mutationFn: ({ requestId, status, new_license_id }: { requestId: string; status: string; new_license_id?: string }) =>
+      employeeApi.updateLicenseRenewal(requestId, { status, new_license_id }),
+    onSuccess: () => { refetchLicenseRenewals(); refetchLicenses(); showToast('Đã cập nhật quy trình gia hạn giấy phép.'); },
+    onError: (error: any) => showToast(error?.response?.data?.message || error.message, 'danger')
   });
 
   const createShiftMutation = useMutation({
@@ -485,6 +459,34 @@ export const HRManagement: React.FC = () => {
       showToast(`${t('hr.toast_reward_err')} ${err.message || ''}`, 'danger');
     }
   });
+  const createNominationMutation = useMutation({
+    mutationFn: () => {
+      const criteria = nominationForm.criteria_text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      if (!criteria.length) throw new Error('Nhập ít nhất một tiêu chí; mỗi tiêu chí một dòng.');
+      const criteria_json = { criteria };
+      return hrApi.createRecognitionNomination({
+        staff_id: nominationForm.staff_id,
+        record_type: nominationForm.record_type,
+        award_cycle: nominationForm.award_cycle,
+        period_start: nominationForm.award_cycle === 'MONTHLY' ? `${nominationForm.period}-01` : `${nominationForm.period.slice(0, 4)}-01-01`,
+        title: nominationForm.title,
+        nomination_reason: nominationForm.nomination_reason,
+        criteria_json,
+        evidence_url: nominationForm.evidence_url || null
+      });
+    },
+    onSuccess: async () => {
+      await refetchRecognitionNominations();
+      showToast('Đã gửi đề cử. Hồ sơ chưa được ghi nhận chính thức cho đến khi được duyệt.');
+      setNominationForm((value) => ({ ...value, title: '', nomination_reason: '', criteria_text: '', evidence_url: '' }));
+    },
+    onError: (error: any) => showToast(error?.response?.data?.message || error.message, 'danger')
+  });
+  const decideNominationMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) => hrApi.decideRecognitionNomination(id, { status, reviewer_notes: nominationReviewerNotes[id] || '' }),
+    onSuccess: async () => { await Promise.all([refetchRecognitionNominations(), refetchRewards()]); showToast('Đã lưu kết luận đề cử.'); },
+    onError: (error: any) => showToast(error?.response?.data?.message || error.message, 'danger')
+  });
 
   // 8. Auto Compute Monthly KPI Mutation
   const autoComputeKpiMutation = useMutation({
@@ -512,25 +514,26 @@ export const HRManagement: React.FC = () => {
     }
   });
 
-  const handleOpenPayRateEdit = (pr: AdminPayRate) => {
-    setSelectedPayRate(pr);
-    setNewHourlyRate(String(pr.base_hourly_rate));
-    setNewTaxTier(pr.tax_tier || 'Tier 1');
-    setNewIncrementDate(pr.last_salary_increment_date ? String(pr.last_salary_increment_date).slice(0, 10) : '');
-    setNewIncrementHidden(Boolean(pr.is_salary_increment_hidden));
-    setShowPayRateModal(true);
-  };
+  const approveKpiMutation = useMutation({
+    mutationFn: (id: string) => kpiApi.approveKpi(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr-monthly-kpis'] });
+      queryClient.invalidateQueries({ queryKey: ['deptMonthlyKpis'] });
+      showToast('KPI đã được phê duyệt và khóa theo phiên bản quy tắc của kỳ.');
+    },
+    onError: (err: any) => showToast(err.response?.data?.message || err.message, 'danger')
+  });
 
   const handleRefreshAll = () => {
     refetchOverview();
     refetchDepartments();
-    refetchPayRates();
     refetchPayrollRuns();
     refetchLeaves();
     refetchShifts();
     refetchHandovers();
     refetchLicenses();
     refetchContracts();
+    refetchActiveContracts();
     refetchInsurances();
     refetchRewards();
     refetchKpis();
@@ -564,15 +567,16 @@ export const HRManagement: React.FC = () => {
     }
   });
 
-  const payRatesTable = useTableControls(payRates, {
+  const activeContractsTable = useTableControls(activeContracts, {
+    initialSortKey: 'staff',
     initialPageSize: 100,
     accessors: {
-      staff: (pr: AdminPayRate) => pr.staff_name || pr.employee_code || '',
-      department: (pr: AdminPayRate) => pr.department_name || pr.department_code || '',
-      role: (pr: AdminPayRate) => pr.role || '',
-      rate: (pr: AdminPayRate) => Number(pr.base_hourly_rate || 0),
-      tax_tier: (pr: AdminPayRate) => pr.tax_tier || '',
-      increment: (pr: AdminPayRate) => String(pr.last_salary_increment_date || '')
+      staff: (contract: EmploymentContract) => contract.staff_name || contract.staff_id || '',
+      department: (contract: EmploymentContract) => contract.department_name || contract.department_code || '',
+      role: (contract: EmploymentContract) => contract.job_title || contract.role || '',
+      salary: (contract: EmploymentContract) => Number(contract.base_salary || 0),
+      start_date: (contract: EmploymentContract) => contract.start_date || '',
+      end_date: (contract: EmploymentContract) => contract.end_date || ''
     }
   });
 
@@ -672,8 +676,8 @@ export const HRManagement: React.FC = () => {
     accessors: {
       staff: (k) => k.staff_name || (k.last_name ? `${k.last_name} ${k.first_name}` : k.staff_id),
       shifts: (k) => Number(k.actual_shifts ?? k.total_shifts ?? 0),
-      ontime: (k) => Number(k.on_time_attendance_rate ?? 100),
-      handover: (k) => Number(k.handover_compliance_rate ?? 100),
+      ontime: (k) => Number(k.on_time_attendance_rate ?? 0),
+      handover: (k) => Number(k.handover_compliance_rate ?? 0),
       final_score: (k) => Number(k.total_kpi_score ?? k.final_score ?? 0)
     }
   });
@@ -780,7 +784,7 @@ export const HRManagement: React.FC = () => {
               onClick={() => setShowNewRunModal(true)}
             >
               <Plus size={16} />
-              <span>{t('admin.btn_create_run', 'Tạo Kỳ Lương')}</span>
+              <span>Tạo dự tính</span>
             </button>
           )}
         </div>
@@ -894,7 +898,7 @@ export const HRManagement: React.FC = () => {
             onClick={() => handleTabChange('compensation')}
           >
             <CreditCard size={15} className="me-2" />
-            {t('hr_portal.tab_compensation')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{payRates.length}</span>
+            {t('hr_portal.tab_compensation')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{activeContracts.length}</span>
           </button>
         </div>
 
@@ -1074,95 +1078,60 @@ export const HRManagement: React.FC = () => {
           <div className="wd-card p-3">
             <div className="d-flex align-items-center justify-content-between mb-3">
               <div>
-                <h2 className="h5 fw-bold mb-1">{t('admin.comp_catalog_title', 'Bảng Định Mức Lương Y Tế Theo Ngạch Bậc')}</h2>
+                <h2 className="h5 fw-bold mb-1">Hợp đồng đang hiệu lực</h2>
                 <p className="text-muted small mb-0">
-                  {t('admin.comp_catalog_desc', 'Cấu hình mức thù lao theo giờ, bậc thuế TNCN và phụ cấp chuyên môn viện.')}
+                  Lương cơ bản và phép năm lấy từ hợp đồng. Phụ cấp, thâm niên và cách tính được quản lý trong quy tắc lương đã duyệt tại Cài đặt.
                 </p>
               </div>
             </div>
+
+            <Alert variant="info" className="small">
+              Bảng Pay_Rates cũ không còn là nguồn tính dự tính lương. Hãy cập nhật mức lương và phép năm tại hợp đồng để hệ thống dùng đúng cùng một nguồn dữ liệu.
+            </Alert>
 
             <div className="table-responsive">
               <table className="wd-table w-100">
                 <thead>
                   <tr>
-                    <SortableTh label={t('admin.col_medical_staff', 'Cán Bộ Y Tế')} sortKey="staff" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
-                    <SortableTh label={t('admin.col_department', 'Khoa / Phòng')} sortKey="department" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
-                    <SortableTh label={t('admin.col_role', 'Chức Danh')} sortKey="role" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
-                    <SortableTh label={t('admin.col_base_hourly', 'Mức Lương Cơ Bản / Giờ')} sortKey="rate" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
-                    <SortableTh label={t('admin.col_monthly_est', 'Ước Tính Tháng')} sortKey="rate" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
-                    <SortableTh label={t('admin.col_tax_tier', 'Bậc Thuế / Chế Độ')} sortKey="tax_tier" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
-                    <SortableTh label={t('admin.last_increment_date', 'Ngày Tăng Lương Cuối')} sortKey="increment" activeSortKey={payRatesTable.sortKey} sortDir={payRatesTable.sortDir} onSort={payRatesTable.toggleSort} />
-                    <th className="text-end">{t('common.actions', 'Hành Động')}</th>
+                    <SortableTh label="Nhân viên" sortKey="staff" activeSortKey={activeContractsTable.sortKey} sortDir={activeContractsTable.sortDir} onSort={activeContractsTable.toggleSort} />
+                    <SortableTh label="Khoa / phòng" sortKey="department" activeSortKey={activeContractsTable.sortKey} sortDir={activeContractsTable.sortDir} onSort={activeContractsTable.toggleSort} />
+                    <SortableTh label="Chức danh theo hợp đồng" sortKey="role" activeSortKey={activeContractsTable.sortKey} sortDir={activeContractsTable.sortDir} onSort={activeContractsTable.toggleSort} />
+                    <SortableTh label="Lương cơ bản" sortKey="salary" activeSortKey={activeContractsTable.sortKey} sortDir={activeContractsTable.sortDir} onSort={activeContractsTable.toggleSort} />
+                    <th>Phép năm</th>
+                    <SortableTh label="Ngày bắt đầu" sortKey="start_date" activeSortKey={activeContractsTable.sortKey} sortDir={activeContractsTable.sortDir} onSort={activeContractsTable.toggleSort} />
+                    <SortableTh label="Ngày kết thúc" sortKey="end_date" activeSortKey={activeContractsTable.sortKey} sortDir={activeContractsTable.sortDir} onSort={activeContractsTable.toggleSort} />
                   </tr>
                 </thead>
                 <tbody>
-                  {payRatesTable.pagedRows.map((pr: AdminPayRate) => {
-                    const hourly = Number(pr.base_hourly_rate) || 0;
-                    const monthly = hourly * 176;
-                    return (
-                      <tr key={pr.employee_code}>
+                  {activeContractsTable.pagedRows.map((contract: EmploymentContract) => (
+                      <tr key={contract.id}>
                         <td>
-                          <div className="fw-semibold text-dark">{pr.staff_name}</div>
-                          <div className="text-muted small">{pr.employee_code}</div>
+                          <div className="fw-semibold text-dark">{contract.staff_name || `${contract.first_name || ''} ${contract.last_name || ''}`.trim() || contract.staff_id}</div>
+                          <div className="text-muted small">{contract.contract_number}</div>
                         </td>
-                        <td>{pr.department_name || pr.department_code || 'N/A'}</td>
-                        <td>
-                          <Badge bg="secondary" className="fw-normal">
-                            {pr.role}
-                          </Badge>
-                        </td>
-                        <td>
-                          <strong className="text-dark font-mono">
-                            {new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(hourly)} / {t('admin.per_hour')}
-                          </strong>
-                        </td>
-                        <td>
-                          <span className="text-muted small font-mono">
-                            {new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(monthly)}
-                          </span>
-                        </td>
-                        <td>
-                          <span className="badge bg-light text-secondary border">{pr.tax_tier || 'Tier 1'}</span>
-                        </td>
-                        <td>
-                          {pr.last_salary_increment_date ? (
-                            <div>
-                              <div className="font-mono small text-dark">{String(pr.last_salary_increment_date).slice(0, 10)}</div>
-                              {pr.is_salary_increment_hidden ? (
-                                <Badge bg="secondary" className="small fw-normal">{t('hr.inc_hidden_badge')}</Badge>
-                              ) : (
-                                <Badge bg="success" bg-opacity="10" className="small text-success fw-normal border border-success">{t('hr.inc_visible_badge')}</Badge>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-muted small">{t('hr.not_recorded')}</span>
-                          )}
-                        </td>
-                        <td className="text-end">
-                          <button
-                            type="button"
-                            className="wd-action-btn wd-action-btn-edit"
-                            onClick={() => handleOpenPayRateEdit(pr)}
-                          >
-                            <Edit2 size={13} />
-                            <span>{t('admin.btn_edit_rate', 'Cập Nhật')}</span>
-                          </button>
-                        </td>
+                        <td>{contract.department_name || contract.department_code || '—'}</td>
+                        <td>{contract.job_title || contract.role || '—'}</td>
+                        <td className="font-mono fw-semibold">{new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(Number(contract.base_salary || 0))}</td>
+                        <td>{contract.annual_leave_days} ngày</td>
+                        <td className="font-mono small">{String(contract.start_date).slice(0, 10)}</td>
+                        <td className="font-mono small">{contract.end_date ? String(contract.end_date).slice(0, 10) : 'Không thời hạn'}</td>
                       </tr>
-                    );
-                  })}
+                  ))}
+                  {activeContractsTable.pagedRows.length === 0 && (
+                    <tr><td colSpan={7} className="text-center text-muted py-4">Chưa có hợp đồng đang hiệu lực.</td></tr>
+                  )}
                 </tbody>
               </table>
             </div>
             <TablePaginationBar
-              page={payRatesTable.page}
-              totalPages={payRatesTable.totalPages}
-              totalItems={payRatesTable.totalItems}
-              startIdx={payRatesTable.startIdx}
-              endIdx={payRatesTable.endIdx}
-              pageSize={payRatesTable.pageSize}
-              onPageChange={payRatesTable.setPage}
-              onPageSizeChange={payRatesTable.setPageSize}
+              page={activeContractsTable.page}
+              totalPages={activeContractsTable.totalPages}
+              totalItems={activeContractsTable.totalItems}
+              startIdx={activeContractsTable.startIdx}
+              endIdx={activeContractsTable.endIdx}
+              pageSize={activeContractsTable.pageSize}
+              onPageChange={activeContractsTable.setPage}
+              onPageSizeChange={activeContractsTable.setPageSize}
             />
           </div>
 
@@ -1170,9 +1139,9 @@ export const HRManagement: React.FC = () => {
           <div className="wd-card p-3">
             <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
               <div>
-                <h3 className="h5 fw-bold mb-1">{t('admin.payroll_cycles_title', 'Danh Sách Chu Kỳ Lương Bệnh Viện')}</h3>
+                <h3 className="h5 fw-bold mb-1">Bản dự tính và đợt lương chính thức</h3>
                 <p className="text-muted small mb-0">
-                  {t('admin.payroll_cycles_desc', 'Theo dõi trạng thái chốt bảng lương, phê duyệt và thanh toán chuyển khoản.')}
+                  Bản dự tính do hệ thống tính để đối chiếu. Đợt chính thức chỉ được tạo từ bảng kế toán sau khi xử lý chênh lệch và nhân viên xác nhận.
                 </p>
               </div>
               <div className="d-flex flex-wrap align-items-center gap-2">
@@ -1189,7 +1158,7 @@ export const HRManagement: React.FC = () => {
                   onClick={() => setShowNewRunModal(true)}
                 >
                   <Plus size={15} />
-                  <span>{t('admin.btn_create_run', 'Tạo Kỳ Lương')}</span>
+                  <span>Tạo dự tính hệ thống</span>
                 </button>
               </div>
             </div>
@@ -1200,6 +1169,7 @@ export const HRManagement: React.FC = () => {
                   <tr>
                     <SortableTh label={t('admin.col_cycle_code', 'Mã Kỳ')} sortKey="id" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
                     <SortableTh label={t('admin.col_cycle_period', 'Thời Gian')} sortKey="start_date" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
+                    <th>Loại đợt</th>
                     <SortableTh label={t('admin.col_cycle_fund', 'Tổng Quỹ Lương')} sortKey="total_disbursed" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
                     <SortableTh label={t('common.status', 'Trạng Thái')} sortKey="status" activeSortKey={runsTable.sortKey} sortDir={runsTable.sortDir} onSort={runsTable.toggleSort} />
                     <th className="text-end">{t('admin.col_admin_actions', 'Thao Tác')}</th>
@@ -1211,6 +1181,11 @@ export const HRManagement: React.FC = () => {
                       <td className="fw-bold font-mono">#{run.id}</td>
                       <td>
                         {run.start_date?.slice(0, 10)} - {run.end_date?.slice(0, 10)}
+                      </td>
+                      <td>
+                        <Badge bg={run.run_kind === 'ACCOUNTING_OFFICIAL' ? 'primary' : 'secondary'} className="fw-normal">
+                          {run.run_kind === 'ACCOUNTING_OFFICIAL' ? 'Chính thức · kế toán đã đối soát' : run.run_kind === 'SYSTEM_FORECAST' ? 'Dự tính hệ thống' : 'Đợt cũ / nháp'}
+                        </Badge>
                       </td>
                       <td className="fw-bold text-success font-mono">
                         {new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(Number(run.total_disbursed || 0))}
@@ -1246,7 +1221,7 @@ export const HRManagement: React.FC = () => {
                           >
                             {t('common.details', 'Chi tiết')}
                           </Link>
-                          {canApprovePayroll && (run.status === 'DRAFT' || run.status === 'PROCESSING') && (
+                          {canApprovePayroll && run.run_kind === 'ACCOUNTING_OFFICIAL' && (run.status === 'DRAFT' || run.status === 'PROCESSING') && (
                             <button
                               type="button"
                               className="btn btn-sm btn-outline-primary py-1 px-2"
@@ -1255,7 +1230,7 @@ export const HRManagement: React.FC = () => {
                               {t('admin.btn_approve_run', 'Phê Duyệt')}
                             </button>
                           )}
-                          {canApprovePayroll && (run.status === 'APPROVED' || run.status === 'PROCESSING') && (
+                          {canApprovePayroll && run.run_kind === 'ACCOUNTING_OFFICIAL' && (run.status === 'APPROVED' || run.status === 'PROCESSING') && (
                             <button
                               type="button"
                               className="btn btn-sm btn-success py-1 px-2"
@@ -1448,6 +1423,33 @@ export const HRManagement: React.FC = () => {
             </Alert>
           )}
 
+          <div className="border rounded p-3 mb-4 bg-light">
+            <div className="fw-bold mb-2">Yêu cầu gia hạn đang xử lý</div>
+            {licenseRenewals.length === 0 ? <div className="small text-muted">Chưa có yêu cầu gia hạn.</div> : (
+              <div className="table-responsive"><table className="table table-sm align-middle mb-0">
+                <thead><tr><th>Nhân viên / giấy phép</th><th>Trạng thái</th><th>Ghi chú</th><th>Giấy phép mới đã xác minh</th><th></th></tr></thead>
+                <tbody>{licenseRenewals.map((request: any) => {
+                  const validRenewals = licenses.filter((license: any) => license.staff_code === request.staff_id && Number(license.id) !== Number(request.license_id) && license.verification_status === 'VERIFIED' && license.scope_verified && String(license.expiration_date || '') > String(request.expiration_date || ''));
+                  return <tr key={request.id}>
+                    <td><strong>{request.staff_name || request.staff_id}</strong><div className="small text-muted">{request.license_number} · hết hạn {String(request.expiration_date || '').slice(0, 10)}</div></td>
+                    <td>{request.status}</td><td className="small">{request.notes || '-'}</td>
+                    <td>{request.status === 'UNDER_REVIEW' ? <Form.Select size="sm" value={renewalLicenseByRequest[request.id] || ''} onChange={(e) => setRenewalLicenseByRequest((prev) => ({ ...prev, [request.id]: e.target.value }))}>
+                      <option value="">Chọn giấy phép mới</option>{validRenewals.map((license: any) => <option key={license.id} value={license.id}>{license.license_number} · {String(license.expiration_date).slice(0, 10)}</option>)}
+                    </Form.Select> : '-'}</td>
+                    <td className="text-nowrap">
+                      {request.status === 'PREPARING' && <button className="btn btn-sm btn-outline-primary me-1" disabled={updateLicenseRenewalMutation.isPending} onClick={() => updateLicenseRenewalMutation.mutate({ requestId: request.id, status: 'SUBMITTED' })}>Gửi thẩm định</button>}
+                      {request.status === 'SUBMITTED' && <button className="btn btn-sm btn-outline-primary me-1" disabled={updateLicenseRenewalMutation.isPending} onClick={() => updateLicenseRenewalMutation.mutate({ requestId: request.id, status: 'UNDER_REVIEW' })}>Tiếp nhận</button>}
+                      {request.status === 'UNDER_REVIEW' && <>
+                        <button className="btn btn-sm btn-success me-1" disabled={!renewalLicenseByRequest[request.id] || updateLicenseRenewalMutation.isPending} onClick={() => updateLicenseRenewalMutation.mutate({ requestId: request.id, status: 'APPROVED', new_license_id: renewalLicenseByRequest[request.id] })}>Hoàn tất</button>
+                        <button className="btn btn-sm btn-outline-danger" disabled={updateLicenseRenewalMutation.isPending} onClick={() => updateLicenseRenewalMutation.mutate({ requestId: request.id, status: 'REJECTED' })}>Từ chối</button>
+                      </>}
+                    </td>
+                  </tr>;
+                })}</tbody>
+              </table></div>
+            )}
+          </div>
+
           <div className="table-responsive">
             <table className="wd-table w-100">
               <thead>
@@ -1498,18 +1500,7 @@ export const HRManagement: React.FC = () => {
                         )}
                       </td>
                       <td className="text-end">
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-primary py-1 px-2.5"
-                          onClick={() =>
-                            updateLicenseStatusMutation.mutate({
-                              id: lic.id,
-                              status: 'RENEWED'
-                            })
-                          }
-                        >
-                          {t('admin.btn_renew_license', 'Gia Hạn CCHN')}
-                        </button>
+                        <span className="small text-muted">{lic.scope_verified ? 'Đã xác minh phạm vi' : 'Chưa xác minh phạm vi'}</span>
                       </td>
                     </tr>
                   );
@@ -1541,7 +1532,7 @@ export const HRManagement: React.FC = () => {
               </p>
             </div>
             <div className="d-flex align-items-center gap-2">
-              <button
+              {canManageHr && <button
                 type="button"
                 className="wd-pill-btn-primary d-flex align-items-center gap-1.5"
                 onClick={() => {
@@ -1552,7 +1543,8 @@ export const HRManagement: React.FC = () => {
                     start_date: new Date().toISOString().slice(0, 10),
                     end_date: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
                     job_title: t('hr.default_job_title'),
-                    base_salary: 18000000,
+                    base_salary: 0,
+                    annual_leave_days: 0,
                     status: 'ACTIVE',
                     notes: ''
                   });
@@ -1561,7 +1553,7 @@ export const HRManagement: React.FC = () => {
               >
                 <Plus size={15} />
                 <span>{t('hr.con_add_btn')}</span>
-              </button>
+              </button>}
             </div>
           </div>
 
@@ -1718,6 +1710,7 @@ export const HRManagement: React.FC = () => {
                                 end_date: c.end_date ? c.end_date.slice(0, 10) : '',
                                 job_title: c.job_title,
                                 base_salary: Number(c.base_salary),
+                                annual_leave_days: c.annual_leave_days === null || c.annual_leave_days === undefined ? undefined : Number(c.annual_leave_days),
                                 status: c.status,
                                 notes: c.notes || ''
                               });
@@ -1875,26 +1868,106 @@ export const HRManagement: React.FC = () => {
               </p>
             </div>
             <div className="d-flex align-items-center gap-2">
-              <button
+              {canApproveKpi && <button
                 type="button"
                 className="wd-pill-btn-primary d-flex align-items-center gap-1.5"
                 onClick={() => {
                   setRewardFormData({
                     staff_id: allEmployees[0]?.employee_code || '',
                     record_type: 'COMMENDATION',
-                    decision_number: `QD-KT-${new Date().getFullYear()}/${String(commendationsDisciplines.length + 1).padStart(3, '0')}`,
+                    decision_number: '',
                     decision_date: new Date().toISOString().slice(0, 10),
-                    signatory_authority: t('hr.default_board_signatory'),
-                    title: t('hr.default_reward_title'),
-                    reason: t('hr.default_reward_reason'),
-                    reward_or_fine_amount: 2000000
+                    signatory_authority: '',
+                    title: '',
+                    reason: '',
+                    reward_or_fine_amount: 0
                   });
                   setShowRewardModal(true);
                 }}
               >
                 <Plus size={15} />
                 <span>{t('hr.rd_add_btn')}</span>
-              </button>
+              </button>}
+            </div>
+          </div>
+
+          {canNominateRecognition && (
+            <div className="border rounded p-3 mb-4 bg-light">
+              <h3 className="h6 fw-bold mb-3">Đề cử khen thưởng hoặc phê bình</h3>
+              <Form onSubmit={(event) => { event.preventDefault(); createNominationMutation.mutate(); }}>
+                <Row className="g-3">
+                  <Col xs={12} md={4}>
+                    <Form.Label className="small fw-semibold">Nhân viên</Form.Label>
+                    <Form.Select required value={nominationForm.staff_id} onChange={(event) => setNominationForm((value) => ({ ...value, staff_id: event.target.value }))}>
+                      <option value="">Chọn nhân viên</option>
+                      {allEmployees.map((employee: any) => <option key={employee.employee_code} value={employee.employee_code}>{employee.full_name || `${employee.first_name || ''} ${employee.last_name || ''}`.trim()} · {employee.employee_code}</option>)}
+                    </Form.Select>
+                  </Col>
+                  <Col xs={6} md={2}>
+                    <Form.Label className="small fw-semibold">Loại ghi nhận</Form.Label>
+                    <Form.Select value={nominationForm.record_type} onChange={(event) => setNominationForm((value) => ({ ...value, record_type: event.target.value as 'COMMENDATION' | 'DISCIPLINE' }))}>
+                      <option value="COMMENDATION">Khen thưởng</option>
+                      <option value="DISCIPLINE">Phê bình</option>
+                    </Form.Select>
+                  </Col>
+                  <Col xs={6} md={2}>
+                    <Form.Label className="small fw-semibold">Chu kỳ</Form.Label>
+                    <Form.Select value={nominationForm.award_cycle} onChange={(event) => {
+                      const award_cycle = event.target.value as 'MONTHLY' | 'YEARLY';
+                      setNominationForm((value) => ({ ...value, award_cycle, period: award_cycle === 'MONTHLY' ? new Date().toISOString().slice(0, 7) : String(new Date().getFullYear()) }));
+                    }}>
+                      <option value="MONTHLY">Tháng</option>
+                      <option value="YEARLY">Năm</option>
+                    </Form.Select>
+                  </Col>
+                  <Col xs={6} md={2}>
+                    <Form.Label className="small fw-semibold">Kỳ</Form.Label>
+                    <Form.Control required type={nominationForm.award_cycle === 'MONTHLY' ? 'month' : 'number'} min={nominationForm.award_cycle === 'YEARLY' ? 2000 : undefined} max={nominationForm.award_cycle === 'YEARLY' ? 2100 : undefined} value={nominationForm.period} onChange={(event) => setNominationForm((value) => ({ ...value, period: event.target.value }))} />
+                  </Col>
+                  <Col xs={12} md={2}>
+                    <Form.Label className="small fw-semibold">Tiêu đề</Form.Label>
+                    <Form.Control required maxLength={255} value={nominationForm.title} onChange={(event) => setNominationForm((value) => ({ ...value, title: event.target.value }))} />
+                  </Col>
+                  <Col xs={12} md={6}>
+                    <Form.Label className="small fw-semibold">Căn cứ đề cử</Form.Label>
+                    <Form.Control required as="textarea" rows={2} value={nominationForm.nomination_reason} onChange={(event) => setNominationForm((value) => ({ ...value, nomination_reason: event.target.value }))} />
+                  </Col>
+                  <Col xs={12} md={6}>
+                    <Form.Label className="small fw-semibold">Tiêu chí đã áp dụng (mỗi dòng một tiêu chí)</Form.Label>
+                    <Form.Control required as="textarea" rows={2} value={nominationForm.criteria_text} onChange={(event) => setNominationForm((value) => ({ ...value, criteria_text: event.target.value }))} />
+                  </Col>
+                  <Col xs={12} md={8}>
+                    <Form.Label className="small fw-semibold">Liên kết minh chứng (nếu có)</Form.Label>
+                    <Form.Control type="url" placeholder="https://..." value={nominationForm.evidence_url} onChange={(event) => setNominationForm((value) => ({ ...value, evidence_url: event.target.value }))} />
+                  </Col>
+                  <Col xs={12} md={4} className="d-flex align-items-end">
+                    <Button type="submit" disabled={createNominationMutation.isPending || !nominationForm.staff_id}>Gửi đề cử để thẩm định</Button>
+                  </Col>
+                </Row>
+              </Form>
+            </div>
+          )}
+
+          <div className="mb-4">
+            <h3 className="h6 fw-bold mb-2">Hồ sơ đề cử đang xử lý</h3>
+            <div className="table-responsive">
+              <table className="wd-table w-100">
+                <thead><tr><th>Nhân viên / kỳ</th><th>Đề cử và căn cứ</th><th>Trạng thái / minh chứng</th><th>Ghi chú duyệt</th><th>Thao tác</th></tr></thead>
+                <tbody>
+                  {recognitionNominations.length === 0 ? <tr><td colSpan={5} className="text-center py-3 text-muted">Chưa có đề cử.</td></tr> : recognitionNominations.map((item: any) => (
+                    <tr key={item.id}>
+                      <td><div className="fw-semibold">{`${item.first_name || ''} ${item.last_name || ''}`.trim() || item.staff_id}</div><small>{item.staff_id} · {item.award_cycle === 'YEARLY' ? item.period_start?.slice(0, 4) : item.period_start?.slice(0, 7)}</small></td>
+                      <td><div className="fw-semibold">{item.title}</div><div className="small text-muted">{item.nomination_reason}</div><div className="small">{Array.isArray(item.criteria_json?.criteria) ? item.criteria_json.criteria.join(' · ') : ''}</div></td>
+                      <td><Badge bg={item.status === 'APPROVED' ? 'success' : item.status === 'REJECTED' ? 'danger' : 'secondary'}>{item.status}</Badge>{item.evidence_url && <div><a href={item.evidence_url} target="_blank" rel="noreferrer">Mở minh chứng</a></div>}</td>
+                      <td><Form.Control size="sm" aria-label={`Ghi chú duyệt ${item.staff_id}`} value={nominationReviewerNotes[item.id] || ''} onChange={(event) => setNominationReviewerNotes((value) => ({ ...value, [item.id]: event.target.value }))} placeholder="Bắt buộc ghi căn cứ" /></td>
+                      <td><div className="d-flex flex-wrap gap-1">
+                        {canReviewRecognition && item.status === 'SUBMITTED' && <Button size="sm" variant="outline-primary" disabled={!nominationReviewerNotes[item.id]?.trim() || decideNominationMutation.isPending} onClick={() => decideNominationMutation.mutate({ id: item.id, status: 'UNDER_REVIEW' })}>Tiếp nhận</Button>}
+                        {canApproveKpi && item.status === 'UNDER_REVIEW' && <><Button size="sm" variant="success" disabled={!nominationReviewerNotes[item.id]?.trim() || decideNominationMutation.isPending} onClick={() => decideNominationMutation.mutate({ id: item.id, status: 'APPROVED' })}>Duyệt</Button><Button size="sm" variant="outline-danger" disabled={!nominationReviewerNotes[item.id]?.trim() || decideNominationMutation.isPending} onClick={() => decideNominationMutation.mutate({ id: item.id, status: 'REJECTED' })}>Từ chối</Button></>}
+                      </div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
 
@@ -2043,18 +2116,18 @@ export const HRManagement: React.FC = () => {
                     : allEmployees;
                   setManualKpiStaffId(candidateEmployees[0]?.employee_code || (allEmployees[0]?.employee_code || ''));
                   setKpiEvalFormData({
-                    score_discipline: 100,
-                    score_task_completion: 90,
-                    score_work_quality: 90,
-                    score_communication: 95,
-                    score_competence: 90,
-                    score_innovation: 80,
+                    score_discipline: 0,
+                    score_task_completion: 0,
+                    score_work_quality: 0,
+                    score_communication: 0,
+                    score_competence: 0,
+                    score_innovation: 0,
                     incident_cause: 'NONE',
                     incident_penalty_points: 0,
                     incident_notes: '',
                     evaluation_notes: '',
-                    actual_shifts: 20,
-                    actual_hours: 160
+                    actual_shifts: 0,
+                    actual_hours: 0
                   });
                   setShowKpiEvalModal(true);
                 }}
@@ -2089,10 +2162,10 @@ export const HRManagement: React.FC = () => {
                   hrKpisTable.pagedRows.map((kpi) => {
                     const shiftsCount = Number(kpi.actual_shifts ?? kpi.total_shifts ?? 0);
                     const hoursCount = Number(kpi.actual_hours ?? kpi.total_hours ?? 0);
-                    const onTimeRate = Number(kpi.on_time_attendance_rate ?? 100);
-                    const handoverRate = Number(kpi.handover_compliance_rate ?? 100);
+                    const onTimeRate = Number(kpi.on_time_attendance_rate ?? 0);
+                    const handoverRate = Number(kpi.handover_compliance_rate ?? 0);
                     const finalScore = Number(kpi.total_kpi_score ?? kpi.final_score ?? 0);
-                    const cleanGrade = (kpi.kpi_grade || 'GRADE_B').replace('GRADE_', '');
+                    const cleanGrade = (kpi.kpi_grade || 'GRADE_D').replace('GRADE_', '');
                     const displayName = kpi.staff_name || (kpi.last_name ? `${kpi.last_name} ${kpi.first_name}` : kpi.staff_id);
 
                     const getGradeBadge = (g: string) => {
@@ -2132,13 +2205,13 @@ export const HRManagement: React.FC = () => {
                         </td>
                         <td>
                           <div className="small font-mono">
-                            {t('directory.kpi_s1')} <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100)}</strong> | {t('directory.kpi_s2')} <strong>{Number(kpi.score_task_completion ?? 90)}</strong>
+                            {t('directory.kpi_s1')} <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 0)}</strong> | {t('directory.kpi_s2')} <strong>{Number(kpi.score_task_completion ?? 0)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            {t('directory.kpi_s3')} <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90)}</strong> | {t('directory.kpi_s4')} <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95)}</strong>
+                            {t('directory.kpi_s3')} <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 0)}</strong> | {t('directory.kpi_s4')} <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 0)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            {t('directory.kpi_s5')} <strong>{Number(kpi.score_competence ?? 90)}</strong> | {t('directory.kpi_s6')} <strong>{Number(kpi.score_innovation ?? 80)}</strong>
+                            {t('directory.kpi_s5')} <strong>{Number(kpi.score_competence ?? 0)}</strong> | {t('directory.kpi_s6')} <strong>{Number(kpi.score_innovation ?? 0)}</strong>
                           </div>
                           {kpi.incident_cause && kpi.incident_cause !== 'NONE' && (
                             <div className={`badge mt-1 ${kpi.incident_cause === 'INDIVIDUAL_ERROR' ? 'bg-danger-subtle text-danger border border-danger' : 'bg-info-subtle text-info border border-info'}`} style={{ fontSize: '10px' }}>
@@ -2167,18 +2240,18 @@ export const HRManagement: React.FC = () => {
                               setSelectedKpiRecord(kpi);
                               setManualKpiStaffId(kpi.staff_id);
                               setKpiEvalFormData({
-                                score_discipline: Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100),
-                                score_task_completion: Number(kpi.score_task_completion ?? 90),
-                                score_work_quality: Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90),
-                                score_communication: Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95),
-                                score_competence: Number(kpi.score_competence ?? 90),
-                                score_innovation: Number(kpi.score_innovation ?? 80),
+                                score_discipline: Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 0),
+                                score_task_completion: Number(kpi.score_task_completion ?? 0),
+                                score_work_quality: Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 0),
+                                score_communication: Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 0),
+                                score_competence: Number(kpi.score_competence ?? 0),
+                                score_innovation: Number(kpi.score_innovation ?? 0),
                                 incident_cause: kpi.incident_cause || 'NONE',
                                 incident_penalty_points: Number(kpi.incident_penalty_points ?? kpi.disciplinary_penalty_points ?? 0),
                                 incident_notes: kpi.incident_notes || '',
                                 evaluation_notes: kpi.evaluation_notes || '',
-                                actual_shifts: Number(kpi.actual_shifts ?? 20),
-                                actual_hours: Number(kpi.actual_hours ?? 160)
+                                actual_shifts: Number(kpi.actual_shifts ?? 0),
+                                actual_hours: Number(kpi.actual_hours ?? 0)
                               });
                               setShowKpiEvalModal(true);
                             }}
@@ -2186,6 +2259,11 @@ export const HRManagement: React.FC = () => {
                             <Edit2 size={13} />
                             <span>{t('hr.kpi_btn_score')}</span>
                           </button>
+                          {canApproveKpi && kpi.status === 'SUBMITTED' && (
+                            <button type="button" className="btn btn-sm btn-success ms-2" disabled={approveKpiMutation.isPending} onClick={() => approveKpiMutation.mutate(kpi.id)}>
+                              <ShieldCheck size={13} className="me-1" />Phê duyệt KPI
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -2207,99 +2285,12 @@ export const HRManagement: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL 1: EDIT PAY RATE */}
-      <Modal show={showPayRateModal} onHide={() => setShowPayRateModal(false)} centered>
-        <Modal.Header closeButton>
-          <Modal.Title className="h6 fw-bold text-dark d-flex align-items-center gap-2">
-            <CreditCard size={18} className="text-success" />
-            {t('admin.modal_edit_payrate_title', 'Cập Nhật Định Mức Lương Ngạch Bậc')}
-          </Modal.Title>
-        </Modal.Header>
-        <Form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (selectedPayRate) {
-              updatePayRateMutation.mutate({
-                staffId: selectedPayRate.employee_code,
-                base_hourly_rate: Number(newHourlyRate),
-                tax_tier: newTaxTier,
-                last_salary_increment_date: newIncrementDate,
-                is_salary_increment_hidden: newIncrementHidden
-              });
-            }
-          }}
-        >
-          <Modal.Body>
-            <div className="mb-3">
-              <span className="text-muted small d-block mb-1">{t('admin.col_medical_staff', 'Cán bộ')}:</span>
-              <strong>{selectedPayRate?.staff_name}</strong>{' '}
-              <span className="badge bg-light text-dark border ms-1 font-mono">{selectedPayRate?.employee_code} | {selectedPayRate?.role}</span>
-            </div>
-
-            <Form.Group className="mb-3">
-              <Form.Label className="small fw-semibold">{t('admin.field_hourly_rate', 'Mức Lương Cơ Bản VND / Giờ')}</Form.Label>
-              <Form.Control
-                type="number"
-                required
-                value={newHourlyRate}
-                onChange={(e) => setNewHourlyRate(e.target.value)}
-                className="wd-input font-monospace"
-              />
-            </Form.Group>
-
-            <Form.Group className="mb-3">
-              <Form.Label className="small fw-semibold">{t('admin.field_tax_tier', 'Bậc Thuế TNCN')}</Form.Label>
-              <Form.Select
-                aria-label={t('admin.field_tax_tier', 'Bậc Thuế TNCN')}
-                value={newTaxTier}
-                onChange={(e) => setNewTaxTier(e.target.value)}
-                className="wd-input"
-              >
-                <option value="Tier 1">{t('admin.tier_1_label', 'Tier 1 - Khấu trừ 5%')}</option>
-                <option value="Tier 2">{t('admin.tier_2_label', 'Tier 2 - Khấu trừ 10%')}</option>
-                <option value="Tier 3">{t('admin.tier_3_label', 'Tier 3 - Khấu trừ 15%')}</option>
-                <option value="Tier 4">{t('admin.tier_4_label', 'Tier 4 - Khấu trừ 20%')}</option>
-              </Form.Select>
-            </Form.Group>
-
-            <Form.Group className="mb-3">
-              <Form.Label className="small fw-semibold">{t('admin.last_increment_date', 'Ngày Tăng Lương Gần Nhất')}</Form.Label>
-              <Form.Control
-                type="date"
-                value={newIncrementDate}
-                onChange={(e) => setNewIncrementDate(e.target.value)}
-                className="wd-input font-monospace"
-              />
-            </Form.Group>
-
-            <Form.Group className="mb-2">
-              <Form.Check
-                type="switch"
-                id="is-salary-increment-hidden-switch"
-                label={t('admin.hide_increment_label', 'Ẩn thông tin ngày tăng lương trên phiếu lương cán bộ')}
-                checked={newIncrementHidden}
-                onChange={(e) => setNewIncrementHidden(e.target.checked)}
-                className="small"
-              />
-            </Form.Group>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button variant="secondary" onClick={() => setShowPayRateModal(false)}>
-              {t('common.cancel', 'Hủy')}
-            </Button>
-            <Button type="submit" variant="success" disabled={updatePayRateMutation.isPending}>
-              {updatePayRateMutation.isPending ? t('admin.btn_saving', 'Đang lưu...') : t('admin.btn_save_rate', 'Lưu Định Mức')}
-            </Button>
-          </Modal.Footer>
-        </Form>
-      </Modal>
-
-      {/* MODAL 2: CREATE PAYROLL RUN */}
+      {/* MODAL 2: CREATE SYSTEM PAYROLL FORECAST */}
       <Modal show={showNewRunModal} onHide={() => setShowNewRunModal(false)} centered>
         <Modal.Header closeButton>
           <Modal.Title className="h6 fw-bold text-dark d-flex align-items-center gap-2">
             <CreditCard size={18} className="text-primary" />
-            {t('admin.modal_create_run_title', 'Khởi Tạo Kỳ Lương Mới Bệnh Viện')}
+            Tạo bản dự tính lương hệ thống
           </Modal.Title>
         </Modal.Header>
         <Form
@@ -2313,7 +2304,7 @@ export const HRManagement: React.FC = () => {
         >
           <Modal.Body>
             <p className="small text-muted mb-3">
-              {t('admin.modal_create_run_desc', 'Hệ thống sẽ tổng hợp số giờ công, phụ cấp ca trực và trừ thuế TNCN của toàn bộ cán bộ y tế trong giai đoạn này.')}
+              Bản này dùng hợp đồng và quy tắc lương đã duyệt để HR đối chiếu với bảng kế toán. Nó không tạo bảng lương chính thức. Bảng chính thức được tạo tại Đối soát sau khi kế toán xử lý chênh lệch và nhân viên xác nhận.
             </p>
 
             <Row className="g-3 mb-3">
@@ -2348,7 +2339,7 @@ export const HRManagement: React.FC = () => {
               {t('common.cancel', 'Hủy')}
             </Button>
             <Button type="submit" variant="primary" disabled={generateRunMutation.isPending}>
-              {generateRunMutation.isPending ? t('admin.btn_calculating', 'Đang tính toán...') : t('admin.btn_start_run', 'Khởi Chạy Kỳ Lương')}
+              {generateRunMutation.isPending ? t('admin.btn_calculating', 'Đang tính toán...') : 'Tính dự tính'}
             </Button>
           </Modal.Footer>
         </Form>
@@ -2589,6 +2580,21 @@ export const HRManagement: React.FC = () => {
                 </Form.Group>
               </Col>
             </Row>
+
+            <Form.Group className="mb-3">
+              <Form.Label className="small fw-semibold">Định mức phép năm theo hợp đồng (ngày/năm, gồm phần thâm niên nếu có)</Form.Label>
+              <Form.Control
+                type="number"
+                min="0"
+                max="365"
+                step="0.5"
+                required
+                value={contractFormData.annual_leave_days ?? ''}
+                onChange={(e) => setContractFormData({ ...contractFormData, annual_leave_days: Number(e.target.value) })}
+                className="wd-input font-monospace"
+              />
+              {contractFormData.annual_leave_days === undefined && <Form.Text className="text-danger">Hợp đồng này chưa có định mức phép. Hãy nhập theo hồ sơ hợp đồng trước khi lưu.</Form.Text>}
+            </Form.Group>
 
             <Form.Group className="mb-2">
               <Form.Label className="small fw-semibold">{t('hr.con_field_notes')}</Form.Label>
@@ -2921,10 +2927,7 @@ export const HRManagement: React.FC = () => {
                 };
               })();
 
-          const activeRoleWeights = getRoleWeights(activeStaff.role);
-          const previewScore = calculatePreviewScore(kpiEvalFormData, activeStaff.role);
-          const previewGrade = previewScore >= 90 ? t('directory.kpi_prev_a') : previewScore >= 80 ? t('directory.kpi_prev_b') : previewScore >= 70 ? t('directory.kpi_prev_c') : t('directory.kpi_prev_d');
-          const previewVariant = previewScore >= 90 ? 'success' : previewScore >= 80 ? 'primary' : previewScore >= 70 ? 'warning' : 'danger';
+          const activeRoleWeights = { title: selectedKpiRecord?.rule_version_id ? `Cấu hình phiên bản ${selectedKpiRecord.rule_version_id}` : 'Cấu hình kỳ đã được phê duyệt' };
 
           return (
             <Form
@@ -2952,7 +2955,7 @@ export const HRManagement: React.FC = () => {
                       {t('directory.kpi_month_word')} {selectedKpiRecord?.kpi_month || selectedKpiRecord?.month || kpiMonthFilter} | {t('directory.kpi_role_word')} <strong>{activeRoleWeights.title}</strong>
                     </div>
                     <div className="text-muted small mt-1 font-mono">
-                      {t('directory.kpi_actual_shifts')} {selectedKpiRecord?.actual_shifts ?? 20} | {t('directory.kpi_actual_hours')} {selectedKpiRecord?.actual_hours ?? 160}h | {t('directory.kpi_actual_ontime')} {selectedKpiRecord?.on_time_attendance_rate ?? 100}% | {t('directory.kpi_actual_handover')} {selectedKpiRecord?.handover_compliance_rate ?? 100}%
+                      {t('directory.kpi_actual_shifts')} {selectedKpiRecord?.actual_shifts ?? 0} | {t('directory.kpi_actual_hours')} {selectedKpiRecord?.actual_hours ?? 0}h | {t('directory.kpi_actual_ontime')} {selectedKpiRecord?.on_time_attendance_rate ?? 0}% | {t('directory.kpi_actual_handover')} {selectedKpiRecord?.handover_compliance_rate ?? 0}%
                     </div>
                   </div>
                 ) : (
@@ -3002,7 +3005,7 @@ export const HRManagement: React.FC = () => {
                           {t('hr.kpi_g1_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.discipline * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -3027,7 +3030,7 @@ export const HRManagement: React.FC = () => {
                           {t('hr.kpi_g2_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.task_completion * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -3052,7 +3055,7 @@ export const HRManagement: React.FC = () => {
                           {t('hr.kpi_g3_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.work_quality * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -3077,7 +3080,7 @@ export const HRManagement: React.FC = () => {
                           {t('hr.kpi_g4_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.communication * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -3102,7 +3105,7 @@ export const HRManagement: React.FC = () => {
                           {t('hr.kpi_g5_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.competence * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -3127,7 +3130,7 @@ export const HRManagement: React.FC = () => {
                           {t('hr.kpi_g6_title')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.innovation * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -3212,9 +3215,7 @@ export const HRManagement: React.FC = () => {
               </Modal.Body>
               <Modal.Footer className="d-flex justify-content-between align-items-center py-2.5 bg-light border-top">
                 <div className="d-flex align-items-center gap-2">
-                  <span className="small text-muted">{t('directory.kpi_preview_total')}</span>
-                  <span className="fw-bold font-mono text-dark fs-6">{previewScore} / 100</span>
-                  <Badge bg={previewVariant} className="px-2 py-1">{previewGrade}</Badge>
+                  <span className="small text-muted">Máy chủ tính tổng điểm theo quy tắc đã duyệt; lưu xong sẽ chuyển sang trạng thái chờ duyệt.</span>
                 </div>
                 <div className="d-flex gap-2">
                   <Button variant="secondary" size="sm" onClick={() => setShowKpiEvalModal(false)}>

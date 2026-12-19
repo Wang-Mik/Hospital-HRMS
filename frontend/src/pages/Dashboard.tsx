@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Row, Col, Card, Badge } from 'react-bootstrap';
 import {
   ClipboardList,
@@ -28,12 +28,9 @@ import { leaveApi } from '../api/leaveApi';
 import { notificationApi } from '../api/notificationApi';
 import { adminApi } from '../api/adminApi';
 import { departmentApi } from '../api/departmentApi';
-import { surgeDispatchApi } from '../api/surgeDispatchApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
-import { SurgeDispatchModal } from '../components/SurgeDispatchModal';
-import { ActiveSurgeAlertBanner } from '../components/ActiveSurgeAlertBanner';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 
 export const Dashboard: React.FC = () => {
@@ -43,15 +40,6 @@ export const Dashboard: React.FC = () => {
   const isHRorAdmin = hasAnyRole(user, ROLE_GROUPS.HR_OPERATIONS);
   const isAdmin = hasAnyRole(user, ROLE_GROUPS.EXECUTIVE);
   const isHR = hasAnyRole(user, ROLE_GROUPS.HR_TEAM);
-
-  // Smart Clinical Surge Dispatcher State
-  const [isSurgeModalOpen, setIsSurgeModalOpen] = useState<boolean>(false);
-  const { data: activeSurgeDispatches, refetch: refetchActiveSurges } = useQuery({
-    queryKey: ['activeSurgeDispatches'],
-    queryFn: () => surgeDispatchApi.getActiveDispatches(),
-    refetchInterval: 15000
-  });
-  const activeSurgeSession = activeSurgeDispatches && activeSurgeDispatches.length > 0 ? activeSurgeDispatches[0] : null;
 
   const currentStaffName = user?.name || (isHRorAdmin ? t('dashboard.hr_admin_title', 'Cán Bộ Quản Trị Nhân Sự') : t('dashboard.doctor_default', 'BS. Nguyễn Văn A'));
   const currentStaffCode = user?.employee_code || (isHRorAdmin ? 'EMP-HR-001' : 'EMP-DOC-001');
@@ -243,14 +231,6 @@ export const Dashboard: React.FC = () => {
 
     return (
       <div>
-        {/* Active Emergency Surge Dispatch Banner */}
-        {activeSurgeSession && (
-          <ActiveSurgeAlertBanner
-            session={activeSurgeSession}
-            onOpenCockpit={() => setIsSurgeModalOpen(true)}
-          />
-        )}
-
         {/* 1. Executive Promotional Banner (Tailored strictly to Role: Admin vs HR) */}
         <div
           className="rounded-3 p-4 mb-4 text-white position-relative overflow-hidden shadow-sm"
@@ -317,13 +297,6 @@ export const Dashboard: React.FC = () => {
                 <Link to="/employees" className="wd-pill-btn">
                   <Users size={14} aria-hidden="true" className="me-1" /> {t('dashboard.quick_staff_records', 'Hồ sơ cán bộ')} ({kpis.total_employees})
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => setIsSurgeModalOpen(true)}
-                  className="wd-pill-btn text-danger fw-semibold border-danger-subtle"
-                >
-                  <AlertTriangle size={14} aria-hidden="true" className="me-1" /> {t('shifts.surge_btn', 'Điều Động Tăng Cường & Bù Đắp Nhân Lực')}
-                </button>
               </>
             ) : (
               <>
@@ -342,13 +315,6 @@ export const Dashboard: React.FC = () => {
                 <Link to="/licenses" className="wd-pill-btn">
                   <Award size={14} aria-hidden="true" className="me-1" /> {t('dashboard.quick_cchn', 'Giám sát CCHN y tế')}
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => setIsSurgeModalOpen(true)}
-                  className="wd-pill-btn text-danger fw-semibold border-danger-subtle"
-                >
-                  <AlertTriangle size={14} aria-hidden="true" className="me-1" /> {t('shifts.surge_btn', 'Điều Động Tăng Cường & Bù Đắp Nhân Lực')}
-                </button>
               </>
             )}
           </div>
@@ -602,14 +568,6 @@ export const Dashboard: React.FC = () => {
           </Col>
         </Row>
 
-        {/* Smart Clinical Surge Dispatcher Cockpit Modal */}
-        <SurgeDispatchModal
-          show={isSurgeModalOpen}
-          onHide={() => setIsSurgeModalOpen(false)}
-          departmentCode={activeSurgeSession?.department_code || 'DEP-HSTC'}
-          departmentName={activeSurgeSession?.department_name}
-          onSuccess={() => refetchActiveSurges()}
-        />
       </div>
     );
   }
@@ -633,14 +591,6 @@ export const Dashboard: React.FC = () => {
 
   return (
     <div>
-      {/* Active Emergency Surge Dispatch Banner */}
-      {activeSurgeSession && (
-        <ActiveSurgeAlertBanner
-          session={activeSurgeSession}
-          onOpenCockpit={() => setIsSurgeModalOpen(true)}
-        />
-      )}
-
       {/* 1. Clinical Header Banner */}
       <div
         className="rounded-3 p-4 mb-4 text-white position-relative overflow-hidden shadow-sm"
@@ -699,16 +649,6 @@ export const Dashboard: React.FC = () => {
           <Link to="/payroll" className="wd-pill-btn">
             {t('dashboard.action_my_payroll', 'Phiếu lương của tôi')}
           </Link>
-          {(user?.role === 'DEPARTMENT_HEAD' || user?.role === 'DOCTOR') && (
-            <button
-              type="button"
-              onClick={() => setIsSurgeModalOpen(true)}
-              className="wd-pill-btn text-danger fw-semibold border-danger-subtle d-inline-flex align-items-center gap-1.5"
-            >
-              <AlertTriangle size={13} className="text-danger" />
-              <span>{t('shifts.surge_btn', 'Điều Động Tăng Cường & Bù Đắp Nhân Lực')}</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -999,14 +939,6 @@ export const Dashboard: React.FC = () => {
         </Col>
       </Row>
 
-      {/* Smart Clinical Surge Dispatcher Cockpit Modal */}
-      <SurgeDispatchModal
-        show={isSurgeModalOpen}
-        onHide={() => setIsSurgeModalOpen(false)}
-        departmentCode={activeSurgeSession?.department_code || 'DEP-HSTC'}
-        departmentName={activeSurgeSession?.department_name}
-        onSuccess={() => refetchActiveSurges()}
-      />
     </div>
   );
 };

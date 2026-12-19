@@ -32,6 +32,10 @@ export function downloadAccountingTemplateCsv(): void {
     'overtime_pay',
     'on_call_allowance',
     'surgery_allowance',
+    'education_allowance',
+    'specialty_allowance',
+    'tenure_allowance',
+    'job_category_allowance',
     'kpi_bonus',
     'social_insurance',
     'tax_deductions',
@@ -46,6 +50,10 @@ export function downloadAccountingTemplateCsv(): void {
     'Tiền tăng ca / vượt trực (VND)',
     'Phụ cấp thường trực 24/24 (VND)',
     'Phụ cấp phẫu thuật thủ thuật (VND)',
+    'Phụ cấp học vị (VND)',
+    'Phụ cấp chuyên khoa (VND)',
+    'Phụ cấp thâm niên (VND)',
+    'Phụ cấp nhóm nghề nghiệp (VND)',
     'Thưởng KPI / thu nhập tăng thêm (VND)',
     'Khấu trừ bảo hiểm bắt buộc (VND)',
     'Thuế TNCN (VND)',
@@ -54,8 +62,8 @@ export function downloadAccountingTemplateCsv(): void {
     'Ghi chú đối soát'
   ];
   const sampleRows = [
-    ['EMP-DOC-001', '18000000', '2400000', '1600000', '1200000', '3500000', '2000000', '1890000', '610000', '0', '26200000', 'Bang luong TCKT'],
-    ['EMP-NUR-001', '13500000', '1600000', '1200000', '800000', '0', '1000000', '1417500', '182500', '0', '16500000', 'Bang luong TCKT']
+    ['EMP-DOC-001', '18000000', '2400000', '1600000', '1200000', '3500000', '0', '0', '0', '0', '2000000', '1890000', '610000', '0', '26200000', 'Bang luong TCKT'],
+    ['EMP-NUR-001', '13500000', '1600000', '1200000', '800000', '0', '0', '0', '0', '0', '1000000', '1417500', '182500', '0', '16500000', 'Bang luong TCKT']
   ];
   const lines = [
     headers.join(','),
@@ -198,6 +206,14 @@ const HEADER_ALIASES: Record<string, string> = {
   phu_cap_thuong_truc: 'on_call_allowance',
   phu_cap_truc: 'on_call_allowance',
   surgery_allowance: 'surgery_allowance',
+  education_allowance: 'education_allowance',
+  phu_cap_hoc_vi: 'education_allowance',
+  specialty_allowance: 'specialty_allowance',
+  phu_cap_chuyen_khoa: 'specialty_allowance',
+  tenure_allowance: 'tenure_allowance',
+  phu_cap_tham_nien: 'tenure_allowance',
+  job_category_allowance: 'job_category_allowance',
+  phu_cap_nhom_nghe_nghiep: 'job_category_allowance',
   phu_cap_phau_thuat_thu_thuat: 'surgery_allowance',
   phu_cap_phau_thuat: 'surgery_allowance',
   kpi_bonus: 'kpi_bonus',
@@ -249,6 +265,10 @@ const PAYROLL_MONEY_COLUMNS = [
   'overtime_pay',
   'on_call_allowance',
   'surgery_allowance',
+  'education_allowance',
+  'specialty_allowance',
+  'tenure_allowance',
+  'job_category_allowance',
   'kpi_bonus',
   'net_pay'
 ] as const;
@@ -406,15 +426,6 @@ const DEFAULT_COLUMNS = [
   'notes'
 ];
 
-function computeKpiBonusFromGrade(gradeRaw: string | undefined, score: number): number {
-  const grade = String(gradeRaw || '').trim().toUpperCase();
-  if (grade.startsWith('A')) return 2000000;
-  if (grade.startsWith('B')) return 1000000;
-  if (!grade && score >= 90) return 2000000;
-  if (!grade && score >= 80) return 1000000;
-  return 0;
-}
-
 export function parseAccountingSpreadsheetText(
   rawText: string,
   defaultStatus: 'DRAFT' | 'CALCULATED' = 'CALCULATED'
@@ -530,69 +541,7 @@ export function parseAccountingSpreadsheetText(
     }
 
     if (isTimesheetMode) {
-      const timesheetFields = [
-        'base_hourly_rate',
-        'total_work_hours',
-        'approved_overtime_hours',
-        'night_shifts',
-        'on_call_shifts',
-        'surge_shifts',
-        'approved_leave_days',
-        'kpi_score'
-      ] as const;
-
-      const tsVals: Record<(typeof timesheetFields)[number], number> = {
-        base_hourly_rate: 0,
-        total_work_hours: 0,
-        approved_overtime_hours: 0,
-        night_shifts: 0,
-        on_call_shifts: 0,
-        surge_shifts: 0,
-        approved_leave_days: 0,
-        kpi_score: 0
-      };
-
-      for (const field of timesheetFields) {
-        const res = parseNumericCell(record[field]);
-        if (res.invalid) {
-          errors.push(`Dòng ${lineNum} (${staffId}): Giá trị cột "${field}" không hợp lệ ("${record[field]}").`);
-          return;
-        }
-        if (res.value < 0) {
-          errors.push(`Dòng ${lineNum} (${staffId}): Giá trị cột "${field}" không được âm.`);
-          return;
-        }
-        tsVals[field] = res.value;
-      }
-
-      const effectiveHourlyRate = tsVals.base_hourly_rate > 0 ? tsVals.base_hourly_rate : 100000;
-      const paidHours = tsVals.total_work_hours + tsVals.approved_leave_days * 8;
-      const base_pay = Math.round(effectiveHourlyRate * paidHours);
-      const night_differential = Math.round(effectiveHourlyRate * tsVals.night_shifts * 8 * 0.3);
-      const overtime_pay = Math.round(effectiveHourlyRate * tsVals.approved_overtime_hours * 1.5);
-      const on_call_allowance = Math.round((tsVals.on_call_shifts + tsVals.surge_shifts) * 200000);
-      const kpi_bonus = computeKpiBonusFromGrade(record.kpi_grade, tsVals.kpi_score);
-      const gross = base_pay + night_differential + overtime_pay + on_call_allowance + kpi_bonus;
-      const social_insurance = Math.round(base_pay * 0.105);
-      const taxable = Math.max(0, gross - social_insurance - 11000000);
-      const tax_deductions = Math.round(taxable * 0.1);
-      const net_pay = Math.max(0, gross - social_insurance - tax_deductions);
-
-      rows.push({
-        staff_id: staffId,
-        base_pay,
-        night_differential,
-        overtime_pay,
-        on_call_allowance,
-        surgery_allowance: 0,
-        kpi_bonus,
-        social_insurance,
-        tax_deductions,
-        other_deductions: 0,
-        net_pay,
-        status: defaultStatus,
-        notes: `Quy đổi từ phiếu công (${tsVals.total_work_hours}h công, ${tsVals.approved_overtime_hours}h OT, ${tsVals.night_shifts} ca đêm)`
-      });
+      errors.push(`Dòng ${lineNum} (${staffId}): File chấm công chỉ dùng để đối chiếu; không thể tự quy đổi thành bảng lương. Hãy dùng bảng lương kế toán hoặc đợt dự tính từ backend.`);
       return;
     }
 
@@ -602,6 +551,10 @@ export function parseAccountingSpreadsheetText(
       'overtime_pay',
       'on_call_allowance',
       'surgery_allowance',
+      'education_allowance',
+      'specialty_allowance',
+      'tenure_allowance',
+      'job_category_allowance',
       'kpi_bonus',
       'social_insurance',
       'tax_deductions',
@@ -614,6 +567,10 @@ export function parseAccountingSpreadsheetText(
       overtime_pay: 0,
       on_call_allowance: 0,
       surgery_allowance: 0,
+      education_allowance: 0,
+      specialty_allowance: 0,
+      tenure_allowance: 0,
+      job_category_allowance: 0,
       kpi_bonus: 0,
       social_insurance: 0,
       tax_deductions: 0,
@@ -635,6 +592,10 @@ export function parseAccountingSpreadsheetText(
       parsedMoney.overtime_pay +
       parsedMoney.on_call_allowance +
       parsedMoney.surgery_allowance +
+      parsedMoney.education_allowance +
+      parsedMoney.specialty_allowance +
+      parsedMoney.tenure_allowance +
+      parsedMoney.job_category_allowance +
       parsedMoney.kpi_bonus;
 
     let net_pay: number;
@@ -658,6 +619,10 @@ export function parseAccountingSpreadsheetText(
       parsedMoney.overtime_pay < 0 ||
       parsedMoney.on_call_allowance < 0 ||
       parsedMoney.surgery_allowance < 0 ||
+      parsedMoney.education_allowance < 0 ||
+      parsedMoney.specialty_allowance < 0 ||
+      parsedMoney.tenure_allowance < 0 ||
+      parsedMoney.job_category_allowance < 0 ||
       parsedMoney.kpi_bonus < 0 ||
       parsedMoney.social_insurance < 0 ||
       parsedMoney.tax_deductions < 0 ||
@@ -675,6 +640,10 @@ export function parseAccountingSpreadsheetText(
       overtime_pay: parsedMoney.overtime_pay,
       on_call_allowance: parsedMoney.on_call_allowance,
       surgery_allowance: parsedMoney.surgery_allowance,
+      education_allowance: parsedMoney.education_allowance,
+      specialty_allowance: parsedMoney.specialty_allowance,
+      tenure_allowance: parsedMoney.tenure_allowance,
+      job_category_allowance: parsedMoney.job_category_allowance,
       kpi_bonus: parsedMoney.kpi_bonus,
       social_insurance: parsedMoney.social_insurance,
       tax_deductions: parsedMoney.tax_deductions,

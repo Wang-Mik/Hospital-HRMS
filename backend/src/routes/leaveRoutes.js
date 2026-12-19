@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import leaveController from '../controllers/leaveController.js';
+import { requireClinicalDispatcher } from '../middlewares/authMiddleware.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { submitLeaveSchema, updateLeaveStatusSchema } from '../validations/leaveValidation.js';
 
@@ -47,6 +48,9 @@ const router = Router();
  */
 router.post('/', validateRequest({ body: submitLeaveSchema }), leaveController.submitLeaveRequest);
 router.get('/', leaveController.getAllLeaveRequests);
+router.get('/coverage-cases', requireClinicalDispatcher, leaveController.getCoverageCases);
+router.get('/coverage-cases/:id/candidates', requireClinicalDispatcher, leaveController.getCoverageCandidates);
+router.post('/coverage-cases/:id/assign', requireClinicalDispatcher, leaveController.assignCoverage);
 router.patch('/requests/:id/status', validateRequest({ body: updateLeaveStatusSchema }), leaveController.updateLeaveRequestStatus);
 router.patch('/:id/status', validateRequest({ body: updateLeaveStatusSchema }), leaveController.updateLeaveRequestStatus);
 

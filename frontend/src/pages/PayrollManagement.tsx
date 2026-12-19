@@ -27,6 +27,7 @@ import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 import { AccountingImportModal } from '../components/payroll/AccountingImportModal';
 import { RunInspectionModal } from '../components/payroll/RunInspectionModal';
+import { PayrollReconciliationPanel } from '../components/payroll/PayrollReconciliationPanel';
 import { exportTimesheetsToCsv } from '../utils/payrollCsv';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
@@ -47,6 +48,10 @@ export interface PaySlipItem {
   overtime_pay: number;
   on_call_allowance: number;
   surgery_allowance: number;
+  education_allowance: number;
+  specialty_allowance: number;
+  tenure_allowance: number;
+  job_category_allowance: number;
   kpi_bonus: number;
   gross_pay: number;
   tax_deductions: number;
@@ -136,18 +141,10 @@ export const PayrollManagement: React.FC = () => {
 
   // Modals
   const [selectedSlip, setSelectedSlip] = useState<PaySlipItem | null>(null);
-  const [showRunModal, setShowRunModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
-  const [importTargetRunId, setImportTargetRunId] = useState<string | undefined>(undefined);
   const [inspectRunId, setInspectRunId] = useState<string | null>(null);
   const [showElectionModal, setShowElectionModal] = useState(false);
   const [actionAlert, setActionAlert] = useState<string | null>(null);
-
-  // New Run state
-  const [runCreationMode, setRunCreationMode] = useState<'DRAFT' | 'SYSTEM_AUTO'>('DRAFT');
-  const [newRunStart, setNewRunStart] = useState('2026-11-01');
-  const [newRunEnd, setNewRunEnd] = useState('2026-11-30');
-  const [newRunCutoff, setNewRunCutoff] = useState('2026-11-30T23:59');
 
   // Payslip discrepancy reporting state
   const [showIssueForm, setShowIssueForm] = useState(false);
@@ -198,40 +195,6 @@ export const PayrollManagement: React.FC = () => {
     t('payroll.default_dept', 'Khoa / Phòng chuyên môn');
 
   // Mutations
-  const createRunMutation = useMutation({
-    mutationFn: (payload: {
-      start_date: string;
-      end_date: string;
-      attendance_cutoff_at?: string;
-      mode: 'DRAFT' | 'SYSTEM_AUTO';
-    }) =>
-      payload.mode === 'SYSTEM_AUTO'
-        ? payrollApi.generateRun({
-            start_date: payload.start_date,
-            end_date: payload.end_date,
-            attendance_cutoff_at: payload.attendance_cutoff_at
-          })
-        : payrollApi.createRun({
-            start_date: payload.start_date,
-            end_date: payload.end_date,
-            attendance_cutoff_at: payload.attendance_cutoff_at
-          }),
-    onSuccess: (_data, vars) => {
-      queryClient.invalidateQueries({ queryKey: ['payrollRuns'] });
-      queryClient.invalidateQueries({ queryKey: ['payroll-runs'] });
-      setShowRunModal(false);
-      setActionAlert(
-        vars.mode === 'SYSTEM_AUTO'
-          ? t('payroll.cycle_generated_success', 'Đã khởi tạo và tự động tính lương dự kiến cho toàn bộ nhân sự!')
-          : t('payroll.cycle_created_success', 'Chu kỳ quyết toán lương nháp đã được tạo. Bạn có thể xuất bảng công cho Kế toán!')
-      );
-      setTimeout(() => setActionAlert(null), 5000);
-    },
-    onError: (err: any) => {
-      setActionAlert(`${t('common.error', 'Lỗi')}: ${err.response?.data?.message || err.message}`);
-    }
-  });
-
   const reportIssueMutation = useMutation({
     mutationFn: ({ slipId, message }: { slipId: string; message: string }) =>
       payrollApi.reportPaySlipIssue(slipId, message),
@@ -273,35 +236,29 @@ export const PayrollManagement: React.FC = () => {
         const otPay = Number(s.overtime_pay) || 0;
         const onCallAllowance = Number(s.on_call_allowance) || 0;
         const surgeryAllowance = Number(s.surgery_allowance) || 0;
+        const educationAllowance = Number(s.education_allowance) || 0;
+        const specialtyAllowance = Number(s.specialty_allowance) || 0;
+        const tenureAllowance = Number(s.tenure_allowance) || 0;
+        const jobCategoryAllowance = Number(s.job_category_allowance) || 0;
         const kpiBonus = Number(s.kpi_bonus) || 0;
-        const grossPay = basePay + nightDiff + otPay + onCallAllowance + surgeryAllowance + kpiBonus;
+        const grossPay = basePay + nightDiff + otPay + onCallAllowance + surgeryAllowance + educationAllowance + specialtyAllowance + tenureAllowance + jobCategoryAllowance + kpiBonus;
 
         const dbSi = Number(s.social_insurance) || 0;
         const dbTax = Number(s.tax_deductions) || 0;
         const dbOther = Number(s.other_deductions) || 0;
         const dbNetPay = Number(s.net_pay) || 0;
-        const isAccountingImport = s.import_source === 'ACCOUNTING_IMPORT';
-        const hasDbDeductions = dbSi > 0 || dbTax > 0 || dbOther > 0;
-
-        // Chỉ ước lượng dự phòng cho các phiếu lương seed cũ chưa lưu cột khấu trừ trong DB
-        let si = dbSi;
-        let tax = dbTax;
-        if (!isAccountingImport && !hasDbDeductions && dbNetPay > 0 && dbNetPay < grossPay) {
-          si = Math.round(basePay * 0.105);
-          const taxable = Math.max(0, grossPay - si - 11000000);
-          tax = Math.round(taxable * 0.10);
-        }
+        const si = dbSi;
+        const tax = dbTax;
 
         const netPay = dbNetPay > 0 ? dbNetPay : Math.max(0, grossPay - tax - si - dbOther);
         const periodLabel = s.run_start_date && s.run_end_date
           ? `${s.run_start_date} - ${s.run_end_date}`
           : (s.run_id || t('payroll.kpi_default_period', 'Kỳ Quyết Toán'));
 
-        const rateFromDb = Number(s.base_hourly_rate) || (serverPayRate?.base_hourly_rate ? Number(serverPayRate.base_hourly_rate) : 0);
-        const baseHourlyRate = rateFromDb > 0 ? rateFromDb : (basePay > 0 ? Math.round(basePay / 176) : 125000);
-        const baseHours = baseHourlyRate > 0 ? Math.round(basePay / baseHourlyRate) : 176;
-        const nightHours = baseHourlyRate > 0 ? Math.round(nightDiff / (baseHourlyRate * 0.3)) : (nightDiff > 0 ? 16 : 0);
-        const otHours = baseHourlyRate > 0 ? Math.round(otPay / (baseHourlyRate * 1.5)) : (otPay > 0 ? 12 : 0);
+        const baseHourlyRate = Number(s.base_hourly_rate) || 0;
+        const baseHours = baseHourlyRate > 0 ? Math.round(basePay / baseHourlyRate) : 0;
+        const nightHours = 0;
+        const otHours = 0;
 
         return {
           id: s.id,
@@ -319,6 +276,10 @@ export const PayrollManagement: React.FC = () => {
           overtime_pay: otPay,
           on_call_allowance: onCallAllowance,
           surgery_allowance: surgeryAllowance,
+          education_allowance: educationAllowance,
+          specialty_allowance: specialtyAllowance,
+          tenure_allowance: tenureAllowance,
+          job_category_allowance: jobCategoryAllowance,
           kpi_bonus: kpiBonus,
           gross_pay: grossPay,
           tax_deductions: tax,
@@ -371,19 +332,6 @@ export const PayrollManagement: React.FC = () => {
     initialPageSize: 100
   });
 
-  const handleInitiateRun = (e: React.FormEvent) => {
-    e.preventDefault();
-    const formattedCutoff = newRunCutoff
-      ? `${newRunCutoff.replace('T', ' ')}:00`.slice(0, 19)
-      : `${newRunEnd} 23:59:59`;
-    createRunMutation.mutate({
-      start_date: newRunStart,
-      end_date: newRunEnd,
-      attendance_cutoff_at: formattedCutoff,
-      mode: runCreationMode
-    });
-  };
-
   const handleAddElection = (e: React.FormEvent) => {
     e.preventDefault();
     createElectionMutation.mutate({
@@ -414,8 +362,8 @@ export const PayrollManagement: React.FC = () => {
   };
 
   const currentNet = slips[0]?.net_pay || 0;
-  const currentBasePay = slips[0]?.base_pay || (serverPayRate?.base_hourly_rate ? Number(serverPayRate.base_hourly_rate) * 176 : 0);
-  const currentBaseRate = slips[0]?.base_hourly_rate || (serverPayRate?.base_hourly_rate ? Number(serverPayRate.base_hourly_rate) : 0);
+  const currentBasePay = slips[0]?.base_pay || 0;
+  const currentBaseRate = slips[0]?.base_hourly_rate || 0;
   const currentNightDiff = slips[0]?.night_differential || 0;
   const currentOT = slips[0]?.overtime_pay || 0;
 
@@ -436,20 +384,11 @@ export const PayrollManagement: React.FC = () => {
                 type="button"
                 className="wd-pill-btn-outline"
                 onClick={() => {
-                  setImportTargetRunId(undefined);
                   setShowImportModal(true);
                 }}
               >
                 <Upload size={15} />
                 <span>{t('payroll.import_accounting_btn', 'Nhập Bảng Lương Kế Toán')}</span>
-              </button>
-              <button
-                type="button"
-                className="wd-pill-btn-primary"
-                onClick={() => setShowRunModal(true)}
-              >
-                <Plus size={15} />
-                <span>{t('payroll.initiate_cycle_btn', 'Khởi Tạo Chu Kỳ Quyết Toán')}</span>
               </button>
             </>
           )}
@@ -477,6 +416,12 @@ export const PayrollManagement: React.FC = () => {
           <span>{actionAlert}</span>
         </Alert>
       )}
+
+      <PayrollReconciliationPanel
+        isOperator={isHR}
+        canAccount={user?.role === 'ACCOUNTANT' || user?.role === 'SUPER_ADMIN'}
+        canCreateRun={hasAnyRole(user, ROLE_GROUPS.HR_OPERATIONS)}
+      />
 
       {/* Navigation Tabs */}
       <div className="wd-tabs">
@@ -533,7 +478,7 @@ export const PayrollManagement: React.FC = () => {
                     {formatCurrency(currentBasePay)}
                   </div>
                   <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                    {currentBaseRate > 0 ? `${formatCurrency(currentBaseRate)} ${t('payroll.kpi_rate_suffix', '/ giờ | ')}` : ''}{serverPayRate?.tax_tier || user?.role || t('payroll.kpi_hospital_quota', 'Định mức bệnh viện')}
+                    {currentBaseRate > 0 ? `${formatCurrency(currentBaseRate)} ${t('payroll.kpi_rate_suffix', '/ giờ')}` : 'Theo bảng lương của kỳ này'}
                   </div>
                   {!serverPayRate?.is_salary_increment_hidden && serverPayRate?.last_salary_increment_date && (
                     <div className="text-success mt-1 d-flex align-items-center gap-1" style={{ fontSize: '11px' }}>
@@ -1131,116 +1076,6 @@ export const PayrollManagement: React.FC = () => {
         </Modal>
       )}
 
-      {/* Initiate Payroll Run Modal */}
-      <Modal show={showRunModal} onHide={() => setShowRunModal(false)} centered>
-        <Form onSubmit={handleInitiateRun}>
-          <Modal.Header closeButton className="border-bottom py-3" style={{ borderColor: 'var(--wd-border)' }}>
-            <Modal.Title className="fw-bold fs-6 text-dark">
-              {t('payroll.modal_run_title', 'Khởi Tạo Chu Kỳ Quyết Toán Lương')}
-            </Modal.Title>
-          </Modal.Header>
-          <Modal.Body className="p-4">
-            <Form.Group className="mb-3">
-              <label className="wd-label">{t('payroll.lbl_run_mode', 'Phương Thức Khởi Tạo')}</label>
-              <div className="d-flex flex-column gap-2">
-                <label className="p-2.5 rounded-2 border d-flex align-items-start gap-2 cursor-pointer" style={{ borderColor: runCreationMode === 'DRAFT' ? 'var(--wd-blue)' : 'var(--wd-border)', backgroundColor: runCreationMode === 'DRAFT' ? '#eff6ff' : '#fff' }}>
-                  <input
-                    type="radio"
-                    name="runCreationMode"
-                    checked={runCreationMode === 'DRAFT'}
-                    onChange={() => setRunCreationMode('DRAFT')}
-                    className="mt-1"
-                  />
-                  <div>
-                    <div className="fw-semibold text-dark small">{t('payroll.mode_draft_title')}</div>
-                    <div className="text-muted" style={{ fontSize: '12px' }}>
-                      {t('payroll.mode_draft_desc')}
-                    </div>
-                  </div>
-                </label>
-                <label className="p-2.5 rounded-2 border d-flex align-items-start gap-2 cursor-pointer" style={{ borderColor: runCreationMode === 'SYSTEM_AUTO' ? 'var(--wd-blue)' : 'var(--wd-border)', backgroundColor: runCreationMode === 'SYSTEM_AUTO' ? '#eff6ff' : '#fff' }}>
-                  <input
-                    type="radio"
-                    name="runCreationMode"
-                    checked={runCreationMode === 'SYSTEM_AUTO'}
-                    onChange={() => setRunCreationMode('SYSTEM_AUTO')}
-                    className="mt-1"
-                  />
-                  <div>
-                    <div className="fw-semibold text-dark small">{t('payroll.mode_auto_title')}</div>
-                    <div className="text-muted" style={{ fontSize: '12px' }}>
-                      {t('payroll.mode_auto_desc')}
-                    </div>
-                  </div>
-                </label>
-              </div>
-            </Form.Group>
-
-            <Row className="g-3 mb-3">
-              <Col xs={6}>
-                <label className="wd-label">{t('payroll.lbl_start_date', 'Ngày Bắt Đầu')}</label>
-                <input
-                  type="date"
-                  required
-                  value={newRunStart}
-                  onChange={(e) => setNewRunStart(e.target.value)}
-                  className="wd-input w-100"
-                />
-              </Col>
-              <Col xs={6}>
-                <label className="wd-label">{t('payroll.lbl_end_date', 'Ngày Kết Thúc')}</label>
-                <input
-                  type="date"
-                  required
-                  value={newRunEnd}
-                  onChange={(e) => {
-                    setNewRunEnd(e.target.value);
-                    if (e.target.value) setNewRunCutoff(`${e.target.value}T23:59`);
-                  }}
-                  className="wd-input w-100"
-                />
-              </Col>
-              <Col xs={12}>
-                <label className="wd-label">
-                  {t('payroll.cutoff_label')}
-                </label>
-                <input
-                  type="datetime-local"
-                  value={newRunCutoff}
-                  onChange={(e) => setNewRunCutoff(e.target.value)}
-                  className="wd-input w-100 font-mono"
-                />
-                <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                  {t('payroll.cutoff_hint')}
-                </div>
-              </Col>
-            </Row>
-
-            <div className="p-3 rounded-2 small text-muted border" style={{ backgroundColor: '#f9fafb', borderColor: 'var(--wd-border)' }}>
-              {runCreationMode === 'DRAFT'
-                ? t('payroll.draft_footer_note')
-                : t('payroll.run_calculation_note', 'Hệ thống sẽ tự động tổng hợp toàn bộ dữ liệu chấm công, ca trực đêm, giờ vượt trực và KPI cho toàn bộ cán bộ y tế.')}
-            </div>
-          </Modal.Body>
-          <Modal.Footer className="border-top py-2.5" style={{ borderColor: 'var(--wd-border)' }}>
-            <button
-              type="button"
-              className="wd-pill-btn-outline"
-              onClick={() => setShowRunModal(false)}
-            >
-              {t('payroll.btn_cancel', 'Hủy')}
-            </button>
-            <button
-              type="submit"
-              disabled={createRunMutation.isPending}
-              className="wd-pill-btn-primary"
-            >
-              {createRunMutation.isPending ? t('payroll.btn_calculating', 'Đang tính toán...') : t('payroll.btn_confirm_run', 'Xác Nhận & Khởi Chạy')}
-            </button>
-          </Modal.Footer>
-        </Form>
-      </Modal>
-
       {/* Link Bank Account Modal */}
       <Modal show={showElectionModal} onHide={() => setShowElectionModal(false)} centered>
         <Form onSubmit={handleAddElection}>
@@ -1319,8 +1154,6 @@ export const PayrollManagement: React.FC = () => {
       <AccountingImportModal
         show={showImportModal}
         onHide={() => setShowImportModal(false)}
-        runs={runs}
-        initialRunId={importTargetRunId}
         onSuccess={(msg) => {
           setActionAlert(msg);
           setTimeout(() => setActionAlert(null), 5000);
@@ -1332,8 +1165,7 @@ export const PayrollManagement: React.FC = () => {
         runId={inspectRunId}
         onHide={() => setInspectRunId(null)}
         canApprove={canApprovePayroll}
-        onOpenImport={(runId) => {
-          setImportTargetRunId(runId);
+        onOpenImport={() => {
           setShowImportModal(true);
         }}
         onStatusUpdated={(msg) => {

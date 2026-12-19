@@ -69,6 +69,26 @@ export const employeeApi = {
     return res.data?.data;
   },
 
+  updateLicenseScope: async (id: number | string, data: { specialty_code: string; department_scope_json: string[]; verified: boolean }) => {
+    const res = await axiosClient.patch(`/employees/licenses/${id}/scope`, data);
+    return res.data?.data;
+  },
+
+  getLicenseRenewals: async (filters?: { staff_id?: string; status?: string }) => {
+    const res = await axiosClient.get('/employees/licenses/renewals', { params: filters });
+    return res.data?.data || [];
+  },
+
+  createLicenseRenewal: async (licenseId: number | string, data?: { notes?: string; document_url?: string }) => {
+    const res = await axiosClient.post(`/employees/licenses/${licenseId}/renewal`, data || {});
+    return res.data?.data;
+  },
+
+  updateLicenseRenewal: async (requestId: string, data: { status: string; notes?: string; document_url?: string; new_license_id?: number | string }) => {
+    const res = await axiosClient.patch(`/employees/licenses/renewals/${requestId}`, data);
+    return res.data?.data;
+  },
+
   getDossier: async (id: number | string) => {
     const res = await axiosClient.get(`/employees/${id}/dossier`);
     return res.data?.data;

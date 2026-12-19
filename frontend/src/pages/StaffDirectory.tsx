@@ -54,6 +54,9 @@ export interface EmployeeItem {
   department_name: string;
   role: string;
   specialty: string | null;
+  academic_title?: string | null;
+  job_category_code?: string | null;
+  professional_scope?: string | null;
   hire_date: string;
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'ON_LEAVE';
 }
@@ -71,6 +74,9 @@ export interface LicenseItem {
   expiration_date: string;
   days_until_expiry: number;
   verification_status: 'VERIFIED' | 'PENDING' | 'EXPIRED' | 'REVOKED';
+  specialty_code?: string | null;
+  department_scope_json?: string[] | string | null;
+  scope_verified?: boolean;
   document_url?: string;
 }
 
@@ -118,46 +124,19 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
   const [manualKpiStaffId, setManualKpiStaffId] = useState<string>('');
   const [showKpiEvalModal, setShowKpiEvalModal] = useState<boolean>(false);
   const [kpiEvalFormData, setKpiEvalFormData] = useState({
-    score_discipline: 100,
-    score_task_completion: 90,
-    score_work_quality: 90,
-    score_communication: 95,
-    score_competence: 90,
-    score_innovation: 80,
+    score_discipline: 0,
+    score_task_completion: 0,
+    score_work_quality: 0,
+    score_communication: 0,
+    score_competence: 0,
+    score_innovation: 0,
     incident_cause: 'NONE' as IncidentCauseType,
     incident_penalty_points: 0,
     incident_notes: '',
     evaluation_notes: '',
-    actual_shifts: 20,
-    actual_hours: 160
+    actual_shifts: 0,
+    actual_hours: 0
   });
-
-  const getRoleWeights = (role?: string) => {
-    const r = (role || '').toUpperCase();
-    if (r.includes('DOC') || r === 'DEPARTMENT_HEAD' || r === 'HOSPITAL_DIRECTOR' || r === 'VICE_DIRECTOR') {
-      return { discipline: 0.15, task_completion: 0.20, work_quality: 0.25, communication: 0.15, competence: 0.15, innovation: 0.10, title: t('directory.role_group_doc') };
-    }
-    if (r.includes('NUR') || r === 'CHIEF_NURSE') {
-      return { discipline: 0.20, task_completion: 0.15, work_quality: 0.20, communication: 0.25, competence: 0.10, innovation: 0.10, title: t('directory.role_group_nur') };
-    }
-    if (r.includes('TECH') || r.includes('PHAR')) {
-      return { discipline: 0.20, task_completion: 0.25, work_quality: 0.25, communication: 0.10, competence: 0.15, innovation: 0.05, title: t('directory.role_group_tech') };
-    }
-    return { discipline: 0.25, task_completion: 0.30, work_quality: 0.15, communication: 0.15, competence: 0.10, innovation: 0.05, title: t('directory.role_group_admin') };
-  };
-
-  const calculatePreviewScore = (data: typeof kpiEvalFormData, role?: string) => {
-    const w = getRoleWeights(role);
-    const raw =
-      Number(data.score_discipline || 0) * w.discipline +
-      Number(data.score_task_completion || 0) * w.task_completion +
-      Number(data.score_work_quality || 0) * w.work_quality +
-      Number(data.score_communication || 0) * w.communication +
-      Number(data.score_competence || 0) * w.competence +
-      Number(data.score_innovation || 0) * w.innovation;
-    const penalty = data.incident_cause === 'INDIVIDUAL_ERROR' ? Number(data.incident_penalty_points || 0) : 0;
-    return Math.max(0, Math.min(100, Math.round((raw - penalty) * 10) / 10));
-  };
 
   // TanStack Query: Department KPI Records
   const { data: deptMonthlyKpis = [], isLoading: isKpiLoading } = useQuery<MonthlyKpiRecord[]>({
@@ -174,6 +153,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [selectedRole, setSelectedRole] = useState('ALL');
+  const [selectedDegree, setSelectedDegree] = useState('ALL');
   const [viewFormat, setViewFormat] = useState<'grid' | 'table'>('grid');
 
   // Modals
@@ -244,13 +224,28 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
   const [newDept, setNewDept] = useState('DEP-CAPCUU');
   const [newRole, setNewRole] = useState<EmployeeItem['role']>('DOCTOR');
   const [newSpecialty, setNewSpecialty] = useState('');
+  const [newAcademicTitle, setNewAcademicTitle] = useState('');
+  const [newJobCategory, setNewJobCategory] = useState('DOCTOR');
+  const [newDegreeLevel, setNewDegreeLevel] = useState('');
+  const [newDegreeName, setNewDegreeName] = useState('');
+  const [newDegreeInstitution, setNewDegreeInstitution] = useState('');
+  const [newDegreeYear, setNewDegreeYear] = useState(String(new Date().getFullYear()));
 
   // New License form
-  const [licStaff, setLicStaff] = useState('EMP-DOC-002');
-  const [licType, setLicType] = useState(t('directory.default_acls', 'Chứng chỉ Hồi sức Tim mạch Nâng cao ACLS'));
+  const [licStaff, setLicStaff] = useState('');
+  const [licType, setLicType] = useState('');
   const [licNumber, setLicNumber] = useState('');
-  const [licAuthority, setLicAuthority] = useState(t('directory.default_authority', 'Bộ Y tế Việt Nam'));
-  const [licExpiry, setLicExpiry] = useState('2028-12-31');
+  const [licAuthority, setLicAuthority] = useState('');
+  const [licIssueDate, setLicIssueDate] = useState('');
+  const [licExpiry, setLicExpiry] = useState('');
+  const [licSpecialtyCode, setLicSpecialtyCode] = useState('');
+  const [licScopeDepartment, setLicScopeDepartment] = useState('');
+  const [licScopeConfirmed, setLicScopeConfirmed] = useState(false);
+  const [showLicenseScopeModal, setShowLicenseScopeModal] = useState(false);
+  const [selectedLicenseScope, setSelectedLicenseScope] = useState<LicenseItem | null>(null);
+  const [editLicenseSpecialty, setEditLicenseSpecialty] = useState('');
+  const [editLicenseDepartments, setEditLicenseDepartments] = useState('');
+  const [editLicenseScopeVerified, setEditLicenseScopeVerified] = useState(false);
 
   // Mutation: Enroll staff live in backend
   const createEmployeeMutation = useMutation({
@@ -280,6 +275,20 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       const msg = err.response?.data?.message || err.message || t('directory.create_license_error', 'Không thể đăng ký chứng chỉ hành nghề');
       setToastMessage(`${t('common.error', 'Lỗi')}: ${msg}`);
     }
+  });
+  const updateLicenseScopeMutation = useMutation({
+    mutationFn: () => {
+      if (!selectedLicenseScope) throw new Error('Chưa chọn giấy phép.');
+      const department_scope_json = editLicenseDepartments.split(',').map((item) => item.trim()).filter(Boolean);
+      return employeeApi.updateLicenseScope(selectedLicenseScope.id, { specialty_code: editLicenseSpecialty, department_scope_json, verified: editLicenseScopeVerified });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['licenses'] });
+      setShowLicenseScopeModal(false);
+      setSelectedLicenseScope(null);
+      setToastMessage('Đã lưu phạm vi chuyên môn. Trạng thái xác minh được ghi nhận trong nhật ký.');
+    },
+    onError: (error: any) => setToastMessage(error?.response?.data?.message || error.message)
   });
 
   // Mutation: Auto-compute Department Monthly KPI
@@ -327,6 +336,9 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
         department_name: e.department_name || (e.department_code ? `${t('directory.department', 'Khoa')} ${e.department_code}` : `${t('directory.department', 'Khoa')} #${e.department_id}`),
         role: e.role,
         specialty: e.specialty,
+        academic_title: e.academic_title || null,
+        job_category_code: e.job_category_code || null,
+        professional_scope: e.professional_scope || null,
         hire_date: e.hire_date ? e.hire_date.slice(0, 10) : '2026-01-01',
         status: e.status
       }))
@@ -343,10 +355,13 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
         license_type: l.license_type,
         license_number: l.license_number,
         issuing_authority: l.issuing_authority || t('directory.default_authority', 'Bộ Y tế Việt Nam'),
-        issue_date: l.issue_date ? l.issue_date.slice(0, 10) : '2026-01-01',
-        expiration_date: l.expiration_date ? l.expiration_date.slice(0, 10) : '2028-12-31',
+        issue_date: l.issue_date ? l.issue_date.slice(0, 10) : '',
+        expiration_date: l.expiration_date ? l.expiration_date.slice(0, 10) : '',
         days_until_expiry: Number(l.days_until_expiry) || 0,
-        verification_status: l.verification_status || 'VERIFIED',
+        verification_status: l.verification_status || 'PENDING',
+        specialty_code: l.specialty_code || null,
+        department_scope_json: l.department_scope_json || null,
+        scope_verified: Boolean(l.scope_verified),
         document_url: l.document_url
       }))
     : [];
@@ -357,13 +372,23 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       e.department_code === selectedDept ||
       (e.department_name && e.department_name.toLowerCase().includes(selectedDept.toLowerCase()));
     const matchesRole = selectedRole === 'ALL' || e.role === selectedRole;
+    const matchesDegree = selectedDegree === 'ALL' || e.highest_degree_level === selectedDegree;
     const fullName = `${e.first_name} ${e.last_name}`.toLowerCase();
     const matchesSearch =
       fullName.includes(searchQuery.toLowerCase()) ||
       e.employee_code.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (e.specialty && e.specialty.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesDept && matchesRole && matchesSearch;
+    return matchesDept && matchesRole && matchesDegree && matchesSearch;
   });
+  const degreeOptions = [
+    { value: 'SPECIALIST_1', label: 'Chuyên khoa I (CKI)' },
+    { value: 'SPECIALIST_2', label: 'Chuyên khoa II (CKII)' },
+    { value: 'DOCTORATE', label: 'Tiến sĩ' },
+    { value: 'MASTER', label: 'Thạc sĩ' },
+    { value: 'BACHELOR', label: 'Đại học' },
+    { value: 'COLLEGE', label: 'Cao đẳng' },
+    { value: 'OTHER', label: 'Khác' }
+  ];
 
   const filteredLicenses = licenses.filter((l) => {
     return (
@@ -407,8 +432,8 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
     accessors: {
       staff: (k) => k.staff_name || (k.last_name ? `${k.last_name} ${k.first_name}` : k.staff_id),
       shifts: (k) => Number(k.actual_shifts ?? k.total_shifts ?? 0),
-      ontime: (k) => Number(k.on_time_attendance_rate ?? 100),
-      handover: (k) => Number(k.handover_compliance_rate ?? 100),
+      ontime: (k) => Number(k.on_time_attendance_rate ?? 0),
+      handover: (k) => Number(k.handover_compliance_rate ?? 0),
       final_score: (k) => Number(k.total_kpi_score ?? k.final_score ?? 0)
     }
   });
@@ -423,7 +448,15 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       phone: newPhone,
       department_code: newDept,
       role: newRole,
-      specialty: newSpecialty
+      specialty: newSpecialty,
+      academic_title: newAcademicTitle || null,
+      job_category_code: newJobCategory,
+      academic_degree: newDegreeLevel ? {
+        degree_level: newDegreeLevel,
+        degree_name: newDegreeName,
+        institution_name: newDegreeInstitution,
+        graduation_year: Number(newDegreeYear)
+      } : null
     });
   };
 
@@ -432,10 +465,14 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
     createLicenseMutation.mutate({
       staff_code: licStaff,
       license_type: licType,
-      license_number: licNumber || `CCHN-${Date.now().toString().slice(-5)}-VN`,
+      license_number: licNumber,
       issuing_authority: licAuthority,
+      issue_date: licIssueDate,
       expiration_date: licExpiry,
-      verification_status: 'VERIFIED'
+      specialty_code: licSpecialtyCode || null,
+      department_scope_json: licScopeDepartment ? [licScopeDepartment] : [],
+      scope_verified: licScopeConfirmed,
+      verification_status: licScopeConfirmed ? 'VERIFIED' : 'PENDING'
     });
   };
 
@@ -542,7 +579,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       {(activeTab === 'staff' || activeTab === 'licenses') && (
         <div className="wd-card mb-4 p-3.5">
           <Row className="g-3 align-items-center">
-            <Col xs={12} md={activeTab === 'staff' ? 5 : 8}>
+            <Col xs={12} md={activeTab === 'staff' ? 4 : 8}>
               <div className="position-relative">
                 <Search size={15} aria-hidden="true" className="position-absolute text-muted" style={{ left: '12px', top: '11px' }} />
                 <input
@@ -565,7 +602,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
             </Col>
             {activeTab === 'staff' && (
               <>
-                <Col xs={6} md={3}>
+                <Col xs={6} md={2}>
                   <select
                     aria-label={t('directory.all_departments', 'Tất Cả Khoa Phòng')}
                     value={selectedDept}
@@ -578,6 +615,17 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         {dept.name}
                       </option>
                     ))}
+                  </select>
+                </Col>
+                <Col xs={6} md={2}>
+                  <select
+                    aria-label="Lọc theo học vị"
+                    value={selectedDegree}
+                    onChange={(e) => setSelectedDegree(e.target.value)}
+                    className="wd-select w-100"
+                  >
+                    <option value="ALL">Tất cả học vị</option>
+                    {degreeOptions.map((degree) => <option key={degree.value} value={degree.value}>{degree.label}</option>)}
                   </select>
                 </Col>
                 <Col xs={6} md={2}>
@@ -755,6 +803,8 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         </td>
                         <td>
                           <div>{getRoleBadge(e.role)}</div>
+                          <small className="text-primary">{e.job_category_code === 'ORDERLY' ? 'Hộ lý' : e.job_category_code || e.role}</small><br />
+                          {e.academic_title && <small className="text-muted">{e.academic_title}</small>}
                           <small className="text-muted">{e.specialty || t('directory.default_specialty', 'Đa khoa lâm sàng')}</small>
                         </td>
                         <td>
@@ -874,6 +924,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     <SortableTh label={t('directory.th_expiry_date', 'NGÀY HẾT HẠN')} sortKey="expiration_date" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
                     <SortableTh label={t('directory.th_expiry_monitor', 'GIÁM SÁT HẠN DÙNG')} sortKey="days_until_expiry" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
                     <SortableTh label={t('directory.th_lic_status', 'TRẠNG THÁI')} sortKey="status" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                    <th>PHẠM VI / XÁC MINH</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -881,7 +932,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     <TheoryOfNextLoader isTableBody columns={7} rows={5} />
                   ) : licensesTable.pagedRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-5 text-muted">
+                        <td colSpan={8} className="text-center py-5 text-muted">
                         {t('directory.no_licenses', 'Chưa có dữ liệu chứng chỉ hành nghề nào trong danh sách.')}
                       </td>
                     </tr>
@@ -928,6 +979,17 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         <span className={lic.verification_status === 'VERIFIED' ? 'wd-badge-success' : 'wd-badge-warning'}>
                           {lic.verification_status === 'VERIFIED' ? t('directory.status_verified', 'Đã Xác Thực') : t('directory.status_pending_verify', 'Chờ Đối Chiếu')}
                         </span>
+                      </td>
+                      <td className="text-nowrap">
+                        <div className="small text-muted mb-1">{lic.scope_verified ? 'Đã xác minh' : 'Chưa xác minh'} · {lic.specialty_code || 'Chưa khai phạm vi'}</div>
+                        {isHrOrAdmin && <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => {
+                          setSelectedLicenseScope(lic);
+                          setEditLicenseSpecialty(lic.specialty_code || '');
+                          const scopes = Array.isArray(lic.department_scope_json) ? lic.department_scope_json : typeof lic.department_scope_json === 'string' ? (() => { try { return JSON.parse(lic.department_scope_json); } catch { return []; } })() : [];
+                          setEditLicenseDepartments(scopes.join(', '));
+                          setEditLicenseScopeVerified(Boolean(lic.scope_verified));
+                          setShowLicenseScopeModal(true);
+                        }}>Sửa phạm vi</button>}
                       </td>
                     </tr>
                   ))
@@ -1006,18 +1068,18 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     : employees;
                   setManualKpiStaffId(candidateEmployees[0]?.employee_code || (employees[0]?.employee_code || ''));
                   setKpiEvalFormData({
-                    score_discipline: 100,
-                    score_task_completion: 90,
-                    score_work_quality: 90,
-                    score_communication: 95,
-                    score_competence: 90,
-                    score_innovation: 80,
+                    score_discipline: 0,
+                    score_task_completion: 0,
+                    score_work_quality: 0,
+                    score_communication: 0,
+                    score_competence: 0,
+                    score_innovation: 0,
                     incident_cause: 'NONE',
                     incident_penalty_points: 0,
                     incident_notes: '',
                     evaluation_notes: '',
-                    actual_shifts: 20,
-                    actual_hours: 160
+                    actual_shifts: 0,
+                    actual_hours: 0
                   });
                   setShowKpiEvalModal(true);
                 }}
@@ -1054,10 +1116,10 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                   kpisTable.pagedRows.map((kpi) => {
                     const shiftsCount = Number(kpi.actual_shifts ?? kpi.total_shifts ?? 0);
                     const hoursCount = Number(kpi.actual_hours ?? kpi.total_hours ?? 0);
-                    const onTimeRate = Number(kpi.on_time_attendance_rate ?? 100);
-                    const handoverRate = Number(kpi.handover_compliance_rate ?? 100);
+                    const onTimeRate = Number(kpi.on_time_attendance_rate ?? 0);
+                    const handoverRate = Number(kpi.handover_compliance_rate ?? 0);
                     const finalScore = Number(kpi.total_kpi_score ?? kpi.final_score ?? 0);
-                    const cleanGrade = (kpi.kpi_grade || 'GRADE_B').replace('GRADE_', '');
+                    const cleanGrade = (kpi.kpi_grade || 'GRADE_D').replace('GRADE_', '');
                     const displayName = kpi.staff_name || (kpi.last_name ? `${kpi.last_name} ${kpi.first_name}` : kpi.staff_id);
 
                     const getGradeBadge = (g: string) => {
@@ -1097,13 +1159,13 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         </td>
                         <td>
                           <div className="small font-mono">
-                            {t('directory.kpi_s1')} <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100)}</strong> | {t('directory.kpi_s2')} <strong>{Number(kpi.score_task_completion ?? 90)}</strong>
+                            {t('directory.kpi_s1')} <strong>{Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 0)}</strong> | {t('directory.kpi_s2')} <strong>{Number(kpi.score_task_completion ?? 0)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            {t('directory.kpi_s3')} <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90)}</strong> | {t('directory.kpi_s4')} <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95)}</strong>
+                            {t('directory.kpi_s3')} <strong>{Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 0)}</strong> | {t('directory.kpi_s4')} <strong>{Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 0)}</strong>
                           </div>
                           <div className="small font-mono text-muted">
-                            {t('directory.kpi_s5')} <strong>{Number(kpi.score_competence ?? 90)}</strong> | {t('directory.kpi_s6')} <strong>{Number(kpi.score_innovation ?? 80)}</strong>
+                            {t('directory.kpi_s5')} <strong>{Number(kpi.score_competence ?? 0)}</strong> | {t('directory.kpi_s6')} <strong>{Number(kpi.score_innovation ?? 0)}</strong>
                           </div>
                           {kpi.incident_cause && kpi.incident_cause !== 'NONE' && (
                             <div className={`badge mt-1 ${kpi.incident_cause === 'INDIVIDUAL_ERROR' ? 'bg-danger-subtle text-danger border border-danger' : 'bg-info-subtle text-info border border-info'}`} style={{ fontSize: '10px' }}>
@@ -1125,18 +1187,18 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                               setSelectedKpiRecord(kpi);
                               setManualKpiStaffId(kpi.staff_id);
                               setKpiEvalFormData({
-                                score_discipline: Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 100),
-                                score_task_completion: Number(kpi.score_task_completion ?? 90),
-                                score_work_quality: Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 90),
-                                score_communication: Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 95),
-                                score_competence: Number(kpi.score_competence ?? 90),
-                                score_innovation: Number(kpi.score_innovation ?? 80),
+                                score_discipline: Number(kpi.score_discipline ?? kpi.on_time_attendance_rate ?? 0),
+                                score_task_completion: Number(kpi.score_task_completion ?? 0),
+                                score_work_quality: Number(kpi.score_work_quality ?? kpi.clinical_performance_score ?? 0),
+                                score_communication: Number(kpi.score_communication ?? kpi.patient_satisfaction_score ?? 0),
+                                score_competence: Number(kpi.score_competence ?? 0),
+                                score_innovation: Number(kpi.score_innovation ?? 0),
                                 incident_cause: kpi.incident_cause || 'NONE',
                                 incident_penalty_points: Number(kpi.incident_penalty_points ?? kpi.disciplinary_penalty_points ?? 0),
                                 incident_notes: kpi.incident_notes || '',
                                 evaluation_notes: kpi.evaluation_notes || '',
-                                actual_shifts: Number(kpi.actual_shifts ?? 20),
-                                actual_hours: Number(kpi.actual_hours ?? 160)
+                                actual_shifts: Number(kpi.actual_shifts ?? 0),
+                                actual_hours: Number(kpi.actual_hours ?? 0)
                               });
                               setShowKpiEvalModal(true);
                             }}
@@ -1200,6 +1262,18 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                 <div className="fw-medium text-dark">{selectedProfile.specialty || t('directory.default_general_spec', 'Khám bệnh đa khoa')}</div>
               </Col>
               <Col xs={6}>
+                <div className="text-muted text-uppercase fw-semibold" style={{ fontSize: '10px' }}>Nhóm nghề nghiệp</div>
+                <div className="fw-medium text-dark">{selectedProfile.job_category_code === 'ORDERLY' ? 'Hộ lý' : selectedProfile.job_category_code || selectedProfile.role}</div>
+              </Col>
+              <Col xs={6}>
+                <div className="text-muted text-uppercase fw-semibold" style={{ fontSize: '10px' }}>Học hàm</div>
+                <div className="fw-medium text-dark">{selectedProfile.academic_title || 'Chưa khai báo'}</div>
+              </Col>
+              <Col xs={12}>
+                <div className="text-muted text-uppercase fw-semibold" style={{ fontSize: '10px' }}>Phạm vi hành nghề</div>
+                <div className="fw-medium text-dark">{selectedProfile.professional_scope || 'Chưa khai báo'}</div>
+              </Col>
+              <Col xs={6}>
                 <div className="text-muted text-uppercase fw-semibold" style={{ fontSize: '10px' }}>{t('directory.lbl_hire_date', 'Ngày Tiếp Nhận Nhân Sự')}</div>
                 <div className="fw-medium font-mono text-dark">{selectedProfile.hire_date}</div>
               </Col>
@@ -1239,6 +1313,43 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                 className="wd-input w-100 font-mono"
               />
             </Form.Group>
+
+            <Row className="g-3 mb-3">
+              <Col xs={6}>
+                <label className="wd-label">Nhóm nghề nghiệp</label>
+                <select className="wd-select w-100" value={newJobCategory} onChange={(e) => setNewJobCategory(e.target.value)}>
+                  <option value="DOCTOR">Bác sĩ</option>
+                  <option value="NURSE">Điều dưỡng</option>
+                  <option value="ORDERLY">Hộ lý</option>
+                  <option value="TECHNICIAN">Kỹ thuật viên</option>
+                  <option value="ADMINISTRATIVE">Hành chính</option>
+                  <option value="OTHER">Khác</option>
+                </select>
+              </Col>
+              <Col xs={6}>
+                <label className="wd-label">Học hàm</label>
+                <input className="wd-input w-100" value={newAcademicTitle} onChange={(e) => setNewAcademicTitle(e.target.value)} placeholder="VD: PGS, GS" />
+              </Col>
+            </Row>
+
+            <Row className="g-3 mb-3">
+              <Col md={4}>
+                <label className="wd-label">Bằng cấp / chuyên khoa</label>
+                <select className="wd-select w-100" value={newDegreeLevel} onChange={(e) => setNewDegreeLevel(e.target.value)}>
+                  <option value="">Chưa khai báo</option>
+                  <option value="SPECIALIST_1">Chuyên khoa I</option>
+                  <option value="SPECIALIST_2">Chuyên khoa II</option>
+                  <option value="MASTER">Thạc sĩ</option>
+                  <option value="DOCTORATE">Tiến sĩ</option>
+                  <option value="BACHELOR">Đại học</option>
+                  <option value="COLLEGE">Cao đẳng</option>
+                  <option value="OTHER">Khác</option>
+                </select>
+              </Col>
+              <Col md={4}><label className="wd-label">Tên văn bằng</label><input className="wd-input w-100" value={newDegreeName} onChange={(e) => setNewDegreeName(e.target.value)} /></Col>
+              <Col md={4}><label className="wd-label">Năm tốt nghiệp</label><input type="number" min="1900" max="2200" className="wd-input w-100" value={newDegreeYear} onChange={(e) => setNewDegreeYear(e.target.value)} /></Col>
+              {newDegreeLevel && <Col xs={12}><label className="wd-label">Cơ sở đào tạo</label><input className="wd-input w-100" required value={newDegreeInstitution} onChange={(e) => setNewDegreeInstitution(e.target.value)} /></Col>}
+            </Row>
 
             <Row className="g-3 mb-3">
               <Col xs={6}>
@@ -1356,9 +1467,15 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               <select
                 aria-label={t('directory.lbl_lic_staff', 'Cán Bộ Y Tế Đăng Ký')}
                 value={licStaff}
-                onChange={(e) => setLicStaff(e.target.value)}
+                onChange={(e) => {
+                  setLicStaff(e.target.value);
+                  const employee = employees.find((item) => item.employee_code === e.target.value);
+                  setLicSpecialtyCode(employee?.specialty || '');
+                  setLicScopeDepartment(employee?.department_code || '');
+                }}
                 className="wd-select w-100"
               >
+                <option value="">Chọn cán bộ y tế</option>
                 {employees.map((e) => (
                   <option key={e.id} value={e.employee_code}>
                     {formatClinicalName(
@@ -1384,7 +1501,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               <label className="wd-label">{t('personal.license_number', 'Số Hiệu Chứng Chỉ')}</label>
               <input
                 required
-                placeholder="VD: CCHN-00892-BYT"
+                placeholder="Số ghi trên giấy phép"
                 value={licNumber}
                 onChange={(e) => setLicNumber(e.target.value)}
                 className="wd-input w-100 font-mono"
@@ -1402,6 +1519,16 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                 />
               </Col>
               <Col xs={6}>
+                <label className="wd-label">Ngày cấp</label>
+                <input
+                  type="date"
+                  required
+                  value={licIssueDate}
+                  onChange={(e) => setLicIssueDate(e.target.value)}
+                  className="wd-input w-100"
+                />
+              </Col>
+              <Col xs={6}>
                 <label className="wd-label">{t('directory.lbl_expiry', 'Ngày Hết Hạn')}</label>
                 <input
                   type="date"
@@ -1412,6 +1539,25 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                 />
               </Col>
             </Row>
+            <Form.Group className="mb-3">
+              <label className="wd-label">Chuyên khoa/phạm vi chuyên môn trên giấy phép</label>
+              <input required value={licSpecialtyCode} onChange={(e) => setLicSpecialtyCode(e.target.value)} className="wd-input w-100" placeholder="Nhập đúng phạm vi được cấp" />
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <label className="wd-label">Khoa/phòng được phân công</label>
+              <select required value={licScopeDepartment} onChange={(e) => setLicScopeDepartment(e.target.value)} className="wd-select w-100">
+                <option value="">Chọn khoa/phòng</option>
+                {[...new Set(employees.map((employee) => employee.department_code).filter(Boolean))].map((code: any) => <option key={code} value={code}>{code}</option>)}
+                <option value="*">Toàn viện theo phạm vi được phép</option>
+              </select>
+            </Form.Group>
+            <Form.Check
+              className="small"
+              label="Tôi đã đối chiếu giấy tờ gốc, phạm vi chuyên môn và khoa/phòng được phép hành nghề."
+              checked={licScopeConfirmed}
+              onChange={(e) => setLicScopeConfirmed(e.target.checked)}
+            />
+            {!licScopeConfirmed && <div className="small text-warning mt-2">Hồ sơ chưa xác minh sẽ ở trạng thái chờ và không đủ điều kiện xếp ca.</div>}
           </Modal.Body>
           <Modal.Footer className="border-top py-2.5" style={{ borderColor: 'var(--wd-border)' }}>
             <button
@@ -1428,6 +1574,19 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               {t('directory.btn_register_lic', 'Đăng Ký Chứng Chỉ')}
             </button>
           </Modal.Footer>
+        </Form>
+      </Modal>
+
+      <Modal show={showLicenseScopeModal} onHide={() => setShowLicenseScopeModal(false)} centered>
+        <Modal.Header closeButton><Modal.Title className="h6 fw-bold">Xác minh phạm vi giấy phép</Modal.Title></Modal.Header>
+        <Form onSubmit={(e) => { e.preventDefault(); updateLicenseScopeMutation.mutate(); }}>
+          <Modal.Body>
+            <div className="small text-muted mb-3">{selectedLicenseScope?.license_number} · {selectedLicenseScope?.staff_name}</div>
+            <Form.Group className="mb-3"><Form.Label>Chuyên khoa/phạm vi ghi trên giấy phép</Form.Label><Form.Control required value={editLicenseSpecialty} onChange={(e) => setEditLicenseSpecialty(e.target.value)} /></Form.Group>
+            <Form.Group className="mb-3"><Form.Label>Mã khoa/phòng được phép, phân tách bằng dấu phẩy</Form.Label><Form.Control required value={editLicenseDepartments} onChange={(e) => setEditLicenseDepartments(e.target.value)} placeholder="DEP-ICU, DEP-EMERG hoặc *" /></Form.Group>
+            <Form.Check type="checkbox" checked={editLicenseScopeVerified} onChange={(e) => setEditLicenseScopeVerified(e.target.checked)} label="Đã đối chiếu giấy tờ gốc và phạm vi hành nghề" />
+          </Modal.Body>
+          <Modal.Footer><Button variant="secondary" onClick={() => setShowLicenseScopeModal(false)}>Hủy</Button><Button type="submit" disabled={updateLicenseScopeMutation.isPending}>Lưu phạm vi</Button></Modal.Footer>
         </Form>
       </Modal>
 
@@ -1460,10 +1619,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                 };
               })();
 
-          const activeRoleWeights = getRoleWeights(activeStaff.role);
-          const previewScore = calculatePreviewScore(kpiEvalFormData, activeStaff.role);
-          const previewGrade = previewScore >= 90 ? t('directory.kpi_prev_a') : previewScore >= 80 ? t('directory.kpi_prev_b') : previewScore >= 70 ? t('directory.kpi_prev_c') : t('directory.kpi_prev_d');
-          const previewVariant = previewScore >= 90 ? 'success' : previewScore >= 80 ? 'primary' : previewScore >= 70 ? 'warning' : 'danger';
+          const activeRoleWeights = { title: selectedKpiRecord?.rule_version_id ? `Cấu hình phiên bản ${selectedKpiRecord.rule_version_id}` : 'Cấu hình kỳ đã được phê duyệt' };
 
           return (
             <Form
@@ -1491,7 +1647,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       {t('directory.kpi_month_word')} {selectedKpiRecord?.kpi_month || selectedKpiRecord?.month || kpiMonthFilter} | {t('directory.kpi_role_word')} <strong>{activeRoleWeights.title}</strong>
                     </div>
                     <div className="text-muted small mt-1 font-mono">
-                      {t('directory.kpi_actual_shifts')} {selectedKpiRecord?.actual_shifts ?? 20} | {t('directory.kpi_actual_hours')} {selectedKpiRecord?.actual_hours ?? 160}h | {t('directory.kpi_actual_ontime')} {selectedKpiRecord?.on_time_attendance_rate ?? 100}% | {t('directory.kpi_actual_handover')} {selectedKpiRecord?.handover_compliance_rate ?? 100}%
+                      {t('directory.kpi_actual_shifts')} {selectedKpiRecord?.actual_shifts ?? 0} | {t('directory.kpi_actual_hours')} {selectedKpiRecord?.actual_hours ?? 0}h | {t('directory.kpi_actual_ontime')} {selectedKpiRecord?.on_time_attendance_rate ?? 0}% | {t('directory.kpi_actual_handover')} {selectedKpiRecord?.handover_compliance_rate ?? 0}%
                     </div>
                   </div>
                 ) : (
@@ -1541,7 +1697,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g1_discipline', 'Nhóm 1: Chấp hành kỷ luật lao động')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.discipline * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -1566,7 +1722,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g2_task_completion', 'Nhóm 2: Hoàn thành nhiệm vụ')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.task_completion * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -1591,7 +1747,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g3_work_quality', 'Nhóm 3: Chất lượng & Chuyên môn')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.work_quality * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -1616,7 +1772,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g4_communication', 'Nhóm 4: Giao tiếp & Ứng xử')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.communication * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -1641,7 +1797,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g5_competence', 'Nhóm 5: Năng lực & Trách nhiệm')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.competence * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -1666,7 +1822,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                           {t('kpi.g6_innovation', 'Nhóm 6: Đóng góp & Cải tiến')}
                         </Form.Label>
                         <span className="badge bg-light text-primary border font-mono">
-                          {activeRoleWeights.innovation * 100}{t('directory.kpi_weight_suffix')}
+                          {t('directory.kpi_weights_applied')}
                         </span>
                       </div>
                       <Form.Control
@@ -1752,8 +1908,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               <Modal.Footer className="d-flex justify-content-between align-items-center py-2.5 bg-light border-top">
                 <div className="d-flex align-items-center gap-2">
                   <span className="small text-muted">{t('directory.kpi_preview_total')}</span>
-                  <span className="fw-bold font-mono text-dark fs-6">{previewScore} / 100</span>
-                  <Badge bg={previewVariant} className="px-2 py-1">{previewGrade}</Badge>
+                  <span className="small text-muted">Tổng điểm và xếp loại do backend tính theo bộ quy tắc có hiệu lực của kỳ sau khi lưu.</span>
                 </div>
                 <div className="d-flex gap-2">
                   <Button variant="secondary" size="sm" onClick={() => setShowKpiEvalModal(false)}>

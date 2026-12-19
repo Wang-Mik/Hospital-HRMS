@@ -2,6 +2,8 @@ import { Router } from 'express';
 import leaveController from '../controllers/leaveController.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import { leaveBalanceSchema } from '../validations/leaveValidation.js';
+import { requireRole } from '../middlewares/authMiddleware.js';
+import { ROLE_GROUPS } from '../constants/roles.js';
 
 const router = Router();
 
@@ -53,6 +55,6 @@ router.get('/:staff_id', leaveController.getLeaveBalancesByStaffIdAndYear);
  *       400:
  *         description: Missing mandatory fields
  */
-router.post('/', validateRequest({ body: leaveBalanceSchema }), leaveController.setLeaveBalance);
+router.post('/', requireRole(...ROLE_GROUPS.HR_OPERATIONS), validateRequest({ body: leaveBalanceSchema }), leaveController.setLeaveBalance);
 
 export default router;

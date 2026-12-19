@@ -60,6 +60,7 @@ export const hrService = {
       end_date = null,
       job_title,
       base_salary = 0.0,
+      annual_leave_days,
       status = 'ACTIVE',
       file_url = null,
       notes = null
@@ -68,20 +69,26 @@ export const hrService = {
     if (!staff_id || !contract_number || !start_date || !job_title) {
       throw new Error('Vui lòng cung cấp đầy đủ: Mã cán bộ, Số hợp đồng, Ngày bắt đầu và Chức danh ký HĐ.');
     }
+    if (annual_leave_days === undefined || annual_leave_days === null || !Number.isFinite(Number(annual_leave_days)) || Number(annual_leave_days) < 0 || Number(annual_leave_days) > 365) {
+      const error = new Error('Cần ghi rõ định mức phép năm theo hợp đồng (0 đến 365 ngày/năm).');
+      error.statusCode = 400;
+      throw error;
+    }
 
     const contractId = id || randomUUID();
 
     await pool.query(
       `INSERT INTO Employment_Contracts (
         id, staff_id, contract_number, contract_type, start_date, end_date,
-        job_title, base_salary, status, file_url, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        job_title, base_salary, annual_leave_days, status, file_url, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         contract_type = VALUES(contract_type),
         start_date = VALUES(start_date),
         end_date = VALUES(end_date),
         job_title = VALUES(job_title),
         base_salary = VALUES(base_salary),
+        annual_leave_days = VALUES(annual_leave_days),
         status = VALUES(status),
         file_url = VALUES(file_url),
         notes = VALUES(notes)`,
@@ -94,6 +101,7 @@ export const hrService = {
         end_date || null,
         job_title,
         base_salary,
+        Number(annual_leave_days),
         status,
         file_url,
         notes
@@ -109,7 +117,7 @@ export const hrService = {
           actor.employee_code || 'SYSTEM_HR',
           actor.name || 'Phòng Tổ Chức Cán Bộ',
           contractId,
-          JSON.stringify({ contract_number, staff_id, contract_type, status })
+          JSON.stringify({ contract_number, staff_id, contract_type, status, base_salary, annual_leave_days: Number(annual_leave_days) })
         ]
       );
     } catch (auditErr) {

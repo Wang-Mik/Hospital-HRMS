@@ -1255,15 +1255,7 @@ export const SystemManagement: React.FC = () => {
               role: (form.elements.namedItem('role') as HTMLSelectElement).value,
               specialty: (form.elements.namedItem('specialty') as HTMLInputElement).value,
               username: (form.elements.namedItem('username') as HTMLInputElement).value,
-              password: (form.elements.namedItem('password') as HTMLInputElement).value || 'bv123456',
-              base_hourly_rate: Number((form.elements.namedItem('base_hourly_rate') as HTMLInputElement).value) || 120000,
-              tax_tier: (form.elements.namedItem('tax_tier') as HTMLSelectElement).value,
-              annual_leave_days: Number((form.elements.namedItem('annual_leave_days') as HTMLInputElement).value) || 12,
-              medical_license: {
-                license_number: (form.elements.namedItem('license_number') as HTMLInputElement).value,
-                license_type: 'Medical Practicing Certificate',
-                issuing_authority: 'Department of Health'
-              }
+              password: (form.elements.namedItem('password') as HTMLInputElement).value
             };
             onboardMutation.mutate(data);
           }}
@@ -1356,7 +1348,8 @@ export const SystemManagement: React.FC = () => {
                   <Form.Control
                     name="password"
                     aria-label={t('admin.placeholder_initial_pwd', 'Mật Khẩu Khởi Tạo')}
-                    defaultValue="bv123456"
+                    required
+                    minLength={12}
                     className="wd-input"
                     autoComplete="new-password"
                     spellCheck={false}
@@ -1367,35 +1360,11 @@ export const SystemManagement: React.FC = () => {
               </Col>
             </Row>
 
-            <h6 className="fw-bold text-dark border-bottom pb-1 mb-3">{t('admin.sec_payroll_license', '3. Chế Độ Lương & Cấp Phép')}</h6>
+            <h6 className="fw-bold text-dark border-bottom pb-1 mb-3">{t('admin.sec_payroll_license', '3. Hồ Sơ Nghề Nghiệp')}</h6>
             <Row className="g-3">
-              <Col xs={12} md={4}>
-                <Form.Group>
-                  <Form.Label className="small fw-semibold">{t('admin.field_base_hourly', 'Lương Cơ Bản / Giờ')}</Form.Label>
-                  <Form.Control name="base_hourly_rate" aria-label={t('admin.field_base_hourly', 'Lương Cơ Bản / Giờ')} type="number" defaultValue="120000" step="5000" className="wd-input" />
-                </Form.Group>
-              </Col>
-              <Col xs={12} md={4}>
-                <Form.Group>
-                  <Form.Label className="small fw-semibold">{t('admin.field_tax_tier', 'Bậc Thuế / Chế Độ')}</Form.Label>
-                  <Form.Select name="tax_tier" aria-label={t('admin.field_tax_tier', 'Bậc Thuế / Chế Độ')} defaultValue="Tier 1" className="wd-input">
-                    <option value="Tier 1 - Staff">Tier 1 - Staff</option>
-                    <option value="Tier 2 - Doctor">Tier 2 - Doctor</option>
-                    <option value="Tier 3 - Head of Dept">Tier 3 - Head of Dept</option>
-                  </Form.Select>
-                </Form.Group>
-              </Col>
-              <Col xs={12} md={4}>
-                <Form.Group>
-                  <Form.Label className="small fw-semibold">{t('admin.field_annual_leave', 'Phép Năm Khởi Tạo')}</Form.Label>
-                  <Form.Control name="annual_leave_days" type="number" defaultValue="12" className="wd-input" />
-                </Form.Group>
-              </Col>
-
               <Col xs={12}>
                 <Form.Group>
-                  <Form.Label className="small fw-semibold">{t('personal.license_number', 'Số Hiệu Chứng Chỉ')}</Form.Label>
-                  <Form.Control name="license_number" placeholder="009876/HN-CCHN" className="wd-input font-monospace" />
+                  <Alert variant="info" className="mb-0 small">Sau khi tiếp nhận, HR cần tạo hợp đồng có hiệu lực và ghi nhận giấy phép với phạm vi hành nghề đã xác minh trước khi chạy lương hoặc xếp ca.</Alert>
                 </Form.Group>
               </Col>
             </Row>
