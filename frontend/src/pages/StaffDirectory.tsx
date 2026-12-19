@@ -380,16 +380,15 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       (e.specialty && e.specialty.toLowerCase().includes(searchQuery.toLowerCase()));
     return matchesDept && matchesRole && matchesDegree && matchesSearch;
   });
-  const availableDegrees = [...new Set(employees.map((employee) => employee.highest_degree_level).filter((degree): degree is string => Boolean(degree)))].sort();
-  const degreeLabel = (degree: string) => ({
-    SPECIALIST_1: 'Chuyên khoa I',
-    SPECIALIST_2: 'Chuyên khoa II',
-    DOCTORATE: 'Tiến sĩ',
-    MASTER: 'Thạc sĩ',
-    BACHELOR: 'Đại học',
-    COLLEGE: 'Cao đẳng',
-    OTHER: 'Khác'
-  } as Record<string, string>)[degree] || degree;
+  const degreeOptions = [
+    { value: 'SPECIALIST_1', label: 'Chuyên khoa I (CKI)' },
+    { value: 'SPECIALIST_2', label: 'Chuyên khoa II (CKII)' },
+    { value: 'DOCTORATE', label: 'Tiến sĩ' },
+    { value: 'MASTER', label: 'Thạc sĩ' },
+    { value: 'BACHELOR', label: 'Đại học' },
+    { value: 'COLLEGE', label: 'Cao đẳng' },
+    { value: 'OTHER', label: 'Khác' }
+  ];
 
   const filteredLicenses = licenses.filter((l) => {
     return (
@@ -626,7 +625,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     className="wd-select w-100"
                   >
                     <option value="ALL">Tất cả học vị</option>
-                    {availableDegrees.map((degree) => <option key={degree} value={degree}>{degreeLabel(degree)}</option>)}
+                    {degreeOptions.map((degree) => <option key={degree.value} value={degree.value}>{degree.label}</option>)}
                   </select>
                 </Col>
                 <Col xs={6} md={2}>
