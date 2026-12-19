@@ -85,10 +85,6 @@ export interface BankElection {
   is_primary: boolean;
 }
 
-const asLocalDate = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
-const currentMonthStart = () => asLocalDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-const currentMonthEnd = () => asLocalDate(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0));
-
 export const PayrollManagement: React.FC = () => {
   const { t, lang } = useTranslation();
   const queryClient = useQueryClient();
@@ -145,18 +141,10 @@ export const PayrollManagement: React.FC = () => {
 
   // Modals
   const [selectedSlip, setSelectedSlip] = useState<PaySlipItem | null>(null);
-  const [showRunModal, setShowRunModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
-  const [importTargetRunId, setImportTargetRunId] = useState<string | undefined>(undefined);
   const [inspectRunId, setInspectRunId] = useState<string | null>(null);
   const [showElectionModal, setShowElectionModal] = useState(false);
   const [actionAlert, setActionAlert] = useState<string | null>(null);
-
-  // New Run state
-  const [runCreationMode, setRunCreationMode] = useState<'DRAFT' | 'SYSTEM_AUTO'>('DRAFT');
-  const [newRunStart, setNewRunStart] = useState(currentMonthStart);
-  const [newRunEnd, setNewRunEnd] = useState(currentMonthEnd);
-  const [newRunCutoff, setNewRunCutoff] = useState(`${currentMonthEnd()}T23:59`);
 
   // Payslip discrepancy reporting state
   const [showIssueForm, setShowIssueForm] = useState(false);
@@ -207,40 +195,6 @@ export const PayrollManagement: React.FC = () => {
     t('payroll.default_dept', 'Khoa / Phòng chuyên môn');
 
   // Mutations
-  const createRunMutation = useMutation({
-    mutationFn: (payload: {
-      start_date: string;
-      end_date: string;
-      attendance_cutoff_at?: string;
-      mode: 'DRAFT' | 'SYSTEM_AUTO';
-    }) =>
-      payload.mode === 'SYSTEM_AUTO'
-        ? payrollApi.generateRun({
-            start_date: payload.start_date,
-            end_date: payload.end_date,
-            attendance_cutoff_at: payload.attendance_cutoff_at
-          })
-        : payrollApi.createRun({
-            start_date: payload.start_date,
-            end_date: payload.end_date,
-            attendance_cutoff_at: payload.attendance_cutoff_at
-          }),
-    onSuccess: (_data, vars) => {
-      queryClient.invalidateQueries({ queryKey: ['payrollRuns'] });
-      queryClient.invalidateQueries({ queryKey: ['payroll-runs'] });
-      setShowRunModal(false);
-      setActionAlert(
-        vars.mode === 'SYSTEM_AUTO'
-          ? t('payroll.cycle_generated_success', 'Đã khởi tạo và tự động tính lương dự kiến cho toàn bộ nhân sự!')
-          : t('payroll.cycle_created_success', 'Chu kỳ quyết toán lương nháp đã được tạo. Bạn có thể xuất bảng công cho Kế toán!')
-      );
-      setTimeout(() => setActionAlert(null), 5000);
-    },
-    onError: (err: any) => {
-      setActionAlert(`${t('common.error', 'Lỗi')}: ${err.response?.data?.message || err.message}`);
-    }
-  });
-
   const reportIssueMutation = useMutation({
     mutationFn: ({ slipId, message }: { slipId: string; message: string }) =>
       payrollApi.reportPaySlipIssue(slipId, message),
@@ -378,19 +332,6 @@ export const PayrollManagement: React.FC = () => {
     initialPageSize: 100
   });
 
-  const handleInitiateRun = (e: React.FormEvent) => {
-    e.preventDefault();
-    const formattedCutoff = newRunCutoff
-      ? `${newRunCutoff.replace('T', ' ')}:00`.slice(0, 19)
-      : `${newRunEnd} 23:59:59`;
-    createRunMutation.mutate({
-      start_date: newRunStart,
-      end_date: newRunEnd,
-      attendance_cutoff_at: formattedCutoff,
-      mode: runCreationMode
-    });
-  };
-
   const handleAddElection = (e: React.FormEvent) => {
     e.preventDefault();
     createElectionMutation.mutate({
@@ -443,20 +384,11 @@ export const PayrollManagement: React.FC = () => {
                 type="button"
                 className="wd-pill-btn-outline"
                 onClick={() => {
-                  setImportTargetRunId(undefined);
                   setShowImportModal(true);
                 }}
               >
                 <Upload size={15} />
                 <span>{t('payroll.import_accounting_btn', 'Nhập Bảng Lương Kế Toán')}</span>
-              </button>
-              <button
-                type="button"
-                className="wd-pill-btn-primary"
-                onClick={() => setShowRunModal(true)}
-              >
-                <Plus size={15} />
-                <span>{t('payroll.initiate_cycle_btn', 'Khởi Tạo Chu Kỳ Quyết Toán')}</span>
               </button>
             </>
           )}
@@ -1144,116 +1076,6 @@ export const PayrollManagement: React.FC = () => {
         </Modal>
       )}
 
-      {/* Initiate Payroll Run Modal */}
-      <Modal show={showRunModal} onHide={() => setShowRunModal(false)} centered>
-        <Form onSubmit={handleInitiateRun}>
-          <Modal.Header closeButton className="border-bottom py-3" style={{ borderColor: 'var(--wd-border)' }}>
-            <Modal.Title className="fw-bold fs-6 text-dark">
-              {t('payroll.modal_run_title', 'Khởi Tạo Chu Kỳ Quyết Toán Lương')}
-            </Modal.Title>
-          </Modal.Header>
-          <Modal.Body className="p-4">
-            <Form.Group className="mb-3">
-              <label className="wd-label">{t('payroll.lbl_run_mode', 'Phương Thức Khởi Tạo')}</label>
-              <div className="d-flex flex-column gap-2">
-                <label className="p-2.5 rounded-2 border d-flex align-items-start gap-2 cursor-pointer" style={{ borderColor: runCreationMode === 'DRAFT' ? 'var(--wd-blue)' : 'var(--wd-border)', backgroundColor: runCreationMode === 'DRAFT' ? '#eff6ff' : '#fff' }}>
-                  <input
-                    type="radio"
-                    name="runCreationMode"
-                    checked={runCreationMode === 'DRAFT'}
-                    onChange={() => setRunCreationMode('DRAFT')}
-                    className="mt-1"
-                  />
-                  <div>
-                    <div className="fw-semibold text-dark small">{t('payroll.mode_draft_title')}</div>
-                    <div className="text-muted" style={{ fontSize: '12px' }}>
-                      {t('payroll.mode_draft_desc')}
-                    </div>
-                  </div>
-                </label>
-                <label className="p-2.5 rounded-2 border d-flex align-items-start gap-2 cursor-pointer" style={{ borderColor: runCreationMode === 'SYSTEM_AUTO' ? 'var(--wd-blue)' : 'var(--wd-border)', backgroundColor: runCreationMode === 'SYSTEM_AUTO' ? '#eff6ff' : '#fff' }}>
-                  <input
-                    type="radio"
-                    name="runCreationMode"
-                    checked={runCreationMode === 'SYSTEM_AUTO'}
-                    onChange={() => setRunCreationMode('SYSTEM_AUTO')}
-                    className="mt-1"
-                  />
-                  <div>
-                    <div className="fw-semibold text-dark small">{t('payroll.mode_auto_title')}</div>
-                    <div className="text-muted" style={{ fontSize: '12px' }}>
-                      {t('payroll.mode_auto_desc')}
-                    </div>
-                  </div>
-                </label>
-              </div>
-            </Form.Group>
-
-            <Row className="g-3 mb-3">
-              <Col xs={6}>
-                <label className="wd-label">{t('payroll.lbl_start_date', 'Ngày Bắt Đầu')}</label>
-                <input
-                  type="date"
-                  required
-                  value={newRunStart}
-                  onChange={(e) => setNewRunStart(e.target.value)}
-                  className="wd-input w-100"
-                />
-              </Col>
-              <Col xs={6}>
-                <label className="wd-label">{t('payroll.lbl_end_date', 'Ngày Kết Thúc')}</label>
-                <input
-                  type="date"
-                  required
-                  value={newRunEnd}
-                  onChange={(e) => {
-                    setNewRunEnd(e.target.value);
-                    if (e.target.value) setNewRunCutoff(`${e.target.value}T23:59`);
-                  }}
-                  className="wd-input w-100"
-                />
-              </Col>
-              <Col xs={12}>
-                <label className="wd-label">
-                  {t('payroll.cutoff_label')}
-                </label>
-                <input
-                  type="datetime-local"
-                  value={newRunCutoff}
-                  onChange={(e) => setNewRunCutoff(e.target.value)}
-                  className="wd-input w-100 font-mono"
-                />
-                <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                  {t('payroll.cutoff_hint')}
-                </div>
-              </Col>
-            </Row>
-
-            <div className="p-3 rounded-2 small text-muted border" style={{ backgroundColor: '#f9fafb', borderColor: 'var(--wd-border)' }}>
-              {runCreationMode === 'DRAFT'
-                ? t('payroll.draft_footer_note')
-                : t('payroll.run_calculation_note', 'Hệ thống sẽ tự động tổng hợp toàn bộ dữ liệu chấm công, ca trực đêm, giờ vượt trực và KPI cho toàn bộ cán bộ y tế.')}
-            </div>
-          </Modal.Body>
-          <Modal.Footer className="border-top py-2.5" style={{ borderColor: 'var(--wd-border)' }}>
-            <button
-              type="button"
-              className="wd-pill-btn-outline"
-              onClick={() => setShowRunModal(false)}
-            >
-              {t('payroll.btn_cancel', 'Hủy')}
-            </button>
-            <button
-              type="submit"
-              disabled={createRunMutation.isPending}
-              className="wd-pill-btn-primary"
-            >
-              {createRunMutation.isPending ? t('payroll.btn_calculating', 'Đang tính toán...') : t('payroll.btn_confirm_run', 'Xác Nhận & Khởi Chạy')}
-            </button>
-          </Modal.Footer>
-        </Form>
-      </Modal>
-
       {/* Link Bank Account Modal */}
       <Modal show={showElectionModal} onHide={() => setShowElectionModal(false)} centered>
         <Form onSubmit={handleAddElection}>
@@ -1332,8 +1154,6 @@ export const PayrollManagement: React.FC = () => {
       <AccountingImportModal
         show={showImportModal}
         onHide={() => setShowImportModal(false)}
-        runs={runs}
-        initialRunId={importTargetRunId}
         onSuccess={(msg) => {
           setActionAlert(msg);
           setTimeout(() => setActionAlert(null), 5000);
@@ -1345,8 +1165,7 @@ export const PayrollManagement: React.FC = () => {
         runId={inspectRunId}
         onHide={() => setInspectRunId(null)}
         canApprove={canApprovePayroll}
-        onOpenImport={(runId) => {
-          setImportTargetRunId(runId);
+        onOpenImport={() => {
           setShowImportModal(true);
         }}
         onStatusUpdated={(msg) => {

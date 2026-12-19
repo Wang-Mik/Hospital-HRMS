@@ -554,6 +554,7 @@ export function parseAccountingSpreadsheetText(
       'education_allowance',
       'specialty_allowance',
       'tenure_allowance',
+      'job_category_allowance',
       'kpi_bonus',
       'social_insurance',
       'tax_deductions',

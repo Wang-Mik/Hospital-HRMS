@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'crypto';
 import pool from '../db.js';
 import auditService from './auditService.js';
+import payrollService from './payrollService.js';
 
 const AMOUNT_FIELDS = [
   'base_pay', 'night_differential', 'overtime_pay', 'on_call_allowance',
@@ -99,13 +100,23 @@ export const payrollReconciliationService = {
   },
 
   async createBatch(input, actor = {}) {
-    const { period_start, period_end, forecast_run_id, rows: inputRows } = input || {};
+    const { period_start, period_end, rows: inputRows } = input || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(period_start || '') || !/^\d{4}-\d{2}-\d{2}$/.test(period_end || '') || period_start > period_end) throw httpError('Kỳ lương không hợp lệ.');
-    if (!forecast_run_id || !Array.isArray(inputRows) || inputRows.length === 0) throw httpError('Cần đợt dự tính hệ thống và ít nhất một dòng bảng lương kế toán.');
+    if (!Array.isArray(inputRows) || inputRows.length === 0) throw httpError('Cần ít nhất một dòng bảng lương kế toán để đối chiếu.');
     if (!actor.employee_code) throw httpError('Không xác định được kế toán nhập liệu.', 401);
     const canonicalRows = inputRows.map((row) => ({ staff_id: String(row.staff_id || '').trim(), values: normalizeAmounts(row) })).sort((a, b) => a.staff_id.localeCompare(b.staff_id));
     if (canonicalRows.some((row) => !row.staff_id) || new Set(canonicalRows.map((row) => row.staff_id)).size !== canonicalRows.length) throw httpError('Mã nhân viên bị thiếu hoặc trùng trong tệp lương.');
     const fingerprint = createHash('sha256').update(JSON.stringify({ period_start, period_end, rows: canonicalRows })).digest('hex');
+
+    const [existingBatches] = await pool.query(
+      'SELECT id FROM Payroll_Reconciliation_Batches WHERE period_start = ? AND period_end = ? AND source_fingerprint = ? LIMIT 1',
+      [period_start, period_end, fingerprint]
+    );
+    if (existingBatches.length) return await this.getBatch(existingBatches[0].id);
+
+    // Generate the comparison baseline only as part of accounting import; it is never an official payroll run.
+    const forecast = await payrollService.generatePayrollRunForPeriod(period_start, period_end, null, actor);
+    const forecastRunId = forecast.id;
 
     const connection = await pool.getConnection();
     let batchId;
@@ -116,31 +127,36 @@ export const payrollReconciliationService = {
         await connection.commit();
         return await this.getBatch(existing[0].id);
       }
-      const [runs] = await connection.query('SELECT * FROM Payroll_Runs WHERE id = ? FOR UPDATE', [forecast_run_id]);
+      const [runs] = await connection.query('SELECT * FROM Payroll_Runs WHERE id = ? FOR UPDATE', [forecastRunId]);
       const forecastRun = runs[0];
       if (!forecastRun) throw httpError('Không tìm thấy đợt dự tính hệ thống.', 404);
+      if (forecastRun.run_kind !== 'SYSTEM_FORECAST') throw httpError('Chỉ dùng bản đối chiếu do hệ thống tạo tự động cho tệp kế toán.', 409);
       if (String(forecastRun.start_date).slice(0, 10) !== period_start || String(forecastRun.end_date).slice(0, 10) !== period_end) throw httpError('Kỳ của bảng kế toán phải trùng kỳ đợt dự tính.');
-      const [forecastSlips] = await connection.query('SELECT * FROM Pay_Slips WHERE run_id = ?', [forecast_run_id]);
+      const [forecastSlips] = await connection.query('SELECT * FROM Pay_Slips WHERE run_id = ?', [forecastRunId]);
       const forecastByStaff = new Map(forecastSlips.map((slip) => [slip.staff_id, slip]));
       const absent = canonicalRows.filter((row) => !forecastByStaff.has(row.staff_id));
       if (absent.length) throw httpError(`Không có dự tính hệ thống cho nhân viên: ${absent.map((row) => row.staff_id).join(', ')}.`);
+      const accountingByStaff = new Map(canonicalRows.map((row) => [row.staff_id, row]));
 
       batchId = randomUUID();
       await connection.execute(
         `INSERT INTO Payroll_Reconciliation_Batches
          (id, period_start, period_end, forecast_run_id, source_fingerprint, status, accountant_id)
          VALUES (?, ?, ?, ?, ?, 'ACCOUNTING_REVIEW', ?)`,
-        [batchId, period_start, period_end, forecast_run_id, fingerprint, actor.employee_code]
+        [batchId, period_start, period_end, forecastRunId, fingerprint, actor.employee_code]
       );
-      for (const row of canonicalRows) {
-        const forecast = Object.fromEntries(AMOUNT_FIELDS.map((field) => [field, Number(forecastByStaff.get(row.staff_id)[field] || 0)]));
-        const differences = diffAmounts(row.values, forecast);
+      for (const forecastSlip of forecastSlips) {
+        const accountingRow = accountingByStaff.get(forecastSlip.staff_id);
+        const accountingValues = accountingRow?.values || Object.fromEntries(AMOUNT_FIELDS.map((field) => [field, 0]));
+        const forecastValues = Object.fromEntries(AMOUNT_FIELDS.map((field) => [field, Number(forecastSlip[field] || 0)]));
+        const differences = diffAmounts(accountingValues, forecastValues);
+        const missingFromAccountingFile = !accountingRow;
         const rowStatus = Object.keys(differences).length ? 'ACCOUNTING_REVIEW' : 'EMPLOYEE_CONFIRMATION';
         await connection.execute(
           `INSERT INTO Payroll_Reconciliation_Rows
-           (id, batch_id, staff_id, accounting_values, forecast_values, differences, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [randomUUID(), batchId, row.staff_id, JSON.stringify(row.values), JSON.stringify(forecast), JSON.stringify(differences), rowStatus]
+           (id, batch_id, staff_id, accounting_values, forecast_values, differences, status, accountant_resolution)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [randomUUID(), batchId, forecastSlip.staff_id, JSON.stringify(accountingValues), JSON.stringify(forecastValues), JSON.stringify(differences), rowStatus, missingFromAccountingFile ? 'Không có mã nhân viên này trong file kế toán; cần kế toán xác minh trước khi chuyển xác nhận.' : null]
         );
       }
       await updateBatchStatus(connection, batchId);
@@ -155,7 +171,7 @@ export const payrollReconciliationService = {
     } finally {
       connection.release();
     }
-    await auditService.logAudit({ actor_id: actor.employee_code, actor_name: actor.name, action: 'IMPORT_ACCOUNTING_PAYROLL_BATCH', resource_type: 'Payroll_Reconciliation_Batch', resource_id: batchId, new_values: { period_start, period_end, forecast_run_id, row_count: canonicalRows.length, fingerprint }, ip_address: actor.ip });
+    await auditService.logAudit({ actor_id: actor.employee_code, actor_name: actor.name, action: 'IMPORT_ACCOUNTING_PAYROLL_BATCH', resource_type: 'Payroll_Reconciliation_Batch', resource_id: batchId, new_values: { period_start, period_end, forecast_run_id: forecastRunId, row_count: canonicalRows.length, fingerprint }, ip_address: actor.ip });
     return await this.getBatch(batchId);
   },
 

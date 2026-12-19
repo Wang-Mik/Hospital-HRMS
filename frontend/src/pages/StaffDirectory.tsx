@@ -153,6 +153,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [selectedRole, setSelectedRole] = useState('ALL');
+  const [selectedDegree, setSelectedDegree] = useState('ALL');
   const [viewFormat, setViewFormat] = useState<'grid' | 'table'>('grid');
 
   // Modals
@@ -371,13 +372,24 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       e.department_code === selectedDept ||
       (e.department_name && e.department_name.toLowerCase().includes(selectedDept.toLowerCase()));
     const matchesRole = selectedRole === 'ALL' || e.role === selectedRole;
+    const matchesDegree = selectedDegree === 'ALL' || e.highest_degree_level === selectedDegree;
     const fullName = `${e.first_name} ${e.last_name}`.toLowerCase();
     const matchesSearch =
       fullName.includes(searchQuery.toLowerCase()) ||
       e.employee_code.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (e.specialty && e.specialty.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesDept && matchesRole && matchesSearch;
+    return matchesDept && matchesRole && matchesDegree && matchesSearch;
   });
+  const availableDegrees = [...new Set(employees.map((employee) => employee.highest_degree_level).filter((degree): degree is string => Boolean(degree)))].sort();
+  const degreeLabel = (degree: string) => ({
+    SPECIALIST_1: 'Chuyên khoa I',
+    SPECIALIST_2: 'Chuyên khoa II',
+    DOCTORATE: 'Tiến sĩ',
+    MASTER: 'Thạc sĩ',
+    BACHELOR: 'Đại học',
+    COLLEGE: 'Cao đẳng',
+    OTHER: 'Khác'
+  } as Record<string, string>)[degree] || degree;
 
   const filteredLicenses = licenses.filter((l) => {
     return (
@@ -568,7 +580,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       {(activeTab === 'staff' || activeTab === 'licenses') && (
         <div className="wd-card mb-4 p-3.5">
           <Row className="g-3 align-items-center">
-            <Col xs={12} md={activeTab === 'staff' ? 5 : 8}>
+            <Col xs={12} md={activeTab === 'staff' ? 4 : 8}>
               <div className="position-relative">
                 <Search size={15} aria-hidden="true" className="position-absolute text-muted" style={{ left: '12px', top: '11px' }} />
                 <input
@@ -591,7 +603,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
             </Col>
             {activeTab === 'staff' && (
               <>
-                <Col xs={6} md={3}>
+                <Col xs={6} md={2}>
                   <select
                     aria-label={t('directory.all_departments', 'Tất Cả Khoa Phòng')}
                     value={selectedDept}
@@ -604,6 +616,17 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         {dept.name}
                       </option>
                     ))}
+                  </select>
+                </Col>
+                <Col xs={6} md={2}>
+                  <select
+                    aria-label="Lọc theo học vị"
+                    value={selectedDegree}
+                    onChange={(e) => setSelectedDegree(e.target.value)}
+                    className="wd-select w-100"
+                  >
+                    <option value="ALL">Tất cả học vị</option>
+                    {availableDegrees.map((degree) => <option key={degree} value={degree}>{degreeLabel(degree)}</option>)}
                   </select>
                 </Col>
                 <Col xs={6} md={2}>

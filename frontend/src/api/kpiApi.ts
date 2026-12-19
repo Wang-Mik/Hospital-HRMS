@@ -48,6 +48,7 @@ export interface MonthlyKpiRecord {
   total_kpi_score: number;
   final_score?: number;
   kpi_grade: string;
+  rule_version_id?: string | null;
   evaluation_notes?: string;
   evaluated_by?: string;
   status: 'DRAFT' | 'PENDING' | 'SUBMITTED' | 'APPROVED' | 'REVIEW_STALE';

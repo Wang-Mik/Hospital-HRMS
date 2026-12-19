@@ -13,46 +13,33 @@ import { useTranslation } from '../../i18n/useTranslation';
 interface AccountingImportModalProps {
   show: boolean;
   onHide: () => void;
-  runs: Array<{
-    id: string;
-    period_label: string;
-    start_date: string;
-    end_date: string;
-    status: string;
-  }>;
-  initialRunId?: string;
   onSuccess: (message: string) => void;
 }
 
 export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
   show,
   onHide,
-  runs,
-  initialRunId,
   onSuccess
 }) => {
   const { t, locale } = useTranslation();
   const queryClient = useQueryClient();
-  const editableRuns = useMemo(
-    () => runs.filter((r: any) => Number(r.employee_count || 0) > 0 && !['APPROVED', 'COMPLETED', 'CANCELLED'].includes(r.status)),
-    [runs]
-  );
-
-  const [selectedRunId, setSelectedRunId] = useState<string>('');
+  const monthStart = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  };
+  const monthEnd = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()).padStart(2, '0')}`;
+  };
+  const [periodStart, setPeriodStart] = useState(monthStart);
+  const [periodEnd, setPeriodEnd] = useState(monthEnd);
   const [rawText, setRawText] = useState<string>('');
   const [sourceFilename, setSourceFilename] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (show) {
-      setSubmitError(null);
-      if (initialRunId && editableRuns.some((r) => r.id === initialRunId)) {
-        setSelectedRunId(initialRunId);
-      } else if (editableRuns.length > 0 && !editableRuns.some((r) => r.id === selectedRunId)) {
-        setSelectedRunId(editableRuns[0].id);
-      }
-    }
-  }, [show, initialRunId, editableRuns, selectedRunId]);
+    if (show) setSubmitError(null);
+  }, [show]);
 
   const { data: employees } = useQuery({
     queryKey: ['employeesForPayrollImport'],
@@ -104,19 +91,16 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
 
   const importMutation = useMutation({
     mutationFn: () => {
-      const selectedRun = editableRuns.find((run) => run.id === selectedRunId);
-      if (!selectedRun) throw new Error('Không tìm thấy đợt dự tính hệ thống đã chọn.');
       return payrollApi.createReconciliationBatch({
-        period_start: String(selectedRun.start_date).slice(0, 10),
-        period_end: String(selectedRun.end_date).slice(0, 10),
-        forecast_run_id: selectedRun.id,
+        period_start: periodStart,
+        period_end: periodEnd,
         rows: parsed.rows
       });
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['payrollRuns'] });
-      queryClient.invalidateQueries({ queryKey: ['runSlips', selectedRunId] });
       queryClient.invalidateQueries({ queryKey: ['payslips'] });
+      queryClient.invalidateQueries({ queryKey: ['payrollReconciliationBatches'] });
       setRawText('');
       setSourceFilename(null);
       onSuccess(`Đã tạo lô đối soát ${data?.id || ''}. Trạng thái: ${data?.status || 'ACCOUNTING_REVIEW'}; chưa tạo đợt trả lương.`);
@@ -161,7 +145,9 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
     new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(val || 0);
 
   const hasBlockingErrors =
-    !selectedRunId ||
+    !periodStart ||
+    !periodEnd ||
+    periodStart > periodEnd ||
     parsed.rows.length === 0 ||
     parsed.errors.length > 0 ||
     previewAnalysis.duplicateIds.length > 0 ||
@@ -190,30 +176,18 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
           </Alert>
         )}
 
-        {editableRuns.length === 0 && (
-          <Alert variant="warning" className="small py-2 mb-3 d-flex align-items-center gap-2">
-            <AlertTriangle size={16} />
-            <span>
-              {t('payroll.import.no_runs')}
-            </span>
-          </Alert>
-        )}
+        <Alert variant="info" className="small py-2 mb-3">
+          Chọn kỳ và tải bảng lương kế toán. Hệ thống sẽ tự tạo bản đối chiếu nội bộ từ hợp đồng, công, nghỉ và cấu hình đã duyệt, rồi báo chênh lệch. Bản này không phải bảng lương chính thức.
+        </Alert>
 
         <Row className="g-3 mb-3">
-          <Col md={5}>
-            <label className="wd-label">{t('payroll.import.lbl_run')}</label>
-            <select
-              value={selectedRunId}
-              onChange={(e) => setSelectedRunId(e.target.value)}
-              className="wd-select w-100"
-              disabled={editableRuns.length === 0}
-            >
-              {editableRuns.map((run) => (
-                <option key={run.id} value={run.id}>
-                  {run.period_label} ({run.status})
-                </option>
-              ))}
-            </select>
+          <Col md={6}>
+            <label className="wd-label">Kỳ lương từ ngày</label>
+            <input type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} className="wd-input w-100" />
+          </Col>
+          <Col md={6}>
+            <label className="wd-label">Đến ngày</label>
+            <input type="date" value={periodEnd} min={periodStart} onChange={(event) => setPeriodEnd(event.target.value)} className="wd-input w-100" />
           </Col>
         </Row>
 

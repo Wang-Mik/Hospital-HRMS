@@ -39,7 +39,6 @@ export const payrollApi = {
   createReconciliationBatch: async (payload: {
     period_start: string;
     period_end: string;
-    forecast_run_id: string;
     rows: ImportPaySlipRow[];
   }) => {
     const res = await axiosClient.post('/payroll/reconciliation-batches', payload);

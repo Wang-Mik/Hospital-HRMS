@@ -18,10 +18,25 @@ const statusLabel: Record<string, string> = {
   DISPUTED: 'Nhân viên đề nghị rà soát'
 };
 
+const accountingAmountFields = [
+  'base_pay', 'night_differential', 'overtime_pay', 'on_call_allowance', 'surgery_allowance',
+  'education_allowance', 'specialty_allowance', 'tenure_allowance', 'job_category_allowance',
+  'kpi_bonus', 'social_insurance', 'tax_deductions', 'other_deductions'
+];
+const amountLabel: Record<string, string> = {
+  base_pay: 'Lương cơ bản', night_differential: 'Phụ cấp ca đêm', overtime_pay: 'Tiền làm thêm',
+  on_call_allowance: 'Phụ cấp trực', surgery_allowance: 'Phụ cấp phẫu thuật',
+  education_allowance: 'Phụ cấp học vị', specialty_allowance: 'Phụ cấp chuyên khoa',
+  tenure_allowance: 'Phụ cấp thâm niên', job_category_allowance: 'Phụ cấp nhóm nghề',
+  kpi_bonus: 'Thưởng KPI', social_insurance: 'BHXH', tax_deductions: 'Thuế',
+  other_deductions: 'Khấu trừ khác'
+};
+
 export const PayrollReconciliationPanel: React.FC<Props> = ({ isOperator, canAccount, canCreateRun }) => {
   const queryClient = useQueryClient();
   const [activeBatchId, setActiveBatchId] = useState('');
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
+  const [accountingEdits, setAccountingEdits] = useState<Record<string, Record<string, number>>>({});
   const [employeeNotes, setEmployeeNotes] = useState<Record<string, string>>({});
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -111,16 +126,47 @@ export const PayrollReconciliationPanel: React.FC<Props> = ({ isOperator, canAcc
                     <tbody>
                       {(batch.rows || []).map((row: any) => (
                         <tr key={row.id}>
-                          <td><div className="fw-semibold">{row.staff_id}</div><div className="small text-muted">{[row.last_name, row.first_name].filter(Boolean).join(' ')}</div></td>
+                          <td>
+                            <div className="fw-semibold">{row.staff_id}</div>
+                            <div className="small text-muted">{[row.last_name, row.first_name].filter(Boolean).join(' ')}</div>
+                            {row.accountant_resolution && <div className="small text-warning mt-1">{row.accountant_resolution}</div>}
+                          </td>
                           <td>{statusLabel[row.status] || row.status}</td>
                           <td>{money(row.accounting_values?.net_pay)}</td>
                           <td>{money(row.forecast_values?.net_pay)}</td>
                           <td>{Object.keys(row.differences || {}).length ? <span className="text-danger"><AlertTriangle size={13} /> {Object.entries(row.differences).map(([key, value]) => `${key}: ${money(value)}`).join('; ')}</span> : 'Khớp'}</td>
                           {canAccount && <td>{['ACCOUNTING_REVIEW', 'DISPUTED'].includes(row.status) ? (
                             <div className="d-flex flex-column gap-1">
+                              <details>
+                                <summary className="small text-primary cursor-pointer">Kiểm tra / sửa khoản kế toán</summary>
+                                <div className="row g-2 mt-1">
+                                  {accountingAmountFields.map((field) => (
+                                    <div className="col-6" key={field}>
+                                      <label className="small text-muted">{amountLabel[field]}</label>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="1"
+                                        className="wd-input w-100"
+                                        value={accountingEdits[row.id]?.[field] ?? Number(row.accounting_values?.[field] || 0)}
+                                        onChange={(event) => {
+                                          const nextValue = Number(event.target.value || 0);
+                                          setAccountingEdits((old) => {
+                                            const values = { ...old[row.id], ...(row.accounting_values || {}), [field]: nextValue };
+                                            values.net_pay = accountingAmountFields.slice(0, 10).reduce((sum, key) => sum + Number(values[key] || 0), 0)
+                                              - ['social_insurance', 'tax_deductions', 'other_deductions'].reduce((sum, key) => sum + Number(values[key] || 0), 0);
+                                            return { ...old, [row.id]: values };
+                                          });
+                                        }}
+                                      />
+                                    </div>
+                                  ))}
+                                  <div className="col-12 small text-muted">Thực nhận sau điều chỉnh: {money(accountingEdits[row.id]?.net_pay ?? row.accounting_values?.net_pay)}</div>
+                                </div>
+                              </details>
                               <input className="wd-input" value={resolutionNotes[row.id] || ''} onChange={(event) => setResolutionNotes((old) => ({ ...old, [row.id]: event.target.value }))} placeholder="Ghi căn cứ giải quyết" />
                               {row.employee_note && <small className="text-muted">Nhân viên: {row.employee_note}</small>}
-                              <button type="button" className="wd-pill-btn-outline" disabled={resolveMutation.isPending} onClick={() => { setErrorMessage(''); resolveMutation.mutate({ rowId: row.id, values: row.accounting_values, resolution_note: resolutionNotes[row.id] }); }}>Chuyển nhân viên xác nhận</button>
+                              <button type="button" className="wd-pill-btn-outline" disabled={resolveMutation.isPending} onClick={() => { setErrorMessage(''); resolveMutation.mutate({ rowId: row.id, values: accountingEdits[row.id] || row.accounting_values, resolution_note: resolutionNotes[row.id] }); }}>Chuyển nhân viên xác nhận</button>
                             </div>
                           ) : '—'}</td>}
                         </tr>
