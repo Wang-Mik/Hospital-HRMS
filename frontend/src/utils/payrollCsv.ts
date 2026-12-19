@@ -406,18 +406,45 @@ const DEFAULT_COLUMNS = [
   'notes'
 ];
 
-function computeKpiBonusFromGrade(gradeRaw: string | undefined, score: number): number {
+export interface PayrollDynamicConfig {
+  default_base_hourly_rate?: number;
+  night_shift_multiplier?: number;
+  overtime_multiplier?: number;
+  social_insurance_rate?: number;
+  personal_tax_deduction?: number;
+  tax_rate?: number;
+  default_on_call_allowance?: number;
+  default_surge_allowance?: number;
+  kpi_bonus_grade_a?: number;
+  kpi_bonus_grade_b?: number;
+  kpi_bonus_grade_c?: number;
+  kpi_bonus_grade_d?: number;
+}
+
+function computeKpiBonusFromGrade(
+  gradeRaw: string | undefined,
+  score: number,
+  cfg?: PayrollDynamicConfig
+): number {
+  const gradeA = Number(cfg?.kpi_bonus_grade_a ?? 2000000);
+  const gradeB = Number(cfg?.kpi_bonus_grade_b ?? 1000000);
+  const gradeC = Number(cfg?.kpi_bonus_grade_c ?? 0);
+  const gradeD = Number(cfg?.kpi_bonus_grade_d ?? 0);
   const grade = String(gradeRaw || '').trim().toUpperCase();
-  if (grade.startsWith('A')) return 2000000;
-  if (grade.startsWith('B')) return 1000000;
-  if (!grade && score >= 90) return 2000000;
-  if (!grade && score >= 80) return 1000000;
-  return 0;
+  if (grade.startsWith('A')) return gradeA;
+  if (grade.startsWith('B')) return gradeB;
+  if (grade.startsWith('C')) return gradeC;
+  if (grade.startsWith('D')) return gradeD;
+  if (!grade && score >= 90) return gradeA;
+  if (!grade && score >= 80) return gradeB;
+  if (!grade && score >= 70) return gradeC;
+  return gradeD;
 }
 
 export function parseAccountingSpreadsheetText(
   rawText: string,
-  defaultStatus: 'DRAFT' | 'CALCULATED' = 'CALCULATED'
+  defaultStatus: 'DRAFT' | 'CALCULATED' = 'CALCULATED',
+  dynamicConfig?: PayrollDynamicConfig
 ): { rows: ImportPaySlipRow[]; errors: string[]; sourceKind: 'ACCOUNTING' | 'TIMESHEET' } {
   const text = rawText.replace(/^\uFEFF/, '').replace(/\u0000/g, '').trim();
   if (!text) {
@@ -565,17 +592,26 @@ export function parseAccountingSpreadsheetText(
         tsVals[field] = res.value;
       }
 
-      const effectiveHourlyRate = tsVals.base_hourly_rate > 0 ? tsVals.base_hourly_rate : 100000;
+      const defaultHourlyRate = Number(dynamicConfig?.default_base_hourly_rate ?? 100000);
+      const nightMult = Number(dynamicConfig?.night_shift_multiplier ?? 0.3);
+      const otMult = Number(dynamicConfig?.overtime_multiplier ?? 1.5);
+      const onCallUnit = Number(dynamicConfig?.default_on_call_allowance ?? 200000);
+      const surgeUnit = Number(dynamicConfig?.default_surge_allowance ?? onCallUnit);
+      const siRate = Number(dynamicConfig?.social_insurance_rate ?? 0.105);
+      const taxFreeThreshold = Number(dynamicConfig?.personal_tax_deduction ?? 11000000);
+      const taxRate = Number(dynamicConfig?.tax_rate ?? 0.1);
+
+      const effectiveHourlyRate = tsVals.base_hourly_rate > 0 ? tsVals.base_hourly_rate : defaultHourlyRate;
       const paidHours = tsVals.total_work_hours + tsVals.approved_leave_days * 8;
       const base_pay = Math.round(effectiveHourlyRate * paidHours);
-      const night_differential = Math.round(effectiveHourlyRate * tsVals.night_shifts * 8 * 0.3);
-      const overtime_pay = Math.round(effectiveHourlyRate * tsVals.approved_overtime_hours * 1.5);
-      const on_call_allowance = Math.round((tsVals.on_call_shifts + tsVals.surge_shifts) * 200000);
-      const kpi_bonus = computeKpiBonusFromGrade(record.kpi_grade, tsVals.kpi_score);
+      const night_differential = Math.round(effectiveHourlyRate * tsVals.night_shifts * 8 * nightMult);
+      const overtime_pay = Math.round(effectiveHourlyRate * tsVals.approved_overtime_hours * otMult);
+      const on_call_allowance = Math.round(tsVals.on_call_shifts * onCallUnit + tsVals.surge_shifts * surgeUnit);
+      const kpi_bonus = computeKpiBonusFromGrade(record.kpi_grade, tsVals.kpi_score, dynamicConfig);
       const gross = base_pay + night_differential + overtime_pay + on_call_allowance + kpi_bonus;
-      const social_insurance = Math.round(base_pay * 0.105);
-      const taxable = Math.max(0, gross - social_insurance - 11000000);
-      const tax_deductions = Math.round(taxable * 0.1);
+      const social_insurance = Math.round(base_pay * siRate);
+      const taxable = Math.max(0, gross - social_insurance - taxFreeThreshold);
+      const tax_deductions = Math.round(taxable * taxRate);
       const net_pay = Math.max(0, gross - social_insurance - tax_deductions);
 
       rows.push({

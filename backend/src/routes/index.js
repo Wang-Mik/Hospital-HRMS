@@ -15,6 +15,8 @@ import adminRoutes from './adminRoutes.js';
 import kpiRoutes from './kpiRoutes.js';
 import hrRoutes from './hrRoutes.js';
 import surgeDispatchRoutes from './surgeDispatchRoutes.js';
+import configRoutes from './configRoutes.js';
+import reportRoutes from './reportRoutes.js';
 import { employeeController } from '../controllers/employeeController.js';
 import { verifyToken, requireRole } from '../middlewares/authMiddleware.js';
 
@@ -83,6 +85,12 @@ router.use('/api/v1/hr', verifyToken, hrRoutes);
 // Smart Clinical Surge Dispatcher & On-Call Fill-Gap Recommender
 router.use('/api/surge-dispatches', surgeDispatchRoutes);
 router.use('/api/v1/surge-dispatches', surgeDispatchRoutes);
+
+// Dynamic Configs & Universal Reports
+router.use('/api/config', configRoutes);
+router.use('/api/v1/config', configRoutes);
+router.use('/api/reports', reportRoutes);
+router.use('/api/v1/reports', reportRoutes);
 
 // Hospital HR & Enterprise System Admin Routes (Protected internally by adminRoutes RBAC)
 router.use('/api/admin', verifyToken, adminRoutes);

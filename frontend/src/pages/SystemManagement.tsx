@@ -37,6 +37,8 @@ import { useAuthStore } from '../store/authStore';
 import { departmentApi, Department } from '../api/departmentApi';
 import { useTranslation } from '../i18n/useTranslation';
 import { ConfirmModal, ConfirmDetailItem } from '../components/common/ConfirmModal';
+import { OperationalPolicyConfigPanel } from '../components/common/OperationalPolicyConfigPanel';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
@@ -81,15 +83,16 @@ export const SystemManagement: React.FC = () => {
     return () => window.removeEventListener('resize', checkOverflow);
   }, []);
 
-  const validTabs: Array<'staff_iam' | 'departments' | 'broadcast' | 'audit_logs'> = [
+  const validTabs: Array<'staff_iam' | 'departments' | 'broadcast' | 'policies' | 'audit_logs'> = [
     'staff_iam',
     'departments',
     'broadcast',
+    'policies',
     'audit_logs'
   ];
 
   const initialTab = (searchParams.get('tab') as any);
-  const [activeTab, setActiveTab] = useState<'staff_iam' | 'departments' | 'broadcast' | 'audit_logs'>(
+  const [activeTab, setActiveTab] = useState<'staff_iam' | 'departments' | 'broadcast' | 'policies' | 'audit_logs'>(
     validTabs.includes(initialTab) ? initialTab : 'staff_iam'
   );
 
@@ -102,7 +105,7 @@ export const SystemManagement: React.FC = () => {
   }, [searchParams]);
 
   // Handler to switch tabs and sync URL
-  const handleTabChange = (newTab: 'staff_iam' | 'departments' | 'broadcast' | 'audit_logs') => {
+  const handleTabChange = (newTab: 'staff_iam' | 'departments' | 'broadcast' | 'policies' | 'audit_logs') => {
     setActiveTab(newTab);
     setSearchParams(prev => {
       const next = new URLSearchParams(prev);
@@ -189,16 +192,18 @@ export const SystemManagement: React.FC = () => {
   const [showOnboardModal, setShowOnboardModal] = useState(false);
   // Audit Logs State
   const [auditPage, setAuditPage] = useState(1);
+  const [auditModuleFilter, setAuditModuleFilter] = useState('ALL');
   const [auditActionFilter, setAuditActionFilter] = useState('ALL');
   const [auditSearch, setAuditSearch] = useState('');
   const [selectedAuditItem, setSelectedAuditItem] = useState<AuditLogItem | null>(null);
   const [showAuditDiffModal, setShowAuditDiffModal] = useState(false);
 
   const { data: auditLogsRes, isLoading: isAuditLoading, refetch: refetchAuditLogs } = useQuery({
-    queryKey: ['admin-audit-logs', auditPage, auditActionFilter, auditSearch],
+    queryKey: ['admin-audit-logs', auditPage, auditModuleFilter, auditActionFilter, auditSearch],
     queryFn: () => adminApi.getAuditLogs({
       page: auditPage,
       limit: 25,
+      module_code: auditModuleFilter !== 'ALL' ? auditModuleFilter : undefined,
       action: auditActionFilter !== 'ALL' ? auditActionFilter : undefined,
       search: auditSearch || undefined
     }),
@@ -605,6 +610,15 @@ export const SystemManagement: React.FC = () => {
           >
             <Bell size={15} className="me-2" />
             {t('admin.tab_broadcast', 'Phát Lệnh Thông Báo')}
+          </button>
+
+          <button
+            type="button"
+            className={`wd-tab-btn ${activeTab === 'policies' ? 'active' : ''}`}
+            onClick={() => handleTabChange('policies')}
+          >
+            <Building2 size={15} className="me-2" />
+            {lang === 'vi' ? 'Chính Sách & Ngưỡng Động' : 'Dynamic Policies'}
           </button>
 
           <button
@@ -1048,6 +1062,22 @@ export const SystemManagement: React.FC = () => {
               </div>
 
               <Form.Select
+                aria-label={lang === 'vi' ? 'Phân hệ' : 'Module'}
+                value={auditModuleFilter}
+                onChange={(e) => {
+                  setAuditModuleFilter(e.target.value);
+                  setAuditPage(1);
+                }}
+                className="wd-input py-1.5 fs-6"
+                style={{ width: '170px' }}
+              >
+                <option value="ALL">{lang === 'vi' ? 'Tất cả phân hệ' : 'All Modules'}</option>
+                {['PAYROLL', 'ATTENDANCE', 'HR', 'KPI', 'CONFIG', 'SHIFTS', 'SURGE', 'EMPLOYEES', 'DEPARTMENTS', 'HANDOVER', 'TASKS', 'LEAVES', 'ADMIN'].map((mod) => (
+                  <option key={mod} value={mod}>{mod}</option>
+                ))}
+              </Form.Select>
+
+              <Form.Select
                 aria-label={t('admin.col_action', 'Hành Động')}
                 value={auditActionFilter}
                 onChange={(e) => {
@@ -1066,6 +1096,23 @@ export const SystemManagement: React.FC = () => {
                 <option value="HR_CONFIRM_LEAVE">{t('admin.audit_act_hr_leave')}</option>
                 <option value="REJECT_LEAVE">{t('admin.audit_act_rej_leave')}</option>
               </Form.Select>
+
+              <ReportExportToolbar
+                compact
+                filename={`nhat_ky_kiem_toan_${auditModuleFilter.toLowerCase()}`}
+                title={t('admin.audit_logs_title', 'Nhật Ký Kiểm Toán Toàn Hệ Thống')}
+                columns={[
+                  { key: 'created_at', label: lang === 'vi' ? 'Thời gian' : 'Time' },
+                  { key: 'module_code', label: lang === 'vi' ? 'Phân hệ' : 'Module', formatter: (v) => v || 'SYSTEM' },
+                  { key: 'actor_id', label: lang === 'vi' ? 'Mã người thao tác' : 'Actor ID' },
+                  { key: 'actor_name', label: lang === 'vi' ? 'Người thao tác' : 'Actor' },
+                  { key: 'action', label: lang === 'vi' ? 'Hành động' : 'Action' },
+                  { key: 'resource_type', label: lang === 'vi' ? 'Đối tượng' : 'Resource' },
+                  { key: 'resource_id', label: lang === 'vi' ? 'Mã đối tượng' : 'Resource ID' },
+                  { key: 'new_values', label: lang === 'vi' ? 'Dữ liệu mới' : 'New Values', formatter: (v) => (v ? JSON.stringify(v) : '') }
+                ]}
+                rows={auditLogs}
+              />
 
               <button
                 type="button"
@@ -1228,6 +1275,12 @@ export const SystemManagement: React.FC = () => {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === 'policies' && (
+        <div className="mb-4">
+          <OperationalPolicyConfigPanel focusSection="all" />
         </div>
       )}
 

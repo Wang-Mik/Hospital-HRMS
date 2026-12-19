@@ -1,7 +1,15 @@
 import { Router } from 'express';
 import { attendanceController } from '../controllers/attendanceController.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
-import { clockInSchema, clockOutSchema } from '../validations/attendanceValidation.js';
+import { requireRole } from '../middlewares/authMiddleware.js';
+import { ROLE_GROUPS } from '../constants/roles.js';
+import {
+  clockInSchema,
+  clockOutSchema,
+  createDeviceSchema,
+  submitAdjustmentSchema,
+  reviewAdjustmentSchema
+} from '../validations/attendanceValidation.js';
 
 const router = Router();
 
@@ -78,6 +86,20 @@ router.post('/:id/clock-out', validateRequest({ body: clockOutSchema }), attenda
  *         description: List of attendance records
  */
 router.get('/', attendanceController.getAllAttendances);
+
+// Simulated Attendance Devices Registry (ID + Location)
+const deviceManagers = requireRole(...ROLE_GROUPS.HR_OPERATIONS);
+const adjustmentApprovers = requireRole(...ROLE_GROUPS.HR_OPERATIONS, ...ROLE_GROUPS.DEPARTMENT_LEADERS);
+
+router.get('/devices', attendanceController.getDevices);
+router.post('/devices', deviceManagers, validateRequest({ body: createDeviceSchema }), attendanceController.createDevice);
+router.put('/devices/:id', deviceManagers, attendanceController.updateDevice);
+router.delete('/devices/:id', deviceManagers, attendanceController.deleteDevice);
+
+// Attendance Adjustment Request -> Approve/Feedback -> Sync
+router.get('/adjustments', attendanceController.getAdjustments);
+router.post('/adjustments', validateRequest({ body: submitAdjustmentSchema }), attendanceController.submitAdjustment);
+router.patch('/adjustments/:id/review', adjustmentApprovers, validateRequest({ body: reviewAdjustmentSchema }), attendanceController.reviewAdjustment);
 
 /**
  * @swagger

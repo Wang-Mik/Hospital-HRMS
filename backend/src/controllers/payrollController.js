@@ -451,7 +451,7 @@ export const payrollController = {
    */
   async updatePayRate(req, res) {
     const { staff_id } = req.params;
-    const { base_hourly_rate, tax_tier } = req.body;
+    const { base_hourly_rate } = req.body;
 
     if (!staff_id || base_hourly_rate === undefined) {
       return res.status(400).json({
@@ -461,7 +461,8 @@ export const payrollController = {
     }
 
     try {
-      const updated = await payrollService.updatePayRate(staff_id, { base_hourly_rate, tax_tier });
+      const actor = { ...(req.user || {}), ip: req.ip };
+      const updated = await payrollService.updatePayRate(staff_id, req.body, actor);
       return res.status(200).json({
         success: true,
         message: `Pay rate for ${staff_id} updated successfully.`,
@@ -522,10 +523,12 @@ export const payrollController = {
     }
 
     try {
+      const actor = { ...(req.user || {}), ip: req.ip };
       const run = await payrollService.generatePayrollRunForPeriod(
         start_date,
         end_date,
-        attendance_cutoff_at
+        attendance_cutoff_at,
+        actor
       );
       return res.status(201).json({
         success: true,
@@ -539,6 +542,54 @@ export const payrollController = {
         message: 'Failed to generate payroll run',
         error: error.message
       });
+    }
+  },
+
+  async recalculatePayrollRun(req, res) {
+    try {
+      const actor = { ...(req.user || {}), ip: req.ip };
+      const data = await payrollService.recalculatePayrollRun(req.params.id, req.body || {}, actor);
+      return res.status(200).json({
+        success: true,
+        message: `Đã tính lại đồng bộ ${data.recalculated_count} phiếu lương theo công & cấu hình mới nhất.`,
+        data
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+  },
+
+  async confirmPaySlip(req, res) {
+    try {
+      const actor = { ...(req.user || {}), ip: req.ip };
+      const data = await payrollService.confirmPaySlip(req.params.id, actor);
+      return res.status(200).json({ success: true, message: 'Đã xác nhận phiếu lương chính xác.', data });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+  },
+
+  async getPaySlipDisputes(req, res) {
+    try {
+      const query = { ...req.query };
+      const isOperator = hasAnyRole(req.user, ROLE_GROUPS.PAYROLL_OPERATORS);
+      if (req.user && !isOperator) {
+        query.staff_id = req.user.employee_code;
+      }
+      const data = await payrollService.getPaySlipDisputes(query);
+      return res.status(200).json({ success: true, count: data.length, data });
+    } catch (error) {
+      return res.status(500).json({ success: false, message: error.message });
+    }
+  },
+
+  async resolvePaySlipDispute(req, res) {
+    try {
+      const actor = { ...(req.user || {}), ip: req.ip };
+      const data = await payrollService.resolvePaySlipDispute(req.params.id, req.body, actor);
+      return res.status(200).json({ success: true, message: 'Đã phản hồi và đồng bộ xử lý đối soát phiếu lương.', data });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ success: false, message: error.message });
     }
   }
 };

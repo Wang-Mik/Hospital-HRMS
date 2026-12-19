@@ -380,15 +380,17 @@ export function compareSurgeCandidates(a, b) {
 /**
  * QĐ 73/2011/QĐ-TTg Emergency Surge Allowance Estimator (VND)
  */
-export function estimateQd73Allowance(alertLevel = 'LEVEL_1_SURGE', role = 'DOCTOR') {
+export function estimateQd73Allowance(alertLevel = 'LEVEL_1_SURGE', role = 'DOCTOR', customQd73Map = null) {
   const bucket = normalizeSurgeRoleBucket(role);
-  const baseByLevel = {
-    CODE_RED: bucket === 'DOCTOR' ? 450000 : bucket === 'NURSE' ? 300000 : 250000,
-    LEVEL_2_DISASTER: bucket === 'DOCTOR' ? 350000 : bucket === 'NURSE' ? 240000 : 200000,
-    LEVEL_2_SURGE: bucket === 'DOCTOR' ? 350000 : bucket === 'NURSE' ? 240000 : 200000,
-    LEVEL_1_SURGE: bucket === 'DOCTOR' ? 250000 : bucket === 'NURSE' ? 180000 : 150000
+  const defaultMap = {
+    CODE_RED: { DOCTOR: 450000, NURSE: 300000, TECHNICIAN: 250000 },
+    LEVEL_2_DISASTER: { DOCTOR: 350000, NURSE: 240000, TECHNICIAN: 200000 },
+    LEVEL_2_SURGE: { DOCTOR: 350000, NURSE: 240000, TECHNICIAN: 200000 },
+    LEVEL_1_SURGE: { DOCTOR: 250000, NURSE: 180000, TECHNICIAN: 150000 }
   };
-  const estimatedVnd = baseByLevel[alertLevel] || 200000;
+  const source = customQd73Map && typeof customQd73Map === 'object' ? customQd73Map : defaultMap;
+  const levelMap = source[alertLevel] || defaultMap[alertLevel] || {};
+  const estimatedVnd = Number(levelMap[bucket] ?? levelMap.TECHNICIAN ?? 200000);
   return {
     legal_basis: 'QĐ 73/2011/QĐ-TTg',
     alert_level: alertLevel,

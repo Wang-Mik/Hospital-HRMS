@@ -30,6 +30,7 @@ import { departmentApi } from '../api/departmentApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
@@ -222,7 +223,22 @@ export const DailyBriefings: React.FC = () => {
             {t('briefings.rule_desc', 'Theo dõi giao ban toàn viện và giao ban khoa, tổng hợp chỉ số 24h và kết luận chỉ đạo')}
           </p>
         </div>
-        <div>
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <ReportExportToolbar
+            compact
+            filename="so_giao_ban_vien"
+            title={t('briefings.page_title', 'Sổ Giao Ban Bệnh Viện & Khoa Lâm Sàng')}
+            columns={[
+              { key: 'handover_date', label: 'Ngày giao ban' },
+              { key: 'department_code', label: 'Phạm vi / Khoa' },
+              { key: 'handover_category', label: 'Loại giao ban' },
+              { key: 'outgoing_staff_id', label: 'Chủ trì' },
+              { key: 'patient_count', label: 'Tổng BN' },
+              { key: 'critical_cases_count', label: 'Ca nặng' },
+              { key: 'status', label: 'Trạng thái' }
+            ]}
+            rows={filteredBriefings}
+          />
           <button
             type="button"
             className="wd-pill-btn-primary"

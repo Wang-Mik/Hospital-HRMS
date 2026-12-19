@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import pool from '../db.js';
+import auditService from './auditService.js';
 
 export const handoverService = {
   /**
@@ -392,6 +393,15 @@ export const handoverService = {
       WHERE id = ?
     `;
     await pool.execute(sql, [acknowledged_by, status, id]);
+    await auditService.logMutationSafe({
+      actor_id: acknowledged_by || 'SYSTEM',
+      action: 'SIGN_SHIFT_HANDOVER',
+      module_code: 'HANDOVERS',
+      resource_type: 'Shift_Handovers',
+      resource_id: id,
+      old_values: { status: existing.status },
+      new_values: { status, acknowledged_by }
+    });
 
     return this.getHandoverById(id);
   },

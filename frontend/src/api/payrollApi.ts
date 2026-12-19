@@ -8,12 +8,29 @@ export interface ImportPaySlipRow {
   on_call_allowance: number;
   surgery_allowance: number;
   kpi_bonus: number;
+  seniority_allowance?: number;
+  hazard_allowance?: number;
   social_insurance: number;
   tax_deductions: number;
   other_deductions: number;
   net_pay?: number;
   status?: 'DRAFT' | 'CALCULATED' | 'PAID' | 'CANCELLED';
   notes?: string | null;
+}
+
+export interface PaySlipDispute {
+  id: string;
+  payslip_id: string;
+  run_id: string;
+  staff_id: string;
+  staff_name?: string;
+  department_code?: string;
+  message: string;
+  status: 'OPEN' | 'IN_REVIEW' | 'RESOLVED' | 'REJECTED';
+  resolution_note?: string | null;
+  resolved_by?: string | null;
+  resolved_at?: string | null;
+  created_at: string;
 }
 
 export const payrollApi = {
@@ -44,6 +61,52 @@ export const payrollApi = {
 
   reportPaySlipIssue: async (id: string, message: string) => {
     const res = await axiosClient.post(`/payroll/payslips/${id}/report-issue`, { message });
+    return res.data?.data;
+  },
+
+  confirmPaySlip: async (id: string) => {
+    const res = await axiosClient.post(`/payroll/payslips/${id}/confirm`);
+    return res.data?.data;
+  },
+
+  getDisputes: async (params?: { run_id?: string; staff_id?: string; status?: string }): Promise<PaySlipDispute[]> => {
+    const res = await axiosClient.get('/payroll/disputes', { params });
+    return res.data?.data || [];
+  },
+
+  resolveDispute: async (
+    id: string,
+    payload: { status?: 'RESOLVED' | 'REJECTED'; resolution_note: string; updated_slip?: Partial<ImportPaySlipRow> }
+  ) => {
+    const res = await axiosClient.patch(`/payroll/disputes/${id}/resolve`, payload);
+    return res.data?.data;
+  },
+
+  recalculateRun: async (id: string, preserve_confirmed = true) => {
+    const res = await axiosClient.post(`/payroll/runs/${id}/recalculate`, { preserve_confirmed });
+    return res.data?.data;
+  },
+
+  getAllRates: async () => {
+    const res = await axiosClient.get('/payroll/rates');
+    return res.data?.data || [];
+  },
+
+  updateRate: async (
+    staffId: string,
+    payload: {
+      base_hourly_rate: number;
+      tax_tier?: string;
+      fixed_monthly_salary?: number | null;
+      personal_allowance?: number;
+      personal_kpi_bonus_override?: number | null;
+      night_multiplier_override?: number | null;
+      overtime_multiplier_override?: number | null;
+      seniority_exempt?: boolean;
+      custom_notes?: string | null;
+    }
+  ) => {
+    const res = await axiosClient.put(`/payroll/rates/${staffId}`, payload);
     return res.data?.data;
   },
 

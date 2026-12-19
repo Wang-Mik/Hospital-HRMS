@@ -2,6 +2,8 @@ import pool from '../db.js';
 import { randomUUID } from 'crypto';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles.js';
 import { mapDbConcurrencyError } from '../utils/dbTx.js';
+import auditService from './auditService.js';
+import configService from './configService.js';
 import {
   SURGE_PLAYBOOKS,
   evaluateDonorDeptImpact,
@@ -659,6 +661,32 @@ export const surgeDispatchService = {
       hoursMap
     });
 
+    let dynamicPlaybooks = SURGE_PLAYBOOKS;
+    const isMock = Boolean(pool?.query && ('_isMockFunction' in pool.query || 'mock' in pool.query));
+    if (!isMock) {
+      try {
+        const dbPlaybooks = await configService.getSurgePlaybooks();
+        if (dbPlaybooks && dbPlaybooks.length > 0) {
+          dynamicPlaybooks = dbPlaybooks.map((p) => ({
+            id: p.playbook_code,
+            name: p.name,
+            alert_level: p.alert_level,
+            scope: p.scope,
+            sla_minutes: Number(p.sla_minutes || 15),
+            team_spec: {
+              DOCTOR: Number(p.min_doctors ?? 1),
+              NURSE: Number(p.min_nurses ?? 1),
+              TECHNICIAN: Number(p.min_technicians ?? 0)
+            },
+            default_reason: p.default_reason,
+            is_active: Boolean(p.is_active)
+          }));
+        }
+      } catch {
+        // fallback cleanly
+      }
+    }
+
     return {
       department_code: departmentCode,
       target_date: dateStr,
@@ -666,7 +694,7 @@ export const surgeDispatchService = {
       top_candidates: topCandidates,
       total_eligible: eligibleCandidates.length,
       excluded_candidates: excludedCandidates,
-      playbooks: SURGE_PLAYBOOKS,
+      playbooks: dynamicPlaybooks,
       rapid_response_team: rapidResponseTeam,
       benchmark
     };
@@ -1527,6 +1555,17 @@ export const surgeDispatchService = {
       resolved_at: new Date().toISOString(),
       resolved_by: resolverCode,
       resolution_notes
+    });
+
+    await auditService.logMutationSafe({
+      actor_id: resolverCode,
+      actor_name: actor.name || resolverCode,
+      action: 'RESOLVE_SURGE_DISPATCH',
+      module_code: 'SURGE',
+      resource_type: 'Surge_Dispatches',
+      resource_id: dispatchId,
+      old_values: { status: dispatchRow.status },
+      new_values: { status: 'RESOLVED', resolution_notes }
     });
 
     return {

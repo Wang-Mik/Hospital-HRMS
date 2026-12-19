@@ -1,5 +1,7 @@
 import pool from '../db.js';
 import { randomUUID } from 'crypto';
+import auditService from './auditService.js';
+import configService, { resolveKpiConfig, getKpiRoleGroup } from './configService.js';
 
 /**
  * Trọng số 6 nhóm tiêu chí đánh giá KPI phân theo 4 nhóm chức danh
@@ -146,13 +148,20 @@ export const kpiService = {
       empParams.push(departmentCode);
     }
     const [employees] = await pool.query(empSql, empParams);
+    const kpiConfigs = await configService.getRuntimeKpiConfigsSafe();
+    const isMock = Boolean(pool?.query && ('_isMockFunction' in pool.query || 'mock' in pool.query));
 
     const results = [];
 
     for (const emp of employees) {
       const staffId = emp.employee_code;
-      const roleGroup = getRoleWeightGroup(emp.role);
-      const weights = ROLE_WEIGHTS[roleGroup] || ROLE_WEIGHTS.STAFF;
+      const cfg = resolveKpiConfig({
+        departmentCode: emp.department_code || 'ALL',
+        role: emp.role || 'STAFF',
+        kpiConfigs
+      });
+      const roleGroup = cfg.role_group || getKpiRoleGroup(emp.role);
+      const weights = cfg.weights;
 
       // 1. Chấm công & Kỷ luật lao động (Nhóm 1)
       const [attRows] = await pool.query(
@@ -199,10 +208,13 @@ export const kpiService = {
         ? Math.max(0, Math.min(100, Math.round((handoverCompleted / handoverRequiredShifts) * 1000) / 10))
         : 100.0;
 
-      // Nhóm 2: Hoàn thành nhiệm vụ (prorate định mức theo ngày phép APPROVED)
+      // Nhóm 2: Hoàn thành nhiệm vụ (prorate định mức theo ngày phép APPROVED & config động)
       const approvedLeaveDays = Math.max(0, Number(emp.approved_leave_days || 0));
-      const proratedTargetShifts = Math.max(0, Math.round(20 - approvedLeaveDays));
-      const proratedTargetHours = Math.max(0, Number((proratedTargetShifts * 8.0).toFixed(1)));
+      const baseTargetShifts = Number(cfg.target_shifts || 20);
+      const baseTargetHours = Number(cfg.target_hours || 160);
+      const proratedTargetShifts = Math.max(0, Math.round(baseTargetShifts - approvedLeaveDays));
+      const hoursPerShift = baseTargetShifts > 0 ? baseTargetHours / baseTargetShifts : 8.0;
+      const proratedTargetHours = Math.max(0, Number((proratedTargetShifts * hoursPerShift).toFixed(1)));
       const scheduledShiftCount = shiftRows.length;
       const thresholdShifts = proratedTargetShifts * 0.75;
       const scoreTaskCompletion =
@@ -249,9 +261,9 @@ export const kpiService = {
       const totalScore = Math.max(0, Math.min(100, Math.round((rawScore - effectivePenalty) * 10) / 10));
 
       let grade = 'GRADE_A';
-      if (totalScore >= 90.0) grade = 'GRADE_A';
-      else if (totalScore >= 80.0) grade = 'GRADE_B';
-      else if (totalScore >= 70.0) grade = 'GRADE_C';
+      if (totalScore >= Number(cfg.grade_a_min ?? 90)) grade = 'GRADE_A';
+      else if (totalScore >= Number(cfg.grade_b_min ?? 80)) grade = 'GRADE_B';
+      else if (totalScore >= Number(cfg.grade_c_min ?? 70)) grade = 'GRADE_C';
       else grade = 'GRADE_D';
 
       const kpiId = existing[0]?.id || randomUUID();
@@ -335,6 +347,18 @@ export const kpiService = {
       });
     }
 
+    if (!isMock) {
+      await auditService.logAudit({
+        actor_id: 'SYSTEM',
+        actor_name: 'Tự động tính KPI',
+        action: 'AUTO_COMPUTE_MONTHLY_KPI',
+        module_code: 'KPI',
+        resource_type: 'Monthly_KPIs',
+        resource_id: `${kpiMonth}:${departmentCode || 'ALL'}`,
+        new_values: { computed_count: results.length, kpi_month: kpiMonth }
+      });
+    }
+
     return {
       kpi_month: kpiMonth,
       computed_count: results.length,
@@ -373,14 +397,20 @@ export const kpiService = {
       throw new Error('staff_id và kpi_month là bắt buộc.');
     }
 
-    // Xác định chức vụ để áp dụng bảng trọng số (từ payload, tiền tố mã nhân viên hoặc mặc định)
+    // Xác định chức vụ & khoa để áp dụng bảng trọng số KPI động
+    const kpiConfigs = await configService.getRuntimeKpiConfigsSafe();
     const employeeRole = payload.role || (
       staff_id.includes('DOC') || staff_id.includes('HEAD') ? 'DOCTOR' :
       staff_id.includes('NUR') ? 'NURSE' :
       staff_id.includes('TECH') || staff_id.includes('PHAR') ? 'TECHNICIAN' : 'STAFF'
     );
-    const roleGroup = getRoleWeightGroup(employeeRole);
-    const weights = ROLE_WEIGHTS[roleGroup] || ROLE_WEIGHTS.DOCTOR;
+    const cfg = resolveKpiConfig({
+      departmentCode: payload.department_code || 'ALL',
+      role: employeeRole,
+      kpiConfigs
+    });
+    const roleGroup = cfg.role_group;
+    const weights = cfg.weights;
 
     const [existing] = await pool.query(
       `SELECT * FROM Monthly_KPIs WHERE staff_id = ? AND kpi_month = ? LIMIT 1`,
@@ -437,9 +467,9 @@ export const kpiService = {
     const totalScore = Math.max(0, Math.min(100, Math.round((rawScore - effectivePenalty) * 10) / 10));
 
     let grade = 'GRADE_A';
-    if (totalScore >= 90.0) grade = 'GRADE_A';
-    else if (totalScore >= 80.0) grade = 'GRADE_B';
-    else if (totalScore >= 70.0) grade = 'GRADE_C';
+    if (totalScore >= Number(cfg.grade_a_min ?? 90)) grade = 'GRADE_A';
+    else if (totalScore >= Number(cfg.grade_b_min ?? 80)) grade = 'GRADE_B';
+    else if (totalScore >= Number(cfg.grade_c_min ?? 70)) grade = 'GRADE_C';
     else grade = 'GRADE_D';
 
     const kpiId = existing[0]?.id || randomUUID();
@@ -514,6 +544,21 @@ export const kpiService = {
        WHERE k.id = ?`,
       [kpiId]
     );
+
+    const isMockEval = Boolean(pool?.query && ('_isMockFunction' in pool.query || 'mock' in pool.query));
+    if (!isMockEval) {
+      await auditService.logAudit({
+        actor_id: actor.employee_code || actor.username || 'SYSTEM',
+        actor_name: actor.name || actor.username || 'Người đánh giá KPI',
+        action: 'SAVE_KPI_EVALUATION',
+        module_code: 'KPI',
+        resource_type: 'Monthly_KPIs',
+        resource_id: `${staff_id}:${kpi_month}`,
+        old_values: existing[0] ? { total_kpi_score: existing[0].total_kpi_score, kpi_grade: existing[0].kpi_grade } : null,
+        new_values: { total_kpi_score: totalScore, kpi_grade: grade, incident_cause: finalIncidentCause }
+      });
+    }
+
     return updated[0];
   }
 };

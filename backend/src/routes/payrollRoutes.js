@@ -11,7 +11,9 @@ import {
   reportPaySlipIssueSchema,
   createPaySlipSchema,
   importPaySlipsSchema,
-  paymentElectionSchema
+  paymentElectionSchema,
+  resolvePaySlipDisputeSchema,
+  recalculatePayrollRunSchema
 } from '../validations/payrollValidation.js';
 
 const router = Router();
@@ -78,6 +80,10 @@ router.get('/runs/:id/slips', payrollOperators, payrollController.getPaySlipsByR
 router.get('/runs/:id/export-timesheets', payrollOperators, payrollController.exportRunTimesheets);
 router.get('/runs/:id/bank-disbursement', payrollOperators, payrollController.getRunBankDisbursement);
 router.post('/runs/:id/import-slips', payrollOperators, validateRequest({ body: importPaySlipsSchema }), payrollController.importPaySlipsForRun);
+router.post('/runs/:id/recalculate', payrollOperators, validateRequest({ body: recalculatePayrollRunSchema }), payrollController.recalculatePayrollRun);
+
+router.get('/disputes', payrollController.getPaySlipDisputes);
+router.patch('/disputes/:id/resolve', payrollOperators, validateRequest({ body: resolvePaySlipDisputeSchema }), payrollController.resolvePaySlipDispute);
 
 /**
  * @swagger
@@ -97,6 +103,7 @@ router.post('/runs/:id/import-slips', payrollOperators, validateRequest({ body: 
  *         description: Pay slip history
  */
 router.get('/payslips/:staff_id', payrollController.getPaySlipsByStaffId);
+router.post('/payslips/:id/confirm', payrollController.confirmPaySlip);
 router.post('/payslips/:id/report-issue', validateRequest({ body: reportPaySlipIssueSchema }), payrollController.reportPaySlipDiscrepancy);
 router.get('/staff/:staff_id/payslips', payrollController.getPaySlipsByStaffId);
 router.get('/rates', payrollOperators, payrollController.getAllPayRates);

@@ -7,11 +7,14 @@ import {
   AlertTriangle,
   ShieldCheck,
   Lock,
-  Landmark
+  Landmark,
+  RefreshCw
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { payrollApi } from '../../api/payrollApi';
 import { exportTimesheetsToCsv, exportBankDisbursementToCsv } from '../../utils/payrollCsv';
+import { ReportExportToolbar } from '../common/ReportExportToolbar';
+import type { ReportColumn } from '../../utils/reportCsv';
 import { TheoryOfNextLoader } from '../common/TheoryOfNextLoader';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useTableControls } from '../../hooks/useTableControls';
@@ -59,6 +62,41 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
       setErrorMsg(err?.response?.data?.message || err.message || t('payroll.inspect.status_err'));
     }
   });
+
+  const recalculateMutation = useMutation({
+    mutationFn: () => payrollApi.recalculateRun(runId!, true),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['payrollRuns'] });
+      queryClient.invalidateQueries({ queryKey: ['runSlips', runId] });
+      queryClient.invalidateQueries({ queryKey: ['payslips'] });
+      setErrorMsg(null);
+      onStatusUpdated(
+        locale.startsWith('vi')
+          ? `Đã tính lại ${res?.recalculated_count || 0} phiếu lương theo cấu hình & bảng công đồng bộ mới nhất.`
+          : `Recalculated ${res?.recalculated_count || 0} pay slips from latest policy & attendance.`
+      );
+    },
+    onError: (err: any) => {
+      setErrorMsg(err?.response?.data?.message || err.message || 'Recalculate failed');
+    }
+  });
+
+  const runSlipExportCols: ReportColumn<any>[] = [
+    { key: 'staff_id', label: locale.startsWith('vi') ? 'Mã NV' : 'Staff ID' },
+    { key: 'staff_name', label: locale.startsWith('vi') ? 'Họ tên' : 'Staff Name' },
+    { key: 'department_code', label: locale.startsWith('vi') ? 'Khoa' : 'Dept' },
+    { key: 'base_pay', label: locale.startsWith('vi') ? 'Lương cơ bản' : 'Base Pay' },
+    { key: 'night_differential', label: locale.startsWith('vi') ? 'Phụ cấp đêm' : 'Night Pay' },
+    { key: 'on_call_allowance', label: locale.startsWith('vi') ? 'Phụ cấp trực' : 'On-Call' },
+    { key: 'surgery_allowance', label: locale.startsWith('vi') ? 'Phụ cấp PT' : 'Surgery' },
+    { key: 'overtime_pay', label: locale.startsWith('vi') ? 'Tăng ca' : 'Overtime' },
+    { key: 'kpi_bonus', label: locale.startsWith('vi') ? 'Thưởng KPI' : 'KPI Bonus' },
+    { key: 'seniority_allowance', label: locale.startsWith('vi') ? 'Thâm niên' : 'Seniority' },
+    { key: 'hazard_allowance', label: locale.startsWith('vi') ? 'Độc hại' : 'Hazard' },
+    { key: 'social_insurance', label: 'BHXH' },
+    { key: 'tax_deductions', label: locale.startsWith('vi') ? 'Thuế TNCN' : 'Tax' },
+    { key: 'net_pay', label: locale.startsWith('vi') ? 'Thực lĩnh (VND)' : 'Net Pay' }
+  ];
 
   const handleExportTimesheets = async () => {
     if (!runId) return;
@@ -314,17 +352,41 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
             </button>
           )}
           {!isLocked && runId && (
-            <button
-              type="button"
-              className="wd-pill-btn"
-              onClick={() => {
-                onHide();
-                onOpenImport(runId);
-              }}
-            >
-              <FileSpreadsheet size={14} />
-              <span>{t('payroll.inspect.btn_import')}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="wd-pill-btn-outline"
+                disabled={recalculateMutation.isPending}
+                onClick={() => recalculateMutation.mutate()}
+              >
+                <RefreshCw size={14} />
+                <span>
+                  {recalculateMutation.isPending
+                    ? (locale.startsWith('vi') ? 'Đang tính lại...' : 'Recalculating...')
+                    : (locale.startsWith('vi') ? 'Tính Lại Từ Công & Cấu Hình' : 'Recalculate')}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="wd-pill-btn"
+                onClick={() => {
+                  onHide();
+                  onOpenImport(runId);
+                }}
+              >
+                <FileSpreadsheet size={14} />
+                <span>{t('payroll.inspect.btn_import')}</span>
+              </button>
+            </>
+          )}
+          {slips.length > 0 && (
+            <ReportExportToolbar
+              compact
+              filename={`bang_luong_dot_${runId || 'run'}`}
+              title={`Bảng lương đợt ${runId || ''}`}
+              columns={runSlipExportCols}
+              rows={slips}
+            />
           )}
           {isLocked && (
             <span className="d-inline-flex align-items-center gap-1 text-muted small px-2">

@@ -43,6 +43,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../store/authStore';
 import { employeeApi } from '../api/employeeApi';
 import { hrApi } from '../api/hrApi';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { useTranslation } from '../i18n/useTranslation';
 import { formatClinicalName } from '../utils/clinicalTitle';
 
@@ -473,7 +474,46 @@ export const PersonalInformation: React.FC = () => {
           </p>
         </div>
 
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <ReportExportToolbar
+            compact
+            filename={`ho_so_ca_nhan_${currentStaffId.toLowerCase()}`}
+            title={`Hồ Sơ Nhân Sự (${currentStaffId})`}
+            columns={[
+              { key: 'employee_code', label: 'Mã NV' },
+              { key: 'full_name', label: 'Họ tên' },
+              { key: 'department_code', label: 'Khoa' },
+              { key: 'role', label: 'Chức danh' },
+              { key: 'kpi_month', label: 'Tháng KPI' },
+              { key: 'total_kpi_score', label: 'Điểm KPI' },
+              { key: 'kpi_grade', label: 'Xếp loại KPI' }
+            ]}
+            rows={
+              (dossierData?.kpis && dossierData.kpis.length > 0
+                ? dossierData.kpis.map((k: any) => ({
+                    employee_code: currentStaffId,
+                    full_name: employeeData ? `${employeeData.last_name || ''} ${employeeData.first_name || ''}`.trim() : currentStaffId,
+                    department_code: employeeData?.department_code || '',
+                    role: employeeData?.role || '',
+                    kpi_month: k.kpi_month,
+                    total_kpi_score: k.total_kpi_score,
+                    kpi_grade: k.kpi_grade
+                  }))
+                : employeeData
+                  ? [
+                      {
+                        employee_code: currentStaffId,
+                        full_name: `${employeeData.last_name || ''} ${employeeData.first_name || ''}`.trim(),
+                        department_code: employeeData.department_code || '',
+                        role: employeeData.role || '',
+                        kpi_month: '-',
+                        total_kpi_score: '-',
+                        kpi_grade: '-'
+                      }
+                    ]
+                  : [])
+            }
+          />
           <button
             type="button"
             className="wd-pill-btn-outline"

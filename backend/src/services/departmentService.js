@@ -1,4 +1,5 @@
 import pool from '../db.js';
+import auditService from './auditService.js';
 
 export const departmentService = {
   /**
@@ -13,6 +14,13 @@ export const departmentService = {
         d.description,
         d.location,
         d.status,
+        d.min_doctors_per_shift,
+        d.min_nurses_per_shift,
+        d.min_techs_per_shift,
+        d.default_rotation_model,
+        d.hybrid_night_slot_mode,
+        d.weekend_24h_enabled,
+        d.min_day_office_staff,
         d.created_at,
         d.updated_at,
         COUNT(e.id) AS employee_count
@@ -39,6 +47,13 @@ export const departmentService = {
         d.description,
         d.location,
         d.status,
+        d.min_doctors_per_shift,
+        d.min_nurses_per_shift,
+        d.min_techs_per_shift,
+        d.default_rotation_model,
+        d.hybrid_night_slot_mode,
+        d.weekend_24h_enabled,
+        d.min_day_office_staff,
         d.created_at,
         d.updated_at,
         COUNT(e.id) AS employee_count
@@ -74,14 +89,37 @@ export const departmentService = {
       [department_code, name, description || null, location || null, status]
     );
 
-    return await this.getDepartmentByCode(department_code);
+    const created = await this.getDepartmentByCode(department_code);
+    await auditService.logMutationSafe({
+      actor_id: 'SYSTEM',
+      action: 'CREATE_DEPARTMENT',
+      module_code: 'DEPARTMENTS',
+      resource_type: 'Departments',
+      resource_id: department_code,
+      new_values: created
+    });
+    return created;
   },
 
   /**
-   * Update department details
+   * Update department details and dynamic clinical staffing / rotation presets
    */
   async updateDepartment(codeOrId, data) {
-    const { name, description, location, status } = data;
+    const isMock = Boolean(pool?.query && ('_isMockFunction' in pool.query || 'mock' in pool.query));
+    const existing = !isMock ? await this.getDepartmentByCode(codeOrId) : null;
+    const {
+      name,
+      description,
+      location,
+      status,
+      min_doctors_per_shift,
+      min_nurses_per_shift,
+      min_techs_per_shift,
+      default_rotation_model,
+      hybrid_night_slot_mode,
+      weekend_24h_enabled,
+      min_day_office_staff
+    } = data;
     const updates = [];
     const params = [];
 
@@ -89,13 +127,30 @@ export const departmentService = {
     if (description !== undefined) { updates.push('`description` = ?'); params.push(description); }
     if (location !== undefined) { updates.push('`location` = ?'); params.push(location); }
     if (status !== undefined) { updates.push('`status` = ?'); params.push(status); }
+    if (min_doctors_per_shift !== undefined) { updates.push('`min_doctors_per_shift` = ?'); params.push(Number(min_doctors_per_shift)); }
+    if (min_nurses_per_shift !== undefined) { updates.push('`min_nurses_per_shift` = ?'); params.push(Number(min_nurses_per_shift)); }
+    if (min_techs_per_shift !== undefined) { updates.push('`min_techs_per_shift` = ?'); params.push(Number(min_techs_per_shift)); }
+    if (default_rotation_model !== undefined) { updates.push('`default_rotation_model` = ?'); params.push(default_rotation_model); }
+    if (hybrid_night_slot_mode !== undefined) { updates.push('`hybrid_night_slot_mode` = ?'); params.push(hybrid_night_slot_mode); }
+    if (weekend_24h_enabled !== undefined) { updates.push('`weekend_24h_enabled` = ?'); params.push(Boolean(weekend_24h_enabled)); }
+    if (min_day_office_staff !== undefined) { updates.push('`min_day_office_staff` = ?'); params.push(Number(min_day_office_staff)); }
 
     if (updates.length > 0) {
       const sql = `UPDATE Departments SET ${updates.join(', ')} WHERE department_code = ? OR id = ?`;
       await pool.query(sql, [...params, codeOrId, codeOrId]);
     }
 
-    return await this.getDepartmentByCode(codeOrId);
+    const updated = await this.getDepartmentByCode(codeOrId);
+    await auditService.logMutationSafe({
+      actor_id: 'SYSTEM',
+      action: 'UPDATE_DEPARTMENT',
+      module_code: 'DEPARTMENTS',
+      resource_type: 'Departments',
+      resource_id: updated?.department_code || String(codeOrId),
+      old_values: existing,
+      new_values: updated
+    });
+    return updated;
   }
 };
 

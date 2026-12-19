@@ -71,39 +71,50 @@ export function normalizeRoleBucket(role) {
   return 'OTHER';
 }
 
-export function buildAutoShiftTemplates(rotationModel = '3CA_4KIP', hybridConfig = {}) {
+export function buildAutoShiftTemplates(rotationModel = '3CA_4KIP', hybridConfig = {}, customTemplates = null) {
   if (rotationModel === 'HYBRID_OFFICE_NIGHT') {
     const is15h = hybridConfig?.night_slot_mode === 'NIGHT_1630_0730';
     const weekend24h = hybridConfig?.weekend_24h !== false;
+    const customHybrid = customTemplates?.HYBRID_OFFICE_NIGHT;
+    const dayCfg = customHybrid?.DAY_OFFICE || { start: '07:30:00', end: '16:30:00', hours: 8 };
+    const night15Cfg = customHybrid?.NIGHT_1630_0730 || { start: '16:30:00', end: '07:30:00', hours: 15 };
+    const night10Cfg = customHybrid?.NIGHT_21_07 || { start: '21:00:00', end: '07:00:00', hours: 10 };
+    const onCallCfg = customHybrid?.ON_CALL_24H || { start: '07:30:00', end: '07:30:00', hours: 24 };
     const templates = [
-      { key: 'DAY_OFFICE', shift_type: 'SWING', start: '07:30:00', end: '16:30:00', overnight: false, hours: 8, is_office: true },
+      { key: 'DAY_OFFICE', shift_type: 'SWING', start: dayCfg.start, end: dayCfg.end, overnight: false, hours: Number(dayCfg.hours || 8), is_office: true },
       {
         key: 'NIGHT_DUTY',
         shift_type: 'NIGHT',
-        start: is15h ? '16:30:00' : '21:00:00',
-        end: is15h ? '07:30:00' : '07:00:00',
+        start: is15h ? night15Cfg.start : night10Cfg.start,
+        end: is15h ? night15Cfg.end : night10Cfg.end,
         overnight: true,
-        hours: is15h ? 15 : 10
+        hours: is15h ? Number(night15Cfg.hours || 15) : Number(night10Cfg.hours || 10)
       }
     ];
     if (weekend24h) {
       templates.push({
         key: 'ON_CALL_24H',
         shift_type: 'ON_CALL',
-        start: '07:30:00',
-        end: '07:30:00',
+        start: onCallCfg.start,
+        end: onCallCfg.end,
         overnight: true,
-        hours: 24,
+        hours: Number(onCallCfg.hours || 24),
         is_24h_on_call: true
       });
     }
     return templates;
   }
   if (rotationModel === '2CA_3KIP') {
+    if (Array.isArray(customTemplates?.['2CA_3KIP']) && customTemplates['2CA_3KIP'].length > 0) {
+      return customTemplates['2CA_3KIP'];
+    }
     return [
       { key: 'DAY_10H', shift_type: 'MORNING', start: '07:00:00', end: '17:00:00', overnight: false, hours: 10 },
       { key: 'NIGHT_14H', shift_type: 'NIGHT', start: '17:00:00', end: '07:00:00', overnight: true, hours: 14 }
     ];
+  }
+  if (Array.isArray(customTemplates?.['3CA_4KIP']) && customTemplates['3CA_4KIP'].length > 0) {
+    return customTemplates['3CA_4KIP'];
   }
   return [
     { key: 'CA1', shift_type: 'MORNING', start: '07:00:00', end: '14:00:00', overnight: false, hours: 7 },
@@ -1201,7 +1212,9 @@ export function optimizeClinicalRoster(inputParams = {}) {
   const weekend24h = hybridConfig?.weekend_24h !== false;
   const minDayOffice = Math.max(0, Number(hybridConfig?.min_day_office ?? 1));
 
-  const templates = buildAutoShiftTemplates(rotationModel, hybridConfig);
+  const customTemplates = inputParams.customTemplates || inputParams.custom_templates || null;
+
+  const templates = buildAutoShiftTemplates(rotationModel, hybridConfig, customTemplates);
   const effectiveMinCrew = minCrew || MIN_CREW_PRESETS[resolvedDeptCode] || MIN_CREW_PRESETS.DEFAULT;
   const hasExplicitRoles = rawStaff.some((e) => e && e.role);
   const lastDate = dates[dates.length - 1] || new Date().toISOString().slice(0, 10);

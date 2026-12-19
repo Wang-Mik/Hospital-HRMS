@@ -49,6 +49,9 @@ import { useTranslation } from '../i18n/useTranslation';
 import { formatClinicalName } from '../utils/clinicalTitle';
 import { ConfirmModal, ConfirmDetailItem } from '../components/common/ConfirmModal';
 import { RosterStudioWorkspace } from '../components/RosterStudioWorkspace';
+import { KpiDynamicConfigPanel, UniversalReportsHubPanel } from '../components/hr/KpiConfigAndReportsWorkspace';
+import { ModuleAuditLogPanel } from '../components/common/ModuleAuditLogPanel';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { useAuthStore } from '../store/authStore';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 import { useTableControls } from '../hooks/useTableControls';
@@ -70,8 +73,11 @@ export const HRManagement: React.FC = () => {
     | 'shifts_handover'
     | 'leaves'
     | 'monthly_kpis'
+    | 'kpi_config'
     | 'rewards_disciplines'
     | 'compensation'
+    | 'reports'
+    | 'hr_audit'
   > = [
     'contracts',
     'insurances',
@@ -80,8 +86,11 @@ export const HRManagement: React.FC = () => {
     'shifts_handover',
     'leaves',
     'monthly_kpis',
+    'kpi_config',
     'rewards_disciplines',
-    'compensation'
+    'compensation',
+    'reports',
+    'hr_audit'
   ];
 
   type HRTab = typeof validTabs[number];
@@ -896,6 +905,33 @@ export const HRManagement: React.FC = () => {
             <CreditCard size={15} className="me-2" />
             {t('hr_portal.tab_compensation')} <span className="badge rounded-pill bg-light text-dark ms-1.5">{payRates.length}</span>
           </button>
+
+          <button
+            type="button"
+            className={`wd-tab-btn ${activeTab === 'kpi_config' ? 'active' : ''}`}
+            onClick={() => handleTabChange('kpi_config')}
+          >
+            <Award size={15} className="me-2" />
+            {lang === 'vi' ? 'Cấu Hình % KPI' : 'KPI % Config'}
+          </button>
+
+          <button
+            type="button"
+            className={`wd-tab-btn ${activeTab === 'reports' ? 'active' : ''}`}
+            onClick={() => handleTabChange('reports')}
+          >
+            <ClipboardList size={15} className="me-2" />
+            {lang === 'vi' ? 'Báo Cáo Tổng Hợp' : 'Reports Hub'}
+          </button>
+
+          <button
+            type="button"
+            className={`wd-tab-btn ${activeTab === 'hr_audit' ? 'active' : ''}`}
+            onClick={() => handleTabChange('hr_audit')}
+          >
+            <ShieldCheck size={15} className="me-2" />
+            {lang === 'vi' ? 'Nhật Ký Thay Đổi' : 'Audit Logs'}
+          </button>
         </div>
 
         <button
@@ -1540,7 +1576,23 @@ export const HRManagement: React.FC = () => {
                 {t('hr.con_desc')}
               </p>
             </div>
-            <div className="d-flex align-items-center gap-2">
+            <div className="d-flex flex-wrap align-items-center gap-2">
+              <ReportExportToolbar
+                compact
+                filename="hop_dong_lao_dong"
+                title={t('hr.con_title')}
+                columns={[
+                  { key: 'contract_number', label: lang === 'vi' ? 'Số HĐ' : 'Contract No' },
+                  { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
+                  { key: 'staff_name', label: lang === 'vi' ? 'Họ tên' : 'Name' },
+                  { key: 'contract_type', label: lang === 'vi' ? 'Loại HĐ' : 'Type' },
+                  { key: 'start_date', label: lang === 'vi' ? 'Từ ngày' : 'Start' },
+                  { key: 'end_date', label: lang === 'vi' ? 'Đến ngày' : 'End' },
+                  { key: 'base_salary', label: lang === 'vi' ? 'Lương HĐ' : 'Salary' },
+                  { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
+                ]}
+                rows={contracts}
+              />
               <button
                 type="button"
                 className="wd-pill-btn-primary d-flex align-items-center gap-1.5"
@@ -1758,7 +1810,22 @@ export const HRManagement: React.FC = () => {
                 {t('hr.ins_desc')}
               </p>
             </div>
-            <div className="w-100 w-md-auto" style={{ maxWidth: '300px' }}>
+            <div className="d-flex flex-wrap align-items-center gap-2">
+              <ReportExportToolbar
+                compact
+                filename="bao_hiem_xa_hoi_y_te"
+                title={t('hr.ins_title')}
+                columns={[
+                  { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
+                  { key: 'staff_name', label: lang === 'vi' ? 'Họ tên' : 'Name' },
+                  { key: 'social_insurance_number', label: lang === 'vi' ? 'Số sổ BHXH' : 'SI Number' },
+                  { key: 'health_insurance_number', label: lang === 'vi' ? 'Số thẻ BHYT' : 'HI Number' },
+                  { key: 'registered_hospital', label: lang === 'vi' ? 'Nơi ĐK KCB' : 'Hospital' },
+                  { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
+                ]}
+                rows={insurances}
+              />
+              <div className="w-100 w-md-auto" style={{ maxWidth: '260px' }}>
               <div className="input-group input-group-sm">
                 <span className="input-group-text bg-light border-end-0">
                   <Search size={14} className="text-muted" />
@@ -1770,6 +1837,7 @@ export const HRManagement: React.FC = () => {
                   value={insuranceSearch}
                   onChange={(e) => setInsuranceSearch(e.target.value)}
                 />
+              </div>
               </div>
             </div>
           </div>
@@ -1874,7 +1942,21 @@ export const HRManagement: React.FC = () => {
                 {t('hr.rd_desc')}
               </p>
             </div>
-            <div className="d-flex align-items-center gap-2">
+            <div className="d-flex flex-wrap align-items-center gap-2">
+              <ReportExportToolbar
+                compact
+                filename="khen_thuong_ky_luat_hr"
+                title={t('hr.rd_title')}
+                columns={[
+                  { key: 'decision_number', label: lang === 'vi' ? 'Số QĐ' : 'Decision No' },
+                  { key: 'decision_date', label: lang === 'vi' ? 'Ngày QĐ' : 'Date' },
+                  { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
+                  { key: 'record_type', label: lang === 'vi' ? 'Loại' : 'Type' },
+                  { key: 'title', label: lang === 'vi' ? 'Tiêu đề' : 'Title' },
+                  { key: 'reward_or_fine_amount', label: lang === 'vi' ? 'Số tiền (VND)' : 'Amount' }
+                ]}
+                rows={commendationsDisciplines}
+              />
               <button
                 type="button"
                 className="wd-pill-btn-primary d-flex align-items-center gap-1.5"
@@ -2204,7 +2286,36 @@ export const HRManagement: React.FC = () => {
             onPageChange={hrKpisTable.setPage}
             onPageSizeChange={hrKpisTable.setPageSize}
           />
+          <div className="mt-3 pt-3 border-top d-flex justify-content-end">
+            <ReportExportToolbar
+              compact
+              filename={`danh_gia_kpi_${kpiMonthFilter || 'all'}`}
+              title={`${t('hr.kpi_title')} (${kpiMonthFilter})`}
+              columns={[
+                { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
+                { key: 'staff_name', label: lang === 'vi' ? 'Họ tên' : 'Staff Name' },
+                { key: 'department_code', label: lang === 'vi' ? 'Khoa' : 'Dept' },
+                { key: 'total_kpi_score', label: lang === 'vi' ? 'Tổng điểm KPI' : 'Total KPI' },
+                { key: 'kpi_grade', label: lang === 'vi' ? 'Xếp hạng' : 'Grade' },
+                { key: 'actual_shifts', label: lang === 'vi' ? 'Số ca' : 'Shifts' },
+                { key: 'actual_hours', label: lang === 'vi' ? 'Số giờ' : 'Hours' },
+                { key: 'evaluation_notes', label: lang === 'vi' ? 'Nhận xét' : 'Notes' }
+              ]}
+              rows={monthlyKpis}
+            />
+          </div>
         </div>
+      )}
+
+      {activeTab === 'kpi_config' && <KpiDynamicConfigPanel />}
+
+      {activeTab === 'reports' && <UniversalReportsHubPanel />}
+
+      {activeTab === 'hr_audit' && (
+        <ModuleAuditLogPanel
+          showModuleFilter
+          title={lang === 'vi' ? 'Nhật Ký Thay Đổi Toàn Bộ Phân Hệ Nhân Sự' : 'HR & Operations Audit Logs'}
+        />
       )}
 
       {/* MODAL 1: EDIT PAY RATE */}

@@ -33,6 +33,7 @@ import { departmentApi, Department } from '../api/departmentApi';
 import { kpiApi, MonthlyKpiRecord, IncidentCauseType } from '../api/kpiApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 import { formatClinicalName, getClinicalTitlePrefix } from '../utils/clinicalTitle';
@@ -476,7 +477,34 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
             {t('directory.subtitle', 'Tra cứu thông tin liên lạc, chứng chỉ hành nghề và phân khoa')}
           </p>
         </div>
-        <div className="d-flex gap-2">
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <ReportExportToolbar
+            compact
+            filename={activeTab === 'licenses' ? 'danh_sach_cchn' : 'danh_ba_can_bo_y_te'}
+            title={activeTab === 'licenses' ? 'Danh Sách Chứng Chỉ Hành Nghề' : 'Danh Bạ Cán Bộ Y Tế'}
+            columns={
+              (activeTab === 'licenses'
+                ? [
+                    { key: 'employee_code', label: 'Mã NV' },
+                    { key: 'staff_name', label: 'Họ tên' },
+                    { key: 'license_number', label: 'Số CCHN' },
+                    { key: 'license_type', label: 'Loại chứng chỉ' },
+                    { key: 'expiration_date', label: 'Ngày hết hạn' },
+                    { key: 'status', label: 'Trạng thái' }
+                  ]
+                : [
+                    { key: 'employee_code', label: 'Mã NV' },
+                    { key: 'last_name', label: 'Họ' },
+                    { key: 'first_name', label: 'Tên' },
+                    { key: 'department_code', label: 'Khoa' },
+                    { key: 'role', label: 'Chức danh' },
+                    { key: 'email', label: 'Email' },
+                    { key: 'phone', label: 'SĐT' },
+                    { key: 'status', label: 'Trạng thái' }
+                  ]) as any
+            }
+            rows={(activeTab === 'licenses' ? filteredLicenses : filteredEmployees) as Record<string, any>[]}
+          />
           {activeTab === 'staff' ? (
             <button
               type="button"

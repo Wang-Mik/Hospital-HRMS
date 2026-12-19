@@ -26,7 +26,11 @@ import {
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { shiftApi } from '../api/shiftApi';
+import { attendanceApi } from '../api/attendanceApi';
 import { employeeApi } from '../api/employeeApi';
+import { AttendanceDevicesAndAdjustmentsPanel } from '../components/attendance/AttendanceDevicesAndAdjustmentsPanel';
+import { ModuleAuditLogPanel } from '../components/common/ModuleAuditLogPanel';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import type { Language } from '../i18n/useLanguageStore';
@@ -43,6 +47,9 @@ export interface AttendanceRecord {
   staff_role?: string;
   department_code?: string;
   department_name?: string;
+  device_id?: string | null;
+  device_code?: string | null;
+  device_location?: string | null;
   specialty?: string;
   shift_type?: string;
   on_call_tier?: string;
@@ -139,8 +146,13 @@ export const AttendanceClock: React.FC = () => {
     ? overrideStaffCode
     : (user?.employee_code || 'EMP-DOC-001');
 
-  // Clock in method
+  // Clock in method & simulated attendance device
   const [clockMethod, setClockMethod] = useState<'BIOMETRIC' | 'RFID_CARD' | 'KIOSK_TERMINAL' | 'MOBILE_GEOFENCE'>('BIOMETRIC');
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  const { data: attendanceDevices = [] } = useQuery({
+    queryKey: ['attendanceDevices'],
+    queryFn: () => attendanceApi.getDevices({ is_active: 'true' })
+  });
 
   // Clock out modal
   const [showClockOutModal, setShowClockOutModal] = useState<boolean>(false);
@@ -171,8 +183,13 @@ export const AttendanceClock: React.FC = () => {
 
   // Clock-in Mutation
   const clockInMutation = useMutation({
-    mutationFn: (payload: { staff_id: string; clock_in_method: string }) =>
-      shiftApi.clockIn(payload),
+    mutationFn: (payload: {
+      staff_id: string;
+      clock_in_method: string;
+      device_id?: string | null;
+      device_code?: string | null;
+      device_location?: string | null;
+    }) => shiftApi.clockIn(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['attendance'] });
       setActionNotice(`${t('attendance.clock_in_method_success', 'Điểm danh vào ca thành công qua phương thức')} ${clockMethod}!`);
@@ -271,9 +288,13 @@ export const AttendanceClock: React.FC = () => {
   );
 
   const handleClockIn = () => {
+    const dev = attendanceDevices.find((d) => d.id === selectedDeviceId);
     clockInMutation.mutate({
       staff_id: currentStaffId,
-      clock_in_method: clockMethod
+      clock_in_method: clockMethod,
+      device_id: dev?.id || null,
+      device_code: dev?.device_code || null,
+      device_location: dev?.location_name || null
     });
   };
 
@@ -548,6 +569,31 @@ export const AttendanceClock: React.FC = () => {
                     </div>
                   )}
 
+                  <div className="mb-3">
+                    <label className="form-label small text-muted mb-1">
+                      {t('attendance.device_selector_label', 'Máy chấm công & Vị trí (Giả lập)')}
+                    </label>
+                    <select
+                      className="form-select form-select-sm"
+                      value={selectedDeviceId}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        setSelectedDeviceId(id);
+                        const dev = attendanceDevices.find((d) => d.id === id);
+                        if (dev?.clock_method) {
+                          setClockMethod(dev.clock_method);
+                        }
+                      }}
+                    >
+                      <option value="">{t('attendance.device_default_opt', '-- Máy mặc định / Kiosk Web --')}</option>
+                      {attendanceDevices.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          [{d.device_code}] {d.device_name} ({d.location_name})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   <div className="d-flex gap-1.5 mb-3">
                     {(['BIOMETRIC', 'RFID_CARD', 'KIOSK_TERMINAL'] as const).map((m) => (
                       <button
@@ -715,6 +761,25 @@ export const AttendanceClock: React.FC = () => {
                 <span>{t('attendance.show_all_btn')}</span>
               </button>
             )}
+
+            <ReportExportToolbar
+              compact
+              filename="nhat_ky_cham_cong"
+              title={t('attendance.log_title', 'Nhật Ký Chấm Công & Điểm Danh')}
+              columns={[
+                { key: 'staff_id', label: 'Mã NV' },
+                { key: 'staff_name', label: 'Họ tên' },
+                { key: 'department_code', label: 'Khoa' },
+                { key: 'clock_in_time', label: 'Giờ vào' },
+                { key: 'clock_out_time', label: 'Giờ ra' },
+                { key: 'clock_in_method', label: 'Phương thức' },
+                { key: 'device_code', label: 'Mã máy' },
+                { key: 'device_location', label: 'Vị trí máy' },
+                { key: 'attendance_status', label: 'Trạng thái' },
+                { key: 'overtime_minutes', label: 'Tăng ca (phút)' }
+              ]}
+              rows={displayRecords}
+            />
           </div>
         </div>
         <div className="table-responsive">
@@ -780,7 +845,12 @@ export const AttendanceClock: React.FC = () => {
                         )}
                       </td>
                       <td>
-                        <span className="text-secondary" style={{ fontSize: '12px' }}>{getMethodLabel(r.clock_in_method)}</span>
+                        <div className="text-secondary" style={{ fontSize: '12px' }}>{getMethodLabel(r.clock_in_method)}</div>
+                        {(r.device_code || r.device_location) && (
+                          <div className="text-muted font-mono" style={{ fontSize: '10.5px' }}>
+                            {[r.device_code, r.device_location].filter(Boolean).join(' | ')}
+                          </div>
+                        )}
                       </td>
                       <td>{getStatusBadge(r.attendance_status)}</td>
                       <td>
@@ -858,6 +928,19 @@ export const AttendanceClock: React.FC = () => {
           pageSize={attendanceTable.pageSize}
           onPageChange={attendanceTable.setPage}
           onPageSizeChange={attendanceTable.setPageSize}
+        />
+      </div>
+
+      {/* Attendance Devices Registry & Adjustment Request/Approve Workflow */}
+      <div className="mt-4">
+        <AttendanceDevicesAndAdjustmentsPanel />
+      </div>
+
+      {/* Module Audit Trail (visible to Admin & HR/Payroll) */}
+      <div className="mt-4">
+        <ModuleAuditLogPanel
+          moduleCode="ATTENDANCE"
+          title={t('attendance.audit_title', 'Nhật Ký Thay Đổi & Điều Chỉnh Công (Audit Logs)')}
         />
       </div>
 

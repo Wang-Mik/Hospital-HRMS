@@ -19,4 +19,6 @@ router.post('/rewards-disciplines', verifyToken, requireRole(...hrManagementRole
 
 router.patch('/salary-increment/:staff_id', verifyToken, requireRole(...hrApproverRoles), hrController.updateSalaryIncrement);
 
+router.get('/audit-logs', verifyToken, requireRole(...ROLE_GROUPS.PAYROLL_OPERATORS, ...hrManagementRoles), hrController.getAuditLogs);
+
 export default router;

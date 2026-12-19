@@ -27,6 +27,10 @@ import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 import { AccountingImportModal } from '../components/payroll/AccountingImportModal';
 import { RunInspectionModal } from '../components/payroll/RunInspectionModal';
+import { PayrollConfigWorkspace } from '../components/payroll/PayrollConfigWorkspace';
+import { PayrollDisputesPanel } from '../components/payroll/PayrollDisputesPanel';
+import { ModuleAuditLogPanel } from '../components/common/ModuleAuditLogPanel';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { exportTimesheetsToCsv } from '../utils/payrollCsv';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
@@ -94,16 +98,18 @@ export const PayrollManagement: React.FC = () => {
   const canApprovePayroll = hasAnyRole(user, ROLE_GROUPS.PAYROLL_APPROVERS);
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const queryTab = searchParams.get('tab') as 'slips' | 'runs' | 'elections' | null;
+  type PayrollTab = 'slips' | 'runs' | 'elections' | 'config' | 'disputes' | 'audit';
+  const validTabs: PayrollTab[] = ['slips', 'runs', 'elections', 'config', 'disputes', 'audit'];
+  const queryTab = searchParams.get('tab') as PayrollTab | null;
 
-  const [activeTab, setActiveTab] = useState<'slips' | 'runs' | 'elections'>(() => {
-    if (queryTab && ['slips', 'runs', 'elections'].includes(queryTab)) return queryTab;
+  const [activeTab, setActiveTab] = useState<PayrollTab>(() => {
+    if (queryTab && validTabs.includes(queryTab)) return queryTab;
     return isHR ? 'runs' : 'slips';
   });
 
   // Keep state synced with query param
   useEffect(() => {
-    if (queryTab && ['slips', 'runs', 'elections'].includes(queryTab) && queryTab !== activeTab) {
+    if (queryTab && validTabs.includes(queryTab) && queryTab !== activeTab) {
       setActiveTab(queryTab);
     }
   }, [queryTab]);
@@ -115,14 +121,14 @@ export const PayrollManagement: React.FC = () => {
     }
   }, [isHR, queryTab]);
 
-  // Prevent regular employees from landing on hospital-wide runs tab
+  // Prevent regular employees from landing on hospital-wide management tabs
   useEffect(() => {
-    if (!isHR && activeTab === 'runs') {
+    if (!isHR && ['runs', 'config', 'disputes', 'audit'].includes(activeTab)) {
       setActiveTab('slips');
     }
   }, [isHR, activeTab]);
 
-  const handleTabChange = (newTab: 'slips' | 'runs' | 'elections') => {
+  const handleTabChange = (newTab: PayrollTab) => {
     setActiveTab(newTab);
     setSearchParams(
       (prev) => {
@@ -236,6 +242,7 @@ export const PayrollManagement: React.FC = () => {
     mutationFn: ({ slipId, message }: { slipId: string; message: string }) =>
       payrollApi.reportPaySlipIssue(slipId, message),
     onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['payrollDisputes'] });
       setShowIssueForm(false);
       setIssueMessage('');
       setIssueFeedback({
@@ -247,6 +254,23 @@ export const PayrollManagement: React.FC = () => {
       setIssueFeedback({
         type: 'danger',
         text: err.response?.data?.message || err.message || t('payroll.issue_err')
+      });
+    }
+  });
+
+  const confirmSlipMutation = useMutation({
+    mutationFn: (slipId: string) => payrollApi.confirmPaySlip(slipId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['payslips', currentStaffId] });
+      setIssueFeedback({
+        type: 'success',
+        text: lang === 'vi' ? 'Đã xác nhận phiếu lương chính xác!' : 'Confirmed pay slip accuracy!'
+      });
+    },
+    onError: (err: any) => {
+      setIssueFeedback({
+        type: 'danger',
+        text: err.response?.data?.message || err.message || 'Confirm failed'
       });
     }
   });
@@ -503,6 +527,31 @@ export const PayrollManagement: React.FC = () => {
         >
           {t('payroll.tab_bank_elections', 'Tài Khoản Nhận Lương')} ({elections.length})
         </button>
+        {isHR && (
+          <>
+            <button
+              type="button"
+              className={`wd-tab-btn ${activeTab === 'config' ? 'active' : ''}`}
+              onClick={() => handleTabChange('config')}
+            >
+              {lang === 'vi' ? 'Cấu Hình Lương & Thâm Niên' : 'Formula & Compensation Config'}
+            </button>
+            <button
+              type="button"
+              className={`wd-tab-btn ${activeTab === 'disputes' ? 'active' : ''}`}
+              onClick={() => handleTabChange('disputes')}
+            >
+              {lang === 'vi' ? 'Phản Hồi & Đối Soát Lương' : 'Disputes & Feedback'}
+            </button>
+            <button
+              type="button"
+              className={`wd-tab-btn ${activeTab === 'audit' ? 'active' : ''}`}
+              onClick={() => handleTabChange('audit')}
+            >
+              {lang === 'vi' ? 'Nhật Ký Thay Đổi Lương' : 'Payroll Audit Logs'}
+            </button>
+          </>
+        )}
       </div>
 
       {/* Tab 1: My Pay Slips */}
@@ -779,9 +828,26 @@ export const PayrollManagement: React.FC = () => {
       {activeTab === 'runs' && (
         <div>
           <div className="wd-card">
-            <div className="wd-card-header">
+            <div className="wd-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
               <span className="wd-card-title">{t('payroll.runs_title', 'Các Đợt Quyết Toán Lương Bán Nguyệt')}</span>
-              <span className="wd-badge-neutral">{runs.length} {t('payroll.badge_runs', 'Đợt')}</span>
+              <div className="d-flex align-items-center gap-2">
+                <ReportExportToolbar
+                  compact
+                  filename="danh_sach_dot_quyet_toan_luong"
+                  title={lang === 'vi' ? 'Danh Sách Các Đợt Quyết Toán Lương' : 'Payroll Runs Report'}
+                  columns={[
+                    { key: 'id', label: 'Run ID' },
+                    { key: 'period_label', label: lang === 'vi' ? 'Kỳ lương' : 'Period' },
+                    { key: 'start_date', label: lang === 'vi' ? 'Từ ngày' : 'Start' },
+                    { key: 'end_date', label: lang === 'vi' ? 'Đến ngày' : 'End' },
+                    { key: 'employee_count', label: lang === 'vi' ? 'Số NV' : 'Staff Count' },
+                    { key: 'total_disbursed', label: lang === 'vi' ? 'Tổng chi (VND)' : 'Total Disbursed' },
+                    { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
+                  ]}
+                  rows={runs}
+                />
+                <span className="wd-badge-neutral">{runs.length} {t('payroll.badge_runs', 'Đợt')}</span>
+              </div>
             </div>
             <div className="table-responsive">
               <table className="wd-table">
@@ -885,6 +951,31 @@ export const PayrollManagement: React.FC = () => {
             />
           </div>
         </div>
+      )}
+
+      {activeTab === 'config' && isHR && (
+        <PayrollConfigWorkspace
+          onSuccess={(msg) => {
+            setActionAlert(msg);
+            setTimeout(() => setActionAlert(null), 5000);
+          }}
+        />
+      )}
+
+      {activeTab === 'disputes' && isHR && (
+        <PayrollDisputesPanel
+          onSuccess={(msg) => {
+            setActionAlert(msg);
+            setTimeout(() => setActionAlert(null), 5000);
+          }}
+        />
+      )}
+
+      {activeTab === 'audit' && isHR && (
+        <ModuleAuditLogPanel
+          moduleCode="PAYROLL"
+          title={lang === 'vi' ? 'Nhật Ký Thay Đổi Phân Hệ Lương & Định Mức' : 'Payroll & Compensation Audit Logs'}
+        />
       )}
 
       {/* Itemized Pay Slip Modal */}
@@ -1102,6 +1193,15 @@ export const PayrollManagement: React.FC = () => {
               >
                 <FileText size={14} />
                 <span>{t('payroll.btn_print_slip', 'In Bảng Kê Lương')}</span>
+              </button>
+              <button
+                type="button"
+                className="wd-pill-btn-primary"
+                disabled={confirmSlipMutation.isPending}
+                onClick={() => confirmSlipMutation.mutate(selectedSlip.id)}
+              >
+                <CheckCircle2 size={14} />
+                <span>{lang === 'vi' ? 'Xác Nhận Phiếu Đúng' : 'Confirm PaySlip'}</span>
               </button>
               <button
                 type="button"

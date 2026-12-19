@@ -19,6 +19,13 @@ CREATE TABLE IF NOT EXISTS `Departments` (
   `description` TEXT NULL,
   `location` VARCHAR(100) NULL,
   `status` ENUM('ACTIVE', 'INACTIVE') NOT NULL DEFAULT 'ACTIVE',
+  `min_doctors_per_shift` INT NOT NULL DEFAULT 1,
+  `min_nurses_per_shift` INT NOT NULL DEFAULT 1,
+  `min_techs_per_shift` INT NOT NULL DEFAULT 0,
+  `default_rotation_model` ENUM('3CA_4KIP', '2CA_3KIP', 'HYBRID_OFFICE_NIGHT') NOT NULL DEFAULT '3CA_4KIP',
+  `hybrid_night_slot_mode` ENUM('NIGHT_1630_0730', 'NIGHT_21_07') NOT NULL DEFAULT 'NIGHT_21_07',
+  `weekend_24h_enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+  `min_day_office_staff` INT NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -283,6 +290,9 @@ CREATE TABLE IF NOT EXISTS `Attendances` (
   `overrun_approved_at` DATETIME NULL,
   `settled_run_id` VARCHAR(36) NULL,
   `overtime_settled_run_id` VARCHAR(36) NULL,
+  `device_id` VARCHAR(36) NULL,
+  `device_code` VARCHAR(50) NULL,
+  `device_location` VARCHAR(200) NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -378,6 +388,13 @@ CREATE TABLE IF NOT EXISTS `Pay_Rates` (
   `tax_tier` VARCHAR(50) NOT NULL DEFAULT 'TIER_1',
   `last_salary_increment_date` DATE NULL,
   `is_salary_increment_hidden` BOOLEAN NOT NULL DEFAULT FALSE,
+  `fixed_monthly_salary` DECIMAL(15, 2) NULL DEFAULT NULL,
+  `personal_allowance` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+  `personal_kpi_bonus_override` DECIMAL(15, 2) NULL DEFAULT NULL,
+  `night_multiplier_override` DECIMAL(5, 3) NULL DEFAULT NULL,
+  `overtime_multiplier_override` DECIMAL(5, 3) NULL DEFAULT NULL,
+  `seniority_exempt` BOOLEAN NOT NULL DEFAULT FALSE,
+  `custom_notes` VARCHAR(500) NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`staff_id`),
@@ -403,6 +420,8 @@ CREATE TABLE IF NOT EXISTS `Payroll_Runs` (
     'CANCELLED'
   ) NOT NULL DEFAULT 'DRAFT',
   `attendance_cutoff_at` DATETIME NULL,
+  `config_snapshot_json` LONGTEXT NULL,
+  `recalculated_at` DATETIME NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -434,6 +453,10 @@ CREATE TABLE IF NOT EXISTS `Pay_Slips` (
     'CANCELLED'
   ) NOT NULL DEFAULT 'DRAFT',
   `import_source` ENUM('SYSTEM_AUTO', 'ACCOUNTING_IMPORT', 'MANUAL') NOT NULL DEFAULT 'SYSTEM_AUTO',
+  `seniority_allowance` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+  `hazard_allowance` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+  `confirmation_status` ENUM('PENDING_CONFIRM', 'CONFIRMED', 'DISPUTED', 'RESOLVED') NOT NULL DEFAULT 'PENDING_CONFIRM',
+  `confirmed_at` DATETIME NULL,
   `notes` VARCHAR(500) NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -951,6 +974,7 @@ CREATE TABLE IF NOT EXISTS `Audit_Logs` (
   `actor_id` VARCHAR(50) NOT NULL,
   `actor_name` VARCHAR(150) NULL,
   `action` VARCHAR(50) NOT NULL,
+  `module_code` VARCHAR(50) NULL,
   `resource_type` VARCHAR(50) NOT NULL,
   `resource_id` VARCHAR(100) NULL,
   `old_values` JSON NULL,
@@ -959,6 +983,7 @@ CREATE TABLE IF NOT EXISTS `Audit_Logs` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_audit_actor` (`actor_id`),
+  KEY `idx_audit_module_time` (`module_code`, `created_at`),
   KEY `idx_audit_resource` (`resource_type`, `resource_id`),
   KEY `idx_audit_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -1175,4 +1200,198 @@ CREATE TABLE IF NOT EXISTS `Surge_Dispatches` (
   KEY `idx_surge_created` (`created_at`),
   CONSTRAINT `fk_surge_dept` FOREIGN KEY (`department_code`) REFERENCES `Departments` (`department_code`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `fk_surge_initiator` FOREIGN KEY (`initiated_by`) REFERENCES `Employees` (`employee_code`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- ------------------------------------------------------------------------------
+-- 32. Table: Hospital_Policy_Configs (Cấu Hình Chính Sách Động Toàn Viện)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `Hospital_Policy_Configs` (
+  `id` INT NOT NULL DEFAULT 1,
+  `standard_monthly_hours` DECIMAL(6,2) NOT NULL DEFAULT 176.00,
+  `default_base_hourly_rate` DECIMAL(15,2) NOT NULL DEFAULT 100000.00,
+  `night_shift_multiplier` DECIMAL(5,3) NOT NULL DEFAULT 0.300,
+  `overtime_multiplier` DECIMAL(5,3) NOT NULL DEFAULT 1.500,
+  `social_insurance_rate` DECIMAL(6,4) NOT NULL DEFAULT 0.1050,
+  `personal_tax_deduction` DECIMAL(15,2) NOT NULL DEFAULT 11000000.00,
+  `tax_rate` DECIMAL(6,4) NOT NULL DEFAULT 0.1000,
+  `default_on_call_allowance` DECIMAL(15,2) NOT NULL DEFAULT 200000.00,
+  `default_surge_allowance` DECIMAL(15,2) NOT NULL DEFAULT 200000.00,
+  `default_surgery_allowance` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+  `kpi_bonus_grade_a` DECIMAL(15,2) NOT NULL DEFAULT 2000000.00,
+  `kpi_bonus_grade_b` DECIMAL(15,2) NOT NULL DEFAULT 1000000.00,
+  `kpi_bonus_grade_c` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+  `kpi_bonus_grade_d` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+  `late_threshold_minutes` INT NOT NULL DEFAULT 15,
+  `early_leave_threshold_minutes` INT NOT NULL DEFAULT 15,
+  `auto_approve_overrun_minutes` INT NOT NULL DEFAULT 30,
+  `irregular_overrun_minutes` INT NOT NULL DEFAULT 360,
+  `shift_match_window_hours` INT NOT NULL DEFAULT 3,
+  `annual_ot_ceiling_hours` INT NOT NULL DEFAULT 200,
+  `default_annual_leave_days` DECIMAL(4,1) NOT NULL DEFAULT 12.0,
+  `seniority_leave_step_years` INT NOT NULL DEFAULT 5,
+  `license_expiry_warning_days` INT NOT NULL DEFAULT 60,
+  `contract_expiry_warning_days` INT NOT NULL DEFAULT 30,
+  `shift_templates_json` LONGTEXT NULL,
+  `qd73_allowance_json` LONGTEXT NULL,
+  `updated_by` VARCHAR(50) NULL,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------
+-- 33. Table: Payroll_Scope_Overrides (Cấu Hình Lương Theo Khoa / Chức Vụ)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `Payroll_Scope_Overrides` (
+  `id` VARCHAR(36) NOT NULL,
+  `department_code` VARCHAR(50) NOT NULL DEFAULT 'ALL',
+  `role_code` VARCHAR(50) NOT NULL DEFAULT 'ALL',
+  `base_hourly_rate` DECIMAL(15,2) NULL DEFAULT NULL,
+  `night_shift_multiplier` DECIMAL(5,3) NULL DEFAULT NULL,
+  `overtime_multiplier` DECIMAL(5,3) NULL DEFAULT NULL,
+  `on_call_allowance` DECIMAL(15,2) NULL DEFAULT NULL,
+  `surgery_allowance` DECIMAL(15,2) NULL DEFAULT NULL,
+  `hazard_allowance` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+  `kpi_bonus_multiplier` DECIMAL(5,3) NOT NULL DEFAULT 1.000,
+  `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+  `notes` VARCHAR(255) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_payroll_scope` (`department_code`, `role_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------
+-- 34. Table: Seniority_Tiers (Cấu Hình Bậc Lương & Phép Theo Thâm Niên)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `Seniority_Tiers` (
+  `id` VARCHAR(36) NOT NULL,
+  `tier_name` VARCHAR(100) NOT NULL,
+  `min_years` DECIMAL(4,1) NOT NULL DEFAULT 0.0,
+  `max_years` DECIMAL(4,1) NULL DEFAULT NULL,
+  `hourly_rate_multiplier` DECIMAL(5,3) NOT NULL DEFAULT 1.000,
+  `monthly_seniority_allowance` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+  `extra_leave_days` DECIMAL(4,1) NOT NULL DEFAULT 0.0,
+  `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_seniority_years` (`min_years`, `max_years`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------
+-- 35. Table: KPI_Configs (Cấu Hình % Trọng Số & Thang Điểm KPI Theo Khoa / Chức Vụ)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `KPI_Configs` (
+  `id` VARCHAR(36) NOT NULL,
+  `department_code` VARCHAR(50) NOT NULL DEFAULT 'ALL',
+  `role_code` VARCHAR(50) NOT NULL DEFAULT 'ALL',
+  `weight_discipline` DECIMAL(5,2) NOT NULL DEFAULT 15.00,
+  `weight_task_completion` DECIMAL(5,2) NOT NULL DEFAULT 20.00,
+  `weight_work_quality` DECIMAL(5,2) NOT NULL DEFAULT 25.00,
+  `weight_communication` DECIMAL(5,2) NOT NULL DEFAULT 15.00,
+  `weight_competence` DECIMAL(5,2) NOT NULL DEFAULT 15.00,
+  `weight_innovation` DECIMAL(5,2) NOT NULL DEFAULT 10.00,
+  `target_shifts` INT NOT NULL DEFAULT 20,
+  `target_hours` DECIMAL(5,1) NOT NULL DEFAULT 160.0,
+  `grade_a_min` DECIMAL(5,2) NOT NULL DEFAULT 90.00,
+  `grade_b_min` DECIMAL(5,2) NOT NULL DEFAULT 80.00,
+  `grade_c_min` DECIMAL(5,2) NOT NULL DEFAULT 70.00,
+  `bonus_a_vnd` DECIMAL(15,2) NOT NULL DEFAULT 2000000.00,
+  `bonus_b_vnd` DECIMAL(15,2) NOT NULL DEFAULT 1000000.00,
+  `bonus_c_vnd` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+  `bonus_d_vnd` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+  `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_kpi_config_scope` (`department_code`, `role_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------
+-- 36. Table: Surge_Playbook_Configs (Cấu Hình Động 4 Playbook Điều Động Khẩn)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `Surge_Playbook_Configs` (
+  `playbook_code` VARCHAR(50) NOT NULL,
+  `name` VARCHAR(150) NOT NULL,
+  `alert_level` ENUM('LEVEL_1_SURGE', 'LEVEL_2_DISASTER', 'CODE_RED') NOT NULL DEFAULT 'LEVEL_1_SURGE',
+  `scope` ENUM('INTERNAL_DEPT', 'CROSS_DEPT', 'HOSPITAL_WIDE') NOT NULL DEFAULT 'INTERNAL_DEPT',
+  `sla_minutes` INT NOT NULL DEFAULT 15,
+  `min_doctors` INT NOT NULL DEFAULT 1,
+  `min_nurses` INT NOT NULL DEFAULT 1,
+  `min_technicians` INT NOT NULL DEFAULT 0,
+  `default_reason` VARCHAR(255) NOT NULL,
+  `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`playbook_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------
+-- 37. Table: Attendance_Devices (Danh Mục Máy Chấm Công Giả Lập - ID & Vị Trí)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `Attendance_Devices` (
+  `id` VARCHAR(36) NOT NULL,
+  `device_code` VARCHAR(50) NOT NULL,
+  `device_name` VARCHAR(150) NOT NULL,
+  `location_name` VARCHAR(200) NOT NULL,
+  `department_code` VARCHAR(50) NULL,
+  `clock_method` ENUM('BIOMETRIC', 'RFID_CARD', 'KIOSK_TERMINAL', 'MOBILE_GEOFENCE') NOT NULL DEFAULT 'BIOMETRIC',
+  `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+  `notes` VARCHAR(255) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_device_code` (`device_code`),
+  KEY `idx_device_dept` (`department_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------
+-- 38. Table: Attendance_Adjustments (Yêu Cầu Sửa Công, Duyệt & Phản Hồi Đồng Bộ)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `Attendance_Adjustments` (
+  `id` VARCHAR(36) NOT NULL,
+  `attendance_id` VARCHAR(36) NULL,
+  `shift_id` VARCHAR(36) NULL,
+  `staff_id` VARCHAR(50) NOT NULL,
+  `device_id` VARCHAR(36) NULL,
+  `device_code` VARCHAR(50) NULL,
+  `device_location` VARCHAR(200) NULL,
+  `requested_clock_in` DATETIME NOT NULL,
+  `requested_clock_out` DATETIME NULL,
+  `adjustment_type` ENUM('FIX_TIME', 'MISSED_PUNCH', 'EXCUSED_LATE') NOT NULL DEFAULT 'FIX_TIME',
+  `reason` TEXT NOT NULL,
+  `status` ENUM('PENDING', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
+  `reviewer_id` VARCHAR(50) NULL,
+  `reviewer_feedback` TEXT NULL,
+  `reviewed_at` DATETIME NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_adj_staff_status` (`staff_id`, `status`),
+  KEY `idx_adj_att` (`attendance_id`),
+  CONSTRAINT `fk_adj_staff` FOREIGN KEY (`staff_id`) REFERENCES `Employees` (`employee_code`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------------------------
+-- 39. Table: PaySlip_Disputes (Đối Soát & Phản Hồi Sai Sót Phiếu Lương)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `PaySlip_Disputes` (
+  `id` VARCHAR(36) NOT NULL,
+  `slip_id` VARCHAR(36) NOT NULL,
+  `run_id` VARCHAR(36) NOT NULL,
+  `staff_id` VARCHAR(50) NOT NULL,
+  `sender_id` VARCHAR(50) NOT NULL,
+  `sender_role` VARCHAR(50) NULL,
+  `message` TEXT NOT NULL,
+  `resolution_note` TEXT NULL,
+  `status` ENUM('OPEN', 'RESOLVED', 'REJECTED') NOT NULL DEFAULT 'OPEN',
+  `resolved_by` VARCHAR(50) NULL,
+  `resolved_at` DATETIME NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_dispute_slip` (`slip_id`),
+  KEY `idx_dispute_run` (`run_id`),
+  KEY `idx_dispute_status` (`status`),
+  CONSTRAINT `fk_dispute_slip` FOREIGN KEY (`slip_id`) REFERENCES `Pay_Slips` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -54,7 +54,44 @@ export const updatePayRateSchema = z.object({
   base_hourly_rate: z.coerce
     .number({ required_error: 'base_hourly_rate is mandatory' })
     .min(0, 'base_hourly_rate must be >= 0'),
-  tax_tier: z.string().trim().max(50).optional().default('TIER_1')
+  tax_tier: z.string().trim().max(50).optional().default('TIER_1'),
+  fixed_monthly_salary: z.coerce.number().min(0).nullable().optional(),
+  personal_allowance: z.coerce.number().min(0).optional().default(0),
+  personal_kpi_bonus_override: z.coerce.number().min(0).nullable().optional(),
+  night_multiplier_override: z.coerce.number().min(0).max(3).nullable().optional(),
+  overtime_multiplier_override: z.coerce.number().min(1).max(5).nullable().optional(),
+  seniority_exempt: z.boolean().optional().default(false),
+  custom_notes: z.string().trim().max(500).nullable().optional()
+});
+
+export const resolvePaySlipDisputeSchema = z.object({
+  status: z.enum(['RESOLVED', 'REJECTED']).optional().default('RESOLVED'),
+  resolution_note: z
+    .string({ required_error: 'Vui lòng nhập phản hồi xử lý cho nhân sự' })
+    .trim()
+    .min(3, 'Nội dung phản hồi tối thiểu 3 ký tự')
+    .max(1000),
+  updated_slip: z
+    .object({
+      base_pay: z.coerce.number().min(0).optional(),
+      night_differential: z.coerce.number().min(0).optional(),
+      overtime_pay: z.coerce.number().min(0).optional(),
+      on_call_allowance: z.coerce.number().min(0).optional(),
+      surgery_allowance: z.coerce.number().min(0).optional(),
+      kpi_bonus: z.coerce.number().min(0).optional(),
+      seniority_allowance: z.coerce.number().min(0).optional(),
+      hazard_allowance: z.coerce.number().min(0).optional(),
+      social_insurance: z.coerce.number().min(0).optional(),
+      tax_deductions: z.coerce.number().min(0).optional(),
+      other_deductions: z.coerce.number().min(0).optional(),
+      net_pay: z.coerce.number().min(0).optional(),
+      notes: z.string().trim().max(500).nullable().optional()
+    })
+    .optional()
+});
+
+export const recalculatePayrollRunSchema = z.object({
+  preserve_confirmed: z.boolean().optional().default(true)
 });
 
 export const reportPaySlipIssueSchema = z.object({
@@ -79,6 +116,8 @@ export const createPaySlipSchema = z.object({
   on_call_allowance: z.coerce.number().min(0).optional().default(0),
   surgery_allowance: z.coerce.number().min(0).optional().default(0),
   kpi_bonus: z.coerce.number().min(0).optional().default(0),
+  seniority_allowance: z.coerce.number().min(0).optional().default(0),
+  hazard_allowance: z.coerce.number().min(0).optional().default(0),
   social_insurance: z.coerce.number().min(0).optional().default(0),
   tax_deductions: z.coerce.number().min(0).optional().default(0),
   other_deductions: z.coerce.number().min(0).optional().default(0),
@@ -104,6 +143,8 @@ const importPaySlipRowSchema = z.object({
   on_call_allowance: z.coerce.number().min(0, 'on_call_allowance must be >= 0').optional().default(0),
   surgery_allowance: z.coerce.number().min(0, 'surgery_allowance must be >= 0').optional().default(0),
   kpi_bonus: z.coerce.number().min(0, 'kpi_bonus must be >= 0').optional().default(0),
+  seniority_allowance: z.coerce.number().min(0, 'seniority_allowance must be >= 0').optional().default(0),
+  hazard_allowance: z.coerce.number().min(0, 'hazard_allowance must be >= 0').optional().default(0),
   social_insurance: z.coerce.number().min(0, 'social_insurance must be >= 0').optional().default(0),
   tax_deductions: z.coerce.number().min(0, 'tax_deductions must be >= 0').optional().default(0),
   other_deductions: z.coerce.number().min(0, 'other_deductions must be >= 0').optional().default(0),

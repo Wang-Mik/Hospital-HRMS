@@ -24,6 +24,7 @@ import { shiftApi } from '../api/shiftApi';
 import { useTranslation } from '../i18n/useTranslation';
 import { useAuthStore } from '../store/authStore';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
@@ -274,7 +275,21 @@ export const DailyTasks: React.FC = () => {
             {t('tasks.subtitle', 'Quản lý tiến độ công việc, chỉ đạo lâm sàng và nhiệm vụ điều hành')}
           </p>
         </div>
-        <div className="d-flex gap-2 align-items-center">
+        <div className="d-flex flex-wrap gap-2 align-items-center">
+          <ReportExportToolbar
+            compact
+            filename="nhiem_vu_lam_sang"
+            title={t('tasks.title', 'Nhiệm Vụ Lâm Sàng')}
+            columns={[
+              { key: 'title', label: 'Nhiệm vụ' },
+              { key: 'assigned_to', label: 'Mã NV thực hiện' },
+              { key: 'assigned_to_name', label: 'Người thực hiện' },
+              { key: 'priority', label: 'Mức ưu tiên' },
+              { key: 'status', label: 'Trạng thái' },
+              { key: 'due_date', label: 'Hạn hoàn thành' }
+            ]}
+            rows={filteredTasks}
+          />
           <ButtonGroup size="sm">
             <button
               type="button"

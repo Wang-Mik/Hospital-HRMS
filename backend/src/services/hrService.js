@@ -1,5 +1,6 @@
 import pool from '../db.js';
 import { randomUUID } from 'crypto';
+import auditService from './auditService.js';
 
 export const hrService = {
   /**
@@ -101,17 +102,15 @@ export const hrService = {
     );
 
     try {
-      await pool.execute(
-        `INSERT INTO Audit_Logs (id, actor_id, actor_name, action, resource_type, resource_id, new_values)
-         VALUES (?, ?, ?, 'SAVE_CONTRACT', 'Employment_Contracts', ?, ?)`,
-        [
-          randomUUID(),
-          actor.employee_code || 'SYSTEM_HR',
-          actor.name || 'Phòng Tổ Chức Cán Bộ',
-          contractId,
-          JSON.stringify({ contract_number, staff_id, contract_type, status })
-        ]
-      );
+      await auditService.logMutationSafe({
+        actor_id: actor.employee_code || 'SYSTEM_HR',
+        actor_name: actor.name || 'Phòng Tổ Chức Cán Bộ',
+        action: 'SAVE_CONTRACT',
+        module_code: 'HR_OPERATIONS',
+        resource_type: 'Employment_Contracts',
+        resource_id: contractId,
+        new_values: { contract_number, staff_id, contract_type, base_salary, status }
+      });
     } catch (auditErr) {
       console.warn('[saveContract] Failed to log audit:', auditErr.message);
     }
@@ -217,17 +216,15 @@ export const hrService = {
     );
 
     try {
-      await pool.execute(
-        `INSERT INTO Audit_Logs (id, actor_id, actor_name, action, resource_type, resource_id, new_values)
-         VALUES (?, ?, ?, 'UPDATE_INSURANCE', 'Social_Insurances', ?, ?)`,
-        [
-          randomUUID(),
-          actor.employee_code || 'SYSTEM_HR',
-          actor.name || 'Phòng Tổ Chức Cán Bộ',
-          staffId,
-          JSON.stringify({ bhxh_book_number, bhyt_card_number, status })
-        ]
-      );
+      await auditService.logMutationSafe({
+        actor_id: actor.employee_code || 'SYSTEM_HR',
+        actor_name: actor.name || 'Phòng Tổ Chức Cán Bộ',
+        action: 'UPDATE_INSURANCE',
+        module_code: 'HR_OPERATIONS',
+        resource_type: 'Employee_Insurances',
+        resource_id: staffId,
+        new_values: { bhxh_book_number, bhyt_card_number, insurance_salary, status }
+      });
     } catch (auditErr) {
       console.warn('[updateInsurance] Failed to log audit:', auditErr.message);
     }
@@ -319,17 +316,15 @@ export const hrService = {
     );
 
     try {
-      await pool.execute(
-        `INSERT INTO Audit_Logs (id, actor_id, actor_name, action, resource_type, resource_id, new_values)
-         VALUES (?, ?, ?, 'RECORD_REWARD_DISCIPLINE', 'Commendations_Disciplines', ?, ?)`,
-        [
-          randomUUID(),
-          actor.employee_code || 'SYSTEM_HR',
-          actor.name || 'Phòng Tổ Chức Cán Bộ',
-          recordId,
-          JSON.stringify({ staff_id, record_type, decision_number, title })
-        ]
-      );
+      await auditService.logMutationSafe({
+        actor_id: actor.employee_code || 'SYSTEM_HR',
+        actor_name: actor.name || 'Phòng Tổ Chức Cán Bộ',
+        action: 'RECORD_REWARD_DISCIPLINE',
+        module_code: 'HR_OPERATIONS',
+        resource_type: 'Commendations_Disciplines',
+        resource_id: recordId,
+        new_values: { staff_id, record_type, decision_number, title, reward_or_fine_amount }
+      });
     } catch (auditErr) {
       console.warn('[createCommendationDiscipline] Failed to log audit:', auditErr.message);
     }
@@ -358,6 +353,15 @@ export const hrService = {
     );
 
     const [updated] = await pool.query(`SELECT * FROM Pay_Rates WHERE staff_id = ?`, [staffId]);
+    await auditService.logMutationSafe({
+      actor_id: actor.employee_code || 'SYSTEM_HR',
+      actor_name: actor.name || 'Phòng Tổ Chức Cán Bộ',
+      action: 'UPDATE_SALARY_INCREMENT',
+      module_code: 'HR_OPERATIONS',
+      resource_type: 'Pay_Rates',
+      resource_id: staffId,
+      new_values: { last_salary_increment_date, is_salary_increment_hidden }
+    });
     return updated[0] || null;
   }
 };

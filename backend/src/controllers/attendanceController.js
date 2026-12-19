@@ -49,7 +49,10 @@ export const attendanceController = {
         staff_id,
         shift_id,
         clock_in_method,
-        clock_in_time
+        clock_in_time,
+        device_id: req.body.device_id || null,
+        device_code: req.body.device_code || null,
+        device_location: req.body.device_location || null
       });
 
       return res.status(201).json({
@@ -159,6 +162,90 @@ export const attendanceController = {
         message: 'Failed to retrieve attendance record',
         error: error.message
       });
+    }
+  },
+
+  async getDevices(req, res) {
+    try {
+      const activeOnly = req.query.active_only === 'true';
+      const data = await attendanceService.getDevices({ active_only: activeOnly });
+      return res.status(200).json({ success: true, count: data.length, data });
+    } catch (error) {
+      return res.status(500).json({ success: false, message: error.message });
+    }
+  },
+
+  async createDevice(req, res) {
+    try {
+      const actor = { ...(req.user || {}), ip: req.ip };
+      const data = await attendanceService.createDevice(req.body, actor);
+      return res.status(201).json({ success: true, message: 'Đã thêm thiết bị chấm công giả lập.', data });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ success: false, message: error.message });
+    }
+  },
+
+  async updateDevice(req, res) {
+    try {
+      const actor = { ...(req.user || {}), ip: req.ip };
+      const data = await attendanceService.updateDevice(req.params.id, req.body, actor);
+      return res.status(200).json({ success: true, message: 'Đã cập nhật thông tin thiết bị chấm công.', data });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ success: false, message: error.message });
+    }
+  },
+
+  async deleteDevice(req, res) {
+    try {
+      const actor = { ...(req.user || {}), ip: req.ip };
+      const data = await attendanceService.deleteDevice(req.params.id, actor);
+      return res.status(200).json({ success: true, message: 'Đã xóa thiết bị chấm công.', data });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ success: false, message: error.message });
+    }
+  },
+
+  async submitAdjustment(req, res) {
+    try {
+      const actor = { ...(req.user || {}), ip: req.ip };
+      const targetStaffId = req.body.staff_id || req.user?.employee_code;
+      if (req.user && !hasAnyRole(req.user, ATTENDANCE_PROXY_ROLES) && targetStaffId !== req.user.employee_code) {
+        return res.status(403).json({
+          success: false,
+          message: 'Bạn chỉ có thể gửi yêu cầu sửa công cho chính mình.'
+        });
+      }
+      const data = await attendanceService.submitAdjustment({ ...req.body, staff_id: targetStaffId }, actor);
+      return res.status(201).json({ success: true, message: 'Đã gửi yêu cầu sửa công chờ phê duyệt.', data });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ success: false, message: error.message });
+    }
+  },
+
+  async getAdjustments(req, res) {
+    try {
+      const query = { ...req.query };
+      if (req.user && !hasAnyRole(req.user, ATTENDANCE_PROXY_ROLES)) {
+        query.staff_id = req.user.employee_code;
+      }
+      const data = await attendanceService.getAdjustments(query);
+      return res.status(200).json({ success: true, count: data.length, data });
+    } catch (error) {
+      return res.status(500).json({ success: false, message: error.message });
+    }
+  },
+
+  async reviewAdjustment(req, res) {
+    try {
+      const actor = { ...(req.user || {}), ip: req.ip };
+      const data = await attendanceService.reviewAdjustment(req.params.id, req.body, actor);
+      return res.status(200).json({
+        success: true,
+        message: 'Đã xử lý yêu cầu sửa công và đồng bộ dữ liệu liên quan.',
+        data
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ success: false, message: error.message });
     }
   }
 };

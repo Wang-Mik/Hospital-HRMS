@@ -36,6 +36,7 @@ export interface AuditLogItem {
   actor_id: string;
   actor_name?: string | null;
   action: string;
+  module_code?: string | null;
   resource_type: string;
   resource_id?: string | null;
   old_values?: any;
@@ -173,7 +174,14 @@ export const adminApi = {
     return res.data?.data;
   },
 
-  getAuditLogs: async (params?: { page?: number; limit?: number; action?: string; resource_type?: string; search?: string }): Promise<AuditLogsResponse> => {
+  getAuditLogs: async (params?: {
+    page?: number;
+    limit?: number;
+    module_code?: string;
+    action?: string;
+    resource_type?: string;
+    search?: string;
+  }): Promise<AuditLogsResponse> => {
     const res = await axiosClient.get('/admin/audit-logs', { params });
     return res.data;
   }

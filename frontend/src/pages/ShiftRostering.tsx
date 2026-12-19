@@ -27,7 +27,8 @@ import {
   RotateCw,
   Calendar,
   AlertTriangle,
-  ShieldAlert
+  ShieldAlert,
+  Sliders
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -44,6 +45,8 @@ import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { SurgeDispatchModal } from '../components/SurgeDispatchModal';
 import { ActiveSurgeAlertBanner } from '../components/ActiveSurgeAlertBanner';
 import { RosterStudioWorkspace } from '../components/RosterStudioWorkspace';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
+import { OperationalPolicyConfigPanel } from '../components/common/OperationalPolicyConfigPanel';
 import {
   ShiftCategoryKey,
   SHIFT_CATEGORIES,
@@ -258,6 +261,7 @@ export const ShiftRostering: React.FC = () => {
 
   const isWardSecretary = activeDelegate?.delegated_staff_id === user?.employee_code;
   const canSchedule = isHR || isDeptHead || isWardSecretary;
+  const [isRosterPolicyModalOpen, setIsRosterPolicyModalOpen] = useState(false);
 
   // Delegation Modal & Approval State
   const [isDelegateModalOpen, setIsDelegateModalOpen] = useState<boolean>(false);
@@ -1035,6 +1039,34 @@ export const ShiftRostering: React.FC = () => {
               {t('shifts.cal_view_agenda')}
             </button>
           </div>
+
+          <ReportExportToolbar
+            compact
+            filename="lich_truc_benh_vien"
+            title={lang === 'vi' ? 'Báo Cáo Lịch Trực & Phân Ca Bệnh Viện' : 'Hospital Shift Roster Report'}
+            columns={[
+              { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
+              { key: 'staff_name', label: lang === 'vi' ? 'Nhân sự' : 'Staff Name' },
+              { key: 'department_code', label: lang === 'vi' ? 'Khoa' : 'Dept' },
+              { key: 'shift_type', label: lang === 'vi' ? 'Loại ca' : 'Shift Type' },
+              { key: 'start_time', label: lang === 'vi' ? 'Bắt đầu' : 'Start' },
+              { key: 'end_time', label: lang === 'vi' ? 'Kết thúc' : 'End' },
+              { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
+            ]}
+            rows={shifts}
+          />
+
+          {canSchedule && (
+            <button
+              type="button"
+              className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1"
+              onClick={() => setIsRosterPolicyModalOpen(true)}
+              title={lang === 'vi' ? 'Cấu hình định mức khoa & kịch bản tăng cường' : 'Department Rostering & Playbook Config'}
+            >
+              <Sliders size={14} />
+              <span className="d-none d-xl-inline">{lang === 'vi' ? 'Định Mức Trực' : 'Roster Config'}</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -2698,6 +2730,19 @@ export const ShiftRostering: React.FC = () => {
           queryClient.invalidateQueries({ queryKey: ['shifts'] });
         }}
       />
+
+      {/* ===================== ROSTER & SURGE PLAYBOOK DYNAMIC CONFIG MODAL ===================== */}
+      <Modal show={isRosterPolicyModalOpen} onHide={() => setIsRosterPolicyModalOpen(false)} size="xl" centered>
+        <Modal.Header closeButton className="border-bottom py-2.5">
+          <Modal.Title className="fw-bold fs-6 text-dark d-flex align-items-center gap-2">
+            <Sliders size={17} className="text-primary" />
+            <span>{lang === 'vi' ? 'Cấu Hình Định Mức Nhân Lực Theo Khoa & Kịch Bản Tăng Cường' : 'Department Staffing & Surge Playbook Config'}</span>
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body className="p-3">
+          <OperationalPolicyConfigPanel focusSection="rostering" />
+        </Modal.Body>
+      </Modal>
     </div>
   );
 };

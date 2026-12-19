@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import pool from '../db.js';
+import auditService from './auditService.js';
 
 function normalizeDateTime(d) {
   if (!d) return null;
@@ -181,7 +182,17 @@ export const taskService = {
     const sql = `UPDATE Daily_Tasks SET ${fields.join(', ')} WHERE id = ?`;
     await pool.execute(sql, params);
 
-    return this.getTaskById(id);
+    const updated = await this.getTaskById(id);
+    await auditService.logMutationSafe({
+      actor_id: updateData.assigned_by || existing.assigned_to || 'SYSTEM',
+      action: 'UPDATE_DAILY_TASK',
+      module_code: 'TASKS',
+      resource_type: 'Daily_Tasks',
+      resource_id: id,
+      old_values: { status: existing.status, title: existing.title },
+      new_values: { status: updated?.status, title: updated?.title }
+    });
+    return updated;
   },
 
   /**
@@ -189,6 +200,15 @@ export const taskService = {
    */
   async deleteTask(id) {
     const [result] = await pool.execute('DELETE FROM Daily_Tasks WHERE id = ?', [id]);
+    if (result.affectedRows > 0) {
+      await auditService.logMutationSafe({
+        actor_id: 'SYSTEM',
+        action: 'DELETE_DAILY_TASK',
+        module_code: 'TASKS',
+        resource_type: 'Daily_Tasks',
+        resource_id: id
+      });
+    }
     return result.affectedRows > 0;
   }
 };

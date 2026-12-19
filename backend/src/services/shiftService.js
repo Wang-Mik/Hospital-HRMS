@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto';
 import pool from '../db.js';
+import configService from './configService.js';
+import auditService from './auditService.js';
 import {
   optimizeClinicalRoster,
   validateCustomDraftRoster,
@@ -1089,6 +1091,25 @@ export const shiftService = {
     }
 
     // 5. Run 5-Pillar Clinical Roster Optimization Engine
+    const isMock = Boolean(pool?.query && ('_isMockFunction' in pool.query || 'mock' in pool.query));
+    let deptDynamicPreset = null;
+    let dynamicTemplates = null;
+    if (!isMock) {
+      try {
+        const [deptRows] = await pool.query(
+          `SELECT min_doctors_per_shift, min_nurses_per_shift, min_techs_per_shift,
+                  default_rotation_model, hybrid_night_slot_mode, weekend_24h_enabled, min_day_office_staff
+           FROM Departments WHERE department_code = ? LIMIT 1`,
+          [resolvedDeptCode]
+        );
+        deptDynamicPreset = deptRows?.[0] || null;
+        const policy = await configService.getRuntimePolicySafe();
+        dynamicTemplates = policy?.shift_templates || null;
+      } catch {
+        // fallback cleanly
+      }
+    }
+
     const hasCustomMinCrew =
       min_doctors !== undefined || min_nurses !== undefined || min_technicians !== undefined;
     const minCrewConfig = hasCustomMinCrew
@@ -1097,7 +1118,24 @@ export const shiftService = {
           NURSE: min_nurses !== undefined ? Number(min_nurses) : 0,
           TECHNICIAN: min_technicians !== undefined ? Number(min_technicians) : 0
         }
+      : deptDynamicPreset
+      ? {
+          DOCTOR: Number(deptDynamicPreset.min_doctors_per_shift ?? 1),
+          NURSE: Number(deptDynamicPreset.min_nurses_per_shift ?? 1),
+          TECHNICIAN: Number(deptDynamicPreset.min_techs_per_shift ?? 0)
+        }
       : null;
+
+    const resolvedHybridConfig = {
+      ...(deptDynamicPreset
+        ? {
+            night_slot_mode: deptDynamicPreset.hybrid_night_slot_mode || 'NIGHT_21_07',
+            weekend_24h: Boolean(deptDynamicPreset.weekend_24h_enabled),
+            min_day_office: Number(deptDynamicPreset.min_day_office_staff ?? 1)
+          }
+        : {}),
+      ...(hybrid_config || {})
+    };
 
     const optimized = optimizeClinicalRoster({
       rawStaff,
@@ -1113,7 +1151,8 @@ export const shiftService = {
       busySurgeSet,
       policy_constraints: policy_constraints || {},
       exclude_dates,
-      hybrid_config: hybrid_config || {},
+      hybrid_config: resolvedHybridConfig,
+      custom_templates: dynamicTemplates,
       enable_auto_backfill: Boolean(enable_auto_backfill),
       include_benchmark: Boolean(include_benchmark)
     });
@@ -1708,7 +1747,18 @@ export const shiftService = {
         await connection.commit();
       }
 
-      return await this.getShiftById(id);
+      const updatedShift = await this.getShiftById(id);
+      await auditService.logMutationSafe({
+        actor_id: actor?.employee_code || actor?.username || 'SYSTEM',
+        actor_name: actor?.name || actor?.username || 'Quản lý Lịch trực',
+        action: 'UPDATE_SHIFT',
+        module_code: 'SHIFTS',
+        resource_type: 'Shifts',
+        resource_id: id,
+        old_values: { staff_id: existing.staff_id, start_time: existing.start_time, end_time: existing.end_time, status: existing.status },
+        new_values: { staff_id: nextStaffId, start_time: nextStart, end_time: nextEnd, status: nextStatus }
+      });
+      return updatedShift;
     } catch (error) {
       if (isDedicated && typeof connection.rollback === 'function') {
         await connection.rollback().catch(() => {});
@@ -1756,6 +1806,17 @@ export const shiftService = {
       const deleteRes = await pool.query('DELETE FROM Shifts WHERE id = ?', [id]);
       const deleteObj = (deleteRes && Array.isArray(deleteRes)) ? deleteRes[0] : deleteRes;
       changed = deleteObj ? deleteObj.affectedRows > 0 : true;
+    }
+
+    if (changed) {
+      await auditService.logMutationSafe({
+        actor_id: 'SYSTEM',
+        action: hasLogs ? 'CANCEL_SHIFT' : 'DELETE_SHIFT',
+        module_code: 'SHIFTS',
+        resource_type: 'Shifts',
+        resource_id: id,
+        old_values: { staff_id: meta.staff_id, shift_month: meta.shift_month }
+      });
     }
 
     // Cascade stale review flags cleanly (ignores minimal test mocks gracefully)

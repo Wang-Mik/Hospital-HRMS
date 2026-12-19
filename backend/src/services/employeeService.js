@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import pool from '../db.js';
 import { buildClinicalTitlePrefix } from './surgeIntelligenceService.js';
+import auditService from './auditService.js';
 
 export const employeeService = {
   /**
@@ -563,6 +564,15 @@ export const employeeService = {
       [result.insertId]
     );
 
+    await auditService.logMutationSafe({
+      actor_id: 'SYSTEM_HR',
+      action: 'CREATE_MEDICAL_LICENSE',
+      module_code: 'EMPLOYEES',
+      resource_type: 'Medical_Licenses',
+      resource_id: String(result.insertId),
+      new_values: { staff_code: created[0]?.staff_code, license_type, license_number, expiration_date, verification_status }
+    });
+
     return created[0];
   },
 
@@ -593,6 +603,15 @@ export const employeeService = {
       LEFT JOIN Departments d ON e.department_code = d.department_code
       WHERE l.id = ?
     `, [licenseId]);
+
+    await auditService.logMutationSafe({
+      actor_id: 'SYSTEM_HR',
+      action: 'UPDATE_LICENSE_STATUS',
+      module_code: 'EMPLOYEES',
+      resource_type: 'Medical_Licenses',
+      resource_id: String(licenseId),
+      new_values: { verification_status: status, staff_code: rows[0]?.staff_code }
+    });
 
     return rows[0] || null;
   },
@@ -646,7 +665,16 @@ export const employeeService = {
       await pool.query(sql, [...params, id]);
     }
 
-    return await this.getEmployeeById(id);
+    const updatedEmp = await this.getEmployeeById(id);
+    await auditService.logMutationSafe({
+      actor_id: 'SYSTEM_HR',
+      action: 'ADMIN_UPDATE_EMPLOYEE',
+      module_code: 'EMPLOYEES',
+      resource_type: 'Employees',
+      resource_id: updatedEmp?.employee_code || String(id),
+      new_values: data
+    });
+    return updatedEmp;
   },
 
   /**

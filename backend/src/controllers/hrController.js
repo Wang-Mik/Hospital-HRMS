@@ -1,4 +1,5 @@
 import hrService from '../services/hrService.js';
+import auditService from '../services/auditService.js';
 
 export const hrController = {
   /**
@@ -155,6 +156,24 @@ export const hrController = {
       return res.status(400).json({
         success: false,
         message: error.message || 'Lỗi khi cập nhật ngày tăng lương'
+      });
+    }
+  },
+
+  /**
+   * GET /api/hr/audit-logs
+   */
+  async getAuditLogs(req, res) {
+    try {
+      const result = await auditService.getAuditLogs(req.query);
+      return res.status(200).json({
+        success: true,
+        ...result
+      });
+    } catch (error) {
+      return res.status(500).json({
+        success: false,
+        message: error.message || 'Lỗi khi tải nhật ký thay đổi nghiệp vụ'
       });
     }
   }

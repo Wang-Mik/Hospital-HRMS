@@ -32,6 +32,7 @@ import { departmentApi } from '../api/departmentApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
 
@@ -334,7 +335,22 @@ export const ShiftHandovers: React.FC = () => {
             {t('handovers.page_desc', 'Lưu vết bàn giao ca trực 24/7 theo sổ bàn giao vật lý, ảnh scan/chụp trang sổ có chữ ký hai bên, hoặc hồ sơ điện tử')}
           </p>
         </div>
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <ReportExportToolbar
+            compact
+            filename="so_ban_giao_ca_truc"
+            title={t('handovers.page_title', 'Biên Bản Bàn Giao Ca Trực Lâm Sàng')}
+            columns={[
+              { key: 'handover_date', label: 'Ngày bàn giao' },
+              { key: 'department_code', label: 'Khoa' },
+              { key: 'outgoing_staff_id', label: 'Người giao' },
+              { key: 'incoming_staff_id', label: 'Người nhận' },
+              { key: 'patient_count', label: 'Số BN' },
+              { key: 'critical_cases_count', label: 'BN nặng' },
+              { key: 'status', label: 'Trạng thái' }
+            ]}
+            rows={filteredHandovers}
+          />
           <button
             type="button"
             className="wd-pill-btn-primary"

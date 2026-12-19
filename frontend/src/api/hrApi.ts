@@ -121,6 +121,19 @@ export const hrApi = {
   ) => {
     const res = await axiosClient.patch(`/hr/salary-increment/${staffId}`, payload);
     return res.data?.data;
+  },
+
+  // Module Audit Logs
+  getAuditLogs: async (params?: {
+    page?: number;
+    limit?: number;
+    module_code?: string;
+    action?: string;
+    resource_type?: string;
+    search?: string;
+  }) => {
+    const res = await axiosClient.get('/hr/audit-logs', { params });
+    return res.data;
   }
 };
 

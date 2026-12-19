@@ -4,10 +4,11 @@ import { fileURLToPath } from 'url';
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 
-dotenv.config();
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+dotenv.config();
 
 async function columnExists(connection, dbName, tableName, columnName) {
   const [rows] = await connection.query(
@@ -113,12 +114,51 @@ async function applyIncrementalMigrations(connection, dbName) {
   await ensureIndex(connection, dbName, 'Surge_Dispatches', 'uk_surge_active_dept', 'UNIQUE KEY `uk_surge_active_dept` (`active_dept_lock`)');
   await ensureIndex(connection, dbName, 'Surge_Dispatches', 'uk_surge_active_staff', 'UNIQUE KEY `uk_surge_active_staff` (`active_staff_lock`)');
 
+  // Dynamic Config, Workflow Sync, Simulated Devices & Audit Extensions (2026-12-18)
+  await ensureColumn(connection, dbName, 'Departments', 'min_doctors_per_shift', 'INT NOT NULL DEFAULT 1');
+  await ensureColumn(connection, dbName, 'Departments', 'min_nurses_per_shift', 'INT NOT NULL DEFAULT 1');
+  await ensureColumn(connection, dbName, 'Departments', 'min_techs_per_shift', 'INT NOT NULL DEFAULT 0');
+  await ensureColumn(connection, dbName, 'Departments', 'default_rotation_model', "ENUM('3CA_4KIP', '2CA_3KIP', 'HYBRID_OFFICE_NIGHT') NOT NULL DEFAULT '3CA_4KIP'");
+  await ensureColumn(connection, dbName, 'Departments', 'hybrid_night_slot_mode', "ENUM('NIGHT_1630_0730', 'NIGHT_21_07') NOT NULL DEFAULT 'NIGHT_21_07'");
+  await ensureColumn(connection, dbName, 'Departments', 'weekend_24h_enabled', 'BOOLEAN NOT NULL DEFAULT TRUE');
+  await ensureColumn(connection, dbName, 'Departments', 'min_day_office_staff', 'INT NOT NULL DEFAULT 1');
+
+  await ensureColumn(connection, dbName, 'Pay_Rates', 'fixed_monthly_salary', 'DECIMAL(15, 2) NULL DEFAULT NULL');
+  await ensureColumn(connection, dbName, 'Pay_Rates', 'personal_allowance', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Rates', 'personal_kpi_bonus_override', 'DECIMAL(15, 2) NULL DEFAULT NULL');
+  await ensureColumn(connection, dbName, 'Pay_Rates', 'night_multiplier_override', 'DECIMAL(5, 3) NULL DEFAULT NULL');
+  await ensureColumn(connection, dbName, 'Pay_Rates', 'overtime_multiplier_override', 'DECIMAL(5, 3) NULL DEFAULT NULL');
+  await ensureColumn(connection, dbName, 'Pay_Rates', 'seniority_exempt', 'BOOLEAN NOT NULL DEFAULT FALSE');
+  await ensureColumn(connection, dbName, 'Pay_Rates', 'custom_notes', 'VARCHAR(500) NULL');
+
+  await ensureColumn(connection, dbName, 'Attendances', 'device_id', 'VARCHAR(36) NULL');
+  await ensureColumn(connection, dbName, 'Attendances', 'device_code', 'VARCHAR(50) NULL');
+  await ensureColumn(connection, dbName, 'Attendances', 'device_location', 'VARCHAR(200) NULL');
+
+  await ensureColumn(connection, dbName, 'Payroll_Runs', 'config_snapshot_json', 'LONGTEXT NULL');
+  await ensureColumn(connection, dbName, 'Payroll_Runs', 'recalculated_at', 'DATETIME NULL');
+
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'seniority_allowance', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'hazard_allowance', 'DECIMAL(15, 2) NOT NULL DEFAULT 0.00');
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'confirmation_status', "ENUM('PENDING_CONFIRM', 'CONFIRMED', 'DISPUTED', 'RESOLVED') NOT NULL DEFAULT 'PENDING_CONFIRM'");
+  await ensureColumn(connection, dbName, 'Pay_Slips', 'confirmed_at', 'DATETIME NULL');
+
+  await ensureColumn(connection, dbName, 'Audit_Logs', 'module_code', 'VARCHAR(50) NULL');
+  await ensureIndex(connection, dbName, 'Audit_Logs', 'idx_audit_module_time', 'KEY `idx_audit_module_time` (`module_code`, `created_at`)');
+
   // Execute ENUM sync + backfill SQL file
   const upgradeSqlPath = path.join(__dirname, '../../migrations/20261204_advisor_feedback_upgrades.sql');
   if (fs.existsSync(upgradeSqlPath)) {
     const upgradeSql = fs.readFileSync(upgradeSqlPath, 'utf8');
     console.log('[Migration] Applying 20261204_advisor_feedback_upgrades.sql statements...');
     await connection.query(upgradeSql);
+  }
+
+  const dynamicSqlPath = path.join(__dirname, '../../migrations/20261218_dynamic_config_workflows_audit.sql');
+  if (fs.existsSync(dynamicSqlPath)) {
+    const dynamicSql = fs.readFileSync(dynamicSqlPath, 'utf8');
+    console.log('[Migration] Applying 20261218_dynamic_config_workflows_audit.sql statements...');
+    await connection.query(dynamicSql);
   }
 }
 

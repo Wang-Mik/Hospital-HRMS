@@ -9,3 +9,7 @@ export * from './payrollApi';
 export * from './departmentApi';
 export * from './notificationApi';
 export * from './adminApi';
+export * from './configApi';
+export * from './reportApi';
+export * from './attendanceApi';
+export * from './hrApi';

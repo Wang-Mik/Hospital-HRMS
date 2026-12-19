@@ -3,6 +3,7 @@ import { Modal, Row, Col, Alert } from 'react-bootstrap';
 import { Upload, Download, FileSpreadsheet, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { payrollApi } from '../../api/payrollApi';
+import { configApi } from '../../api/configApi';
 import { employeeApi } from '../../api/employeeApi';
 import {
   downloadAccountingTemplateCsv,
@@ -76,9 +77,16 @@ export const AccountingImportModal: React.FC<AccountingImportModalProps> = ({
     return map;
   }, [employees]);
 
+  const { data: policyConfig } = useQuery({
+    queryKey: ['hospitalPolicy'],
+    queryFn: () => configApi.getPolicy(),
+    enabled: show,
+    staleTime: 60000
+  });
+
   const parsed = useMemo(
-    () => parseAccountingSpreadsheetText(rawText, slipStatus),
-    [rawText, slipStatus]
+    () => parseAccountingSpreadsheetText(rawText, slipStatus, policyConfig),
+    [rawText, slipStatus, policyConfig]
   );
 
   const previewAnalysis = useMemo(() => {

@@ -24,6 +24,7 @@ import { employeeApi } from '../api/employeeApi';
 import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
+import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
@@ -315,7 +316,22 @@ export const TimeOffLeaves: React.FC = () => {
               : t('timeoff.subtitle', 'Quản lý phép năm, nghỉ ốm bảo hiểm, nghỉ thai sản và bù trực')}
           </p>
         </div>
-        <div>
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <ReportExportToolbar
+            compact
+            filename="don_nghi_phep_cua_toi"
+            title={t('timeoff.title', 'Quản Lý Nghỉ Phép')}
+            columns={[
+              { key: 'staff_id', label: 'Mã NV' },
+              { key: 'leave_type', label: 'Loại nghỉ phép' },
+              { key: 'start_date', label: 'Từ ngày' },
+              { key: 'end_date', label: 'Đến ngày' },
+              { key: 'days_count', label: 'Số ngày' },
+              { key: 'reason', label: 'Lý do' },
+              { key: 'status', label: 'Trạng thái' }
+            ]}
+            rows={displayRequests}
+          />
           <button
             type="button"
             className="wd-pill-btn-primary"

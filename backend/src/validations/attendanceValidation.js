@@ -12,7 +12,36 @@ export const clockInSchema = z.object({
       }
     )
     .default('KIOSK_TERMINAL'),
-  clock_in_time: clinicalDateTimeSchema.optional().nullable()
+  clock_in_time: clinicalDateTimeSchema.optional().nullable(),
+  device_id: z.string().trim().max(36).optional().nullable(),
+  device_code: z.string().trim().max(50).optional().nullable(),
+  device_location: z.string().trim().max(200).optional().nullable()
+});
+
+export const createDeviceSchema = z.object({
+  device_code: z.string({ required_error: 'Mã máy chấm công là bắt buộc' }).trim().min(2).max(50),
+  device_name: z.string({ required_error: 'Tên máy chấm công là bắt buộc' }).trim().min(2).max(150),
+  location_name: z.string({ required_error: 'Vị trí đặt máy là bắt buộc' }).trim().min(2).max(200),
+  department_code: z.string().trim().max(50).optional().nullable(),
+  clock_method: z.enum(['BIOMETRIC', 'RFID_CARD', 'KIOSK_TERMINAL', 'MOBILE_GEOFENCE']).default('BIOMETRIC'),
+  is_active: z.boolean().optional().default(true),
+  notes: z.string().trim().max(255).optional().nullable()
+});
+
+export const submitAdjustmentSchema = z.object({
+  attendance_id: z.string().trim().max(36).optional().nullable(),
+  shift_id: z.string().trim().max(36).optional().nullable(),
+  staff_id: z.string().trim().min(1).optional(),
+  device_id: z.string().trim().max(36).optional().nullable(),
+  requested_clock_in: clinicalDateTimeSchema,
+  requested_clock_out: clinicalDateTimeSchema.optional().nullable(),
+  adjustment_type: z.enum(['FIX_TIME', 'MISSED_PUNCH', 'EXCUSED_LATE']).default('FIX_TIME'),
+  reason: z.string({ required_error: 'Vui lòng nhập lý do sửa công' }).trim().min(3).max(1000)
+});
+
+export const reviewAdjustmentSchema = z.object({
+  status: z.enum(['APPROVED', 'REJECTED']),
+  reviewer_feedback: z.string({ required_error: 'Vui lòng nhập phản hồi xử lý' }).trim().min(2).max(1000)
 });
 
 export const clockOutSchema = z.object({
