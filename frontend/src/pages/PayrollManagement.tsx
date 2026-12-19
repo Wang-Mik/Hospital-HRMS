@@ -27,6 +27,7 @@ import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 import { AccountingImportModal } from '../components/payroll/AccountingImportModal';
 import { RunInspectionModal } from '../components/payroll/RunInspectionModal';
+import { PayrollReconciliationPanel } from '../components/payroll/PayrollReconciliationPanel';
 import { exportTimesheetsToCsv } from '../utils/payrollCsv';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
@@ -47,6 +48,10 @@ export interface PaySlipItem {
   overtime_pay: number;
   on_call_allowance: number;
   surgery_allowance: number;
+  education_allowance: number;
+  specialty_allowance: number;
+  tenure_allowance: number;
+  job_category_allowance: number;
   kpi_bonus: number;
   gross_pay: number;
   tax_deductions: number;
@@ -79,6 +84,10 @@ export interface BankElection {
   routing_number: string;
   is_primary: boolean;
 }
+
+const asLocalDate = (value: Date) => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+const currentMonthStart = () => asLocalDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+const currentMonthEnd = () => asLocalDate(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0));
 
 export const PayrollManagement: React.FC = () => {
   const { t, lang } = useTranslation();
@@ -145,9 +154,9 @@ export const PayrollManagement: React.FC = () => {
 
   // New Run state
   const [runCreationMode, setRunCreationMode] = useState<'DRAFT' | 'SYSTEM_AUTO'>('DRAFT');
-  const [newRunStart, setNewRunStart] = useState('2026-11-01');
-  const [newRunEnd, setNewRunEnd] = useState('2026-11-30');
-  const [newRunCutoff, setNewRunCutoff] = useState('2026-11-30T23:59');
+  const [newRunStart, setNewRunStart] = useState(currentMonthStart);
+  const [newRunEnd, setNewRunEnd] = useState(currentMonthEnd);
+  const [newRunCutoff, setNewRunCutoff] = useState(`${currentMonthEnd()}T23:59`);
 
   // Payslip discrepancy reporting state
   const [showIssueForm, setShowIssueForm] = useState(false);
@@ -273,35 +282,29 @@ export const PayrollManagement: React.FC = () => {
         const otPay = Number(s.overtime_pay) || 0;
         const onCallAllowance = Number(s.on_call_allowance) || 0;
         const surgeryAllowance = Number(s.surgery_allowance) || 0;
+        const educationAllowance = Number(s.education_allowance) || 0;
+        const specialtyAllowance = Number(s.specialty_allowance) || 0;
+        const tenureAllowance = Number(s.tenure_allowance) || 0;
+        const jobCategoryAllowance = Number(s.job_category_allowance) || 0;
         const kpiBonus = Number(s.kpi_bonus) || 0;
-        const grossPay = basePay + nightDiff + otPay + onCallAllowance + surgeryAllowance + kpiBonus;
+        const grossPay = basePay + nightDiff + otPay + onCallAllowance + surgeryAllowance + educationAllowance + specialtyAllowance + tenureAllowance + jobCategoryAllowance + kpiBonus;
 
         const dbSi = Number(s.social_insurance) || 0;
         const dbTax = Number(s.tax_deductions) || 0;
         const dbOther = Number(s.other_deductions) || 0;
         const dbNetPay = Number(s.net_pay) || 0;
-        const isAccountingImport = s.import_source === 'ACCOUNTING_IMPORT';
-        const hasDbDeductions = dbSi > 0 || dbTax > 0 || dbOther > 0;
-
-        // Chỉ ước lượng dự phòng cho các phiếu lương seed cũ chưa lưu cột khấu trừ trong DB
-        let si = dbSi;
-        let tax = dbTax;
-        if (!isAccountingImport && !hasDbDeductions && dbNetPay > 0 && dbNetPay < grossPay) {
-          si = Math.round(basePay * 0.105);
-          const taxable = Math.max(0, grossPay - si - 11000000);
-          tax = Math.round(taxable * 0.10);
-        }
+        const si = dbSi;
+        const tax = dbTax;
 
         const netPay = dbNetPay > 0 ? dbNetPay : Math.max(0, grossPay - tax - si - dbOther);
         const periodLabel = s.run_start_date && s.run_end_date
           ? `${s.run_start_date} - ${s.run_end_date}`
           : (s.run_id || t('payroll.kpi_default_period', 'Kỳ Quyết Toán'));
 
-        const rateFromDb = Number(s.base_hourly_rate) || (serverPayRate?.base_hourly_rate ? Number(serverPayRate.base_hourly_rate) : 0);
-        const baseHourlyRate = rateFromDb > 0 ? rateFromDb : (basePay > 0 ? Math.round(basePay / 176) : 125000);
-        const baseHours = baseHourlyRate > 0 ? Math.round(basePay / baseHourlyRate) : 176;
-        const nightHours = baseHourlyRate > 0 ? Math.round(nightDiff / (baseHourlyRate * 0.3)) : (nightDiff > 0 ? 16 : 0);
-        const otHours = baseHourlyRate > 0 ? Math.round(otPay / (baseHourlyRate * 1.5)) : (otPay > 0 ? 12 : 0);
+        const baseHourlyRate = Number(s.base_hourly_rate) || 0;
+        const baseHours = baseHourlyRate > 0 ? Math.round(basePay / baseHourlyRate) : 0;
+        const nightHours = 0;
+        const otHours = 0;
 
         return {
           id: s.id,
@@ -319,6 +322,10 @@ export const PayrollManagement: React.FC = () => {
           overtime_pay: otPay,
           on_call_allowance: onCallAllowance,
           surgery_allowance: surgeryAllowance,
+          education_allowance: educationAllowance,
+          specialty_allowance: specialtyAllowance,
+          tenure_allowance: tenureAllowance,
+          job_category_allowance: jobCategoryAllowance,
           kpi_bonus: kpiBonus,
           gross_pay: grossPay,
           tax_deductions: tax,
@@ -414,8 +421,8 @@ export const PayrollManagement: React.FC = () => {
   };
 
   const currentNet = slips[0]?.net_pay || 0;
-  const currentBasePay = slips[0]?.base_pay || (serverPayRate?.base_hourly_rate ? Number(serverPayRate.base_hourly_rate) * 176 : 0);
-  const currentBaseRate = slips[0]?.base_hourly_rate || (serverPayRate?.base_hourly_rate ? Number(serverPayRate.base_hourly_rate) : 0);
+  const currentBasePay = slips[0]?.base_pay || 0;
+  const currentBaseRate = slips[0]?.base_hourly_rate || 0;
   const currentNightDiff = slips[0]?.night_differential || 0;
   const currentOT = slips[0]?.overtime_pay || 0;
 
@@ -478,6 +485,12 @@ export const PayrollManagement: React.FC = () => {
         </Alert>
       )}
 
+      <PayrollReconciliationPanel
+        isOperator={isHR}
+        canAccount={user?.role === 'ACCOUNTANT' || user?.role === 'SUPER_ADMIN'}
+        canCreateRun={hasAnyRole(user, ROLE_GROUPS.HR_OPERATIONS)}
+      />
+
       {/* Navigation Tabs */}
       <div className="wd-tabs">
         {isHR && (
@@ -533,7 +546,7 @@ export const PayrollManagement: React.FC = () => {
                     {formatCurrency(currentBasePay)}
                   </div>
                   <div className="text-muted mt-1" style={{ fontSize: '11px' }}>
-                    {currentBaseRate > 0 ? `${formatCurrency(currentBaseRate)} ${t('payroll.kpi_rate_suffix', '/ giờ | ')}` : ''}{serverPayRate?.tax_tier || user?.role || t('payroll.kpi_hospital_quota', 'Định mức bệnh viện')}
+                    {currentBaseRate > 0 ? `${formatCurrency(currentBaseRate)} ${t('payroll.kpi_rate_suffix', '/ giờ')}` : 'Theo bảng lương của kỳ này'}
                   </div>
                   {!serverPayRate?.is_salary_increment_hidden && serverPayRate?.last_salary_increment_date && (
                     <div className="text-success mt-1 d-flex align-items-center gap-1" style={{ fontSize: '11px' }}>

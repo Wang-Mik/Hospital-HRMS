@@ -199,9 +199,13 @@ router.get('/:staff_id/documents', employeeController.getDocumentsByStaffId);
  *         description: Employee code or email already exists
  */
 router.get('/', employeeController.getAllEmployees);
-router.get('/licenses', employeeController.getAllLicenses);
+router.get('/licenses', hrOnly, employeeController.getAllLicenses);
 router.post('/licenses', hrOnly, employeeController.createLicense);
 router.patch('/licenses/:id/status', hrOnly, employeeController.updateLicenseStatus);
+router.patch('/licenses/:id/scope', hrOnly, employeeController.updateLicenseScope);
+router.get('/licenses/renewals', employeeController.getLicenseRenewals);
+router.post('/licenses/:id/renewal', employeeController.createLicenseRenewal);
+router.patch('/licenses/renewals/:requestId', employeeController.updateLicenseRenewal);
 router.get('/:id/dossier', employeeController.getEmployeeFullDossier);
 router.get('/:id', employeeController.getEmployeeWithActiveLicenses);
 router.post('/', hrOnly, validateRequest({ body: createEmployeeSchema }), employeeController.createEmployee);

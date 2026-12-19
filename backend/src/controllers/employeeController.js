@@ -1,4 +1,5 @@
 import employeeService from '../services/employeeService.js';
+import licenseRenewalService from '../services/licenseRenewalService.js';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles.js';
 
 export const employeeController = {
@@ -421,6 +422,42 @@ export const employeeController = {
         success: false,
         message: error.message || 'Failed to update license status'
       });
+    }
+  },
+
+  async updateLicenseScope(req, res) {
+    try {
+      const data = await employeeService.updateLicenseScope(req.params.id, req.body, { ...(req.user || {}), ip: req.ip });
+      return res.json({ success: true, data });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ success: false, message: error.message });
+    }
+  },
+
+  async getLicenseRenewals(req, res) {
+    try {
+      const data = await licenseRenewalService.list(req.query, req.user || {});
+      return res.json({ success: true, count: data.length, data });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+  },
+
+  async createLicenseRenewal(req, res) {
+    try {
+      const data = await licenseRenewalService.create(req.params.id, req.body, { ...(req.user || {}), ip: req.ip });
+      return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ success: false, message: error.message });
+    }
+  },
+
+  async updateLicenseRenewal(req, res) {
+    try {
+      const data = await licenseRenewalService.updateStatus(req.params.requestId, req.body, { ...(req.user || {}), ip: req.ip });
+      return res.json({ success: true, data });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ success: false, message: error.message });
     }
   },
 

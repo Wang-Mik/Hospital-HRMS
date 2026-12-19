@@ -9,6 +9,7 @@ import {
 } from './rosterOptimizerService.js';
 import { doesLeaveOverlapShift } from '../utils/leaveOverlap.js';
 import { mapDbConcurrencyError } from '../utils/dbTx.js';
+import hrRuleService from './hrRuleService.js';
 
 const DEPT_ID_TO_CODE = {
   1: 'DEP-EMERG',
@@ -68,6 +69,12 @@ function computeRosterSnapshotToken(existingShiftMap, leaveMap, rawStaff) {
   return `v1:sh=${shCount}:lv=${lvCount}:st=${rawStaff.length}:last=${lastEnd}`;
 }
 
+async function leaveBlocksRoster(leave, targetDate) {
+  const rules = await hrRuleService.getEffective('LEAVE', targetDate);
+  const policy = rules?.rules_json?.types?.[leave.leave_type];
+  return !policy || policy.blocks_roster !== false;
+}
+
 export const shiftService = {
   /**
    * Schedule a new shift with conflict overlap detection and consecutive night shift guard
@@ -86,26 +93,47 @@ export const shiftService = {
       status = 'SCHEDULED',
       requires_handover = true,
       allow_insufficient_rest = false,
-      allow_unverified_license = false
+      replacement_for_shift_id = null,
+      // License checks are mandatory; request flags cannot authorize an exception.
     } = data;
 
     const formattedStart = normalizeDateTime(start_time);
     const formattedEnd = normalizeDateTime(end_time);
+    const requestedDepartment = department_code || department_id ? resolveDeptCode(department_code || department_id) : null;
+
+    if (replacement_for_shift_id) {
+      const [existingReplacement] = await pool.query('SELECT id, staff_id FROM Shifts WHERE replacement_for_shift_id = ? LIMIT 1', [replacement_for_shift_id]);
+      if (existingReplacement.length) {
+        if (existingReplacement[0].staff_id !== staff_id) {
+          const err = new Error('Ca này đã được gán người thay khác.');
+          err.statusCode = 409;
+          err.code = 'SHIFT_ALREADY_COVERED';
+          throw err;
+        }
+        return existingReplacement[0];
+      }
+    }
 
     // 1. Verify staff exists, active approved leave, and verified medical license for clinical positions
     const shiftDateEnd = formattedEnd.slice(0, 10);
     const shiftDateStart = formattedStart.slice(0, 10);
+    const activeLicenseRules = await hrRuleService.getEffective('LICENSE', shiftDateEnd);
+    const licenseBlockDays = Number(activeLicenseRules?.rules_json?.block_days_before_expiry ?? 30);
+    const licenseExpiryCutoff = offsetDateString(shiftDateEnd, licenseBlockDays);
 
     const [staffRows] = await pool.query(
       `SELECT 
         e.id, e.employee_code, e.first_name, e.last_name, e.department_code, e.role,
         (SELECT COUNT(*) FROM Medical_Licenses ml 
          WHERE ml.employee_id = e.id 
-           AND ml.verification_status = 'VERIFIED' 
-           AND ml.expiration_date >= ?) as verified_license_count,
+           AND ml.verification_status = 'VERIFIED' AND ml.scope_verified = TRUE
+           AND ml.specialty_code = e.specialty
+           AND (JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE(COALESCE(?, e.department_code)))
+                OR JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE('*')))
+           AND ml.expiration_date > ?) as verified_license_count,
         (SELECT COUNT(*) FROM Leave_Requests lr 
          WHERE lr.staff_id = e.employee_code 
-           AND lr.status IN ('APPROVED', 'DEPT_APPROVED') 
+           AND lr.status IN ('PENDING', 'APPROVED', 'DEPT_APPROVED')
            AND lr.start_date <= ? AND lr.end_date >= ?) as active_leave_count,
         (SELECT COUNT(*) FROM Surge_Dispatches sd
          WHERE sd.selected_staff_id = e.employee_code
@@ -114,7 +142,7 @@ export const shiftService = {
        FROM Employees e 
        WHERE e.employee_code = ? 
        LIMIT 1`,
-      [shiftDateEnd, shiftDateEnd, shiftDateStart, staff_id]
+      [requestedDepartment, licenseExpiryCutoff, shiftDateEnd, shiftDateStart, staff_id]
     );
 
     if (!staffRows || staffRows.length === 0) {
@@ -144,14 +172,14 @@ export const shiftService = {
         `SELECT leave_type, start_date, end_date, day_part, reason 
          FROM Leave_Requests 
          WHERE staff_id = ? 
-           AND status IN ('APPROVED', 'DEPT_APPROVED') 
+           AND status IN ('PENDING', 'APPROVED', 'DEPT_APPROVED')
            AND start_date <= ? AND end_date >= ?`,
         [staff_id, shiftDateEnd, shiftDateStart]
       );
       const overlappingLeave = (leaveRows || []).find((lv) =>
         doesLeaveOverlapShift(lv, formattedStart, formattedEnd)
       );
-      if (overlappingLeave) {
+      if (overlappingLeave && await leaveBlocksRoster(overlappingLeave, shiftDateStart)) {
         const leaveLabels = {
           ANNUAL: 'Nghỉ phép năm',
           SICK: 'Nghỉ ốm',
@@ -168,20 +196,15 @@ export const shiftService = {
     }
 
     // 1B. Constraint C1: Active Medical License (CCHN) Gating for Clinical Positions
-    const CLINICAL_ROLES = ['DOCTOR', 'NURSE', 'TECHNICIAN', 'DEPARTMENT_HEAD'];
+    const CLINICAL_ROLES = ['DOCTOR', 'NURSE', 'CHIEF_NURSE', 'TECHNICIAN', 'DEPARTMENT_HEAD'];
     if (staffMember.role && CLINICAL_ROLES.includes(staffMember.role)) {
       const verifiedCount = Number(staffMember.verified_license_count ?? 1);
       if (staffMember.verified_license_count !== undefined && verifiedCount === 0) {
-        if (!allow_unverified_license) {
-          const err = new Error(`Ràng buộc pháp lý CCHN: Cán bộ y tế ${staffMember.last_name || ''} ${staffMember.first_name || ''} (${staff_id}) chưa có Chứng chỉ hành nghề được xác thực (VERIFIED) hoặc CCHN đã hết hạn trước ngày ${shiftDateEnd}. Căn cứ Luật Khám bệnh, chữa bệnh 2023, không được phân ca trực lâm sàng.`);
-          err.statusCode = 409;
-          err.code = 'EXPIRED_OR_INVALID_LICENSE';
-          err.requires_license_confirmation = true;
-          throw err;
-        } else {
-          restWarning = restWarning || {};
-          restWarning.license_warning = `Cảnh báo: Phân ca đặc cách chưa xác thực CCHN cho cán bộ ${staff_id} theo phê duyệt của Trưởng khoa/HR.`;
-        }
+        const err = new Error(`Ràng buộc CCHN: ${staffMember.last_name || ''} ${staffMember.first_name || ''} (${staff_id}) cần giấy phép đã xác minh, đúng chuyên khoa/khoa và còn hạn đến ${licenseExpiryCutoff}. Không thể duyệt ngoại lệ sau ngày hết hạn.`);
+        err.statusCode = 409;
+        err.code = 'EXPIRED_OR_INVALID_LICENSE';
+        err.requires_license_confirmation = false;
+        throw err;
       }
     }
 
@@ -331,8 +354,8 @@ export const shiftService = {
       INSERT INTO Shifts (
         id, staff_id, department_code, start_time, end_time, scheduled_end_time, shift_type,
         on_call_tier, team_code, is_24h_on_call, status, requires_handover,
-        approval_status, submitted_by, approved_by, approved_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        approval_status, submitted_by, approved_by, approved_at, replacement_for_shift_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     await pool.execute(insertSql, [
@@ -351,7 +374,8 @@ export const shiftService = {
       approvalStatus,
       submittedBy,
       approvedBy,
-      approvedAt
+      approvedAt,
+      replacement_for_shift_id
     ]);
 
     return {
@@ -361,6 +385,7 @@ export const shiftService = {
       department_id: typeof department_id === 'number' ? department_id : 1,
       start_time: formattedStart,
       end_time: formattedEnd,
+      replacement_for_shift_id,
       shift_type,
       on_call_tier,
       team_code: team_code || 'GENERAL',
@@ -550,7 +575,7 @@ export const shiftService = {
         `SELECT leave_type, start_date, end_date, day_part
          FROM Leave_Requests 
          WHERE staff_id = ? 
-           AND status IN ('APPROVED', 'DEPT_APPROVED')
+           AND status IN ('PENDING', 'APPROVED', 'DEPT_APPROVED')
            AND start_date <= ? AND end_date >= ?`,
         [staff_id, rangeEnd.slice(0, 10), rangeStart.slice(0, 10)]
       );
@@ -608,7 +633,7 @@ export const shiftService = {
         return doesLeaveOverlapShift(normLv, shiftStart, shiftEnd);
       });
 
-      if (leaveConflict) {
+      if (leaveConflict && await leaveBlocksRoster(leaveConflict, dateStr)) {
         breakdown.leave_count += 1;
         conflicts.push({
           date: dateStr,
@@ -761,6 +786,10 @@ export const shiftService = {
       throw err;
     }
 
+    const activeLicenseRules = await hrRuleService.getEffective('LICENSE', end_date);
+    const licenseBlockDays = Number(activeLicenseRules?.rules_json?.block_days_before_expiry ?? 30);
+    const licenseExpiryCutoff = offsetDateString(end_date, licenseBlockDays);
+
     const resolvedDeptCode = department_code || resolveDeptCode(department_id);
     const normalizedModel =
       rotation_model === '2CA_3KIP'
@@ -793,11 +822,11 @@ export const shiftService = {
         `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
                 (SELECT COUNT(*) FROM Medical_Licenses ml
                  WHERE ml.employee_id = e.id
-                   AND ml.verification_status = 'VERIFIED'
-                   AND ml.expiration_date >= ?) AS verified_license_count
+                   AND ml.verification_status = 'VERIFIED' AND ml.scope_verified = TRUE AND ml.specialty_code = e.specialty AND (JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE(?)) OR JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE('*')))
+                   AND ml.expiration_date > ?) AS verified_license_count
          FROM Employees e
          WHERE e.employee_code IN (?)`,
-        [end_date, manualCodes]
+        [resolvedDeptCode, licenseExpiryCutoff, manualCodes]
       );
       rawStaff = Array.isArray(empRes) && Array.isArray(empRes[0]) ? empRes[0] : [];
       if (rawStaff.length === 0) {
@@ -809,8 +838,8 @@ export const shiftService = {
         `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
                 (SELECT COUNT(*) FROM Medical_Licenses ml
                  WHERE ml.employee_id = e.id
-                   AND ml.verification_status = 'VERIFIED'
-                   AND ml.expiration_date >= ?) AS verified_license_count,
+                   AND ml.verification_status = 'VERIFIED' AND ml.scope_verified = TRUE AND ml.specialty_code = e.specialty AND (JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE(?)) OR JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE('*')))
+                   AND ml.expiration_date > ?) AS verified_license_count,
                 (SELECT MIN(ml2.expiration_date) FROM Medical_Licenses ml2
                  WHERE ml2.employee_id = e.id
                    AND ml2.verification_status = 'VERIFIED') AS license_expiration_date,
@@ -821,7 +850,7 @@ export const shiftService = {
          FROM Employees e
          WHERE e.employee_code IN (?)
            AND e.status = 'ACTIVE'`,
-        [end_date, targetCodes]
+        [resolvedDeptCode, licenseExpiryCutoff, targetCodes]
       );
       rawStaff = selectedRows || [];
     } else {
@@ -829,8 +858,8 @@ export const shiftService = {
         `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
                 (SELECT COUNT(*) FROM Medical_Licenses ml
                  WHERE ml.employee_id = e.id
-                   AND ml.verification_status = 'VERIFIED'
-                   AND ml.expiration_date >= ?) AS verified_license_count,
+                   AND ml.verification_status = 'VERIFIED' AND ml.scope_verified = TRUE AND ml.specialty_code = e.specialty AND (JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE(?)) OR JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE('*')))
+                   AND ml.expiration_date > ?) AS verified_license_count,
                 (SELECT MIN(ml2.expiration_date) FROM Medical_Licenses ml2
                  WHERE ml2.employee_id = e.id
                    AND ml2.verification_status = 'VERIFIED') AS license_expiration_date,
@@ -841,7 +870,7 @@ export const shiftService = {
          FROM Employees e
          WHERE e.department_code = ?
            AND e.status = 'ACTIVE'`,
-        [end_date, resolvedDeptCode]
+        [resolvedDeptCode, licenseExpiryCutoff, resolvedDeptCode]
       );
       rawStaff = allDeptRows || [];
     }
@@ -879,12 +908,13 @@ export const shiftService = {
           `SELECT staff_id, leave_type, start_date, end_date, day_part
            FROM Leave_Requests
            WHERE staff_id IN (?)
-             AND status IN ('APPROVED', 'DEPT_APPROVED')
+             AND status IN ('PENDING', 'APPROVED', 'DEPT_APPROVED')
              AND start_date <= ?
              AND end_date >= ?`,
           [allCodes, offsetDateString(end_date, 1), start_date]
         );
         const leaveRows = Array.isArray(leaveRes) && Array.isArray(leaveRes[0]) ? leaveRes[0] : [];
+        const ruleCache = new Map();
         for (const lv of leaveRows) {
           if (!lv || !lv.staff_id) continue;
           const sDate = lv.start_date instanceof Date
@@ -893,6 +923,12 @@ export const shiftService = {
           const eDate = lv.end_date instanceof Date
             ? lv.end_date.toISOString().slice(0, 10)
             : String(lv.end_date || '').slice(0, 10);
+          let policyRules = ruleCache.get(sDate);
+          if (!ruleCache.has(sDate)) {
+            policyRules = await hrRuleService.getEffective('LEAVE', sDate);
+            ruleCache.set(sDate, policyRules);
+          }
+          if (policyRules?.rules_json?.types?.[lv.leave_type]?.blocks_roster === false) continue;
           if (!leaveMap.has(lv.staff_id)) leaveMap.set(lv.staff_id, []);
           leaveMap.get(lv.staff_id).push({
             start_date: sDate,
@@ -1247,6 +1283,10 @@ export const shiftService = {
       throw err;
     }
 
+    const activeLicenseRules = await hrRuleService.getEffective('LICENSE', end_date);
+    const licenseBlockDays = Number(activeLicenseRules?.rules_json?.block_days_before_expiry ?? 30);
+    const licenseExpiryCutoff = offsetDateString(end_date, licenseBlockDays);
+
     const resolvedDeptCode = department_code || resolveDeptCode(department_id);
     const staffCodesFromDraft = Array.from(
       new Set(custom_shifts.map((s) => s?.staff_id).filter(Boolean))
@@ -1256,8 +1296,8 @@ export const shiftService = {
       `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.specialty,
               (SELECT COUNT(*) FROM Medical_Licenses ml
                WHERE ml.employee_id = e.id
-                 AND ml.verification_status = 'VERIFIED'
-                 AND ml.expiration_date >= ?) AS verified_license_count,
+                 AND ml.verification_status = 'VERIFIED' AND ml.scope_verified = TRUE AND ml.specialty_code = e.specialty AND (JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE(?)) OR JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE('*')))
+                 AND ml.expiration_date > ?) AS verified_license_count,
               (SELECT MIN(ml2.expiration_date) FROM Medical_Licenses ml2
                WHERE ml2.employee_id = e.id
                  AND ml2.verification_status = 'VERIFIED') AS license_expiration_date,
@@ -1268,7 +1308,7 @@ export const shiftService = {
        FROM Employees e
        WHERE (e.department_code = ? OR e.employee_code IN (?))
          AND e.status = 'ACTIVE'`,
-      [end_date, resolvedDeptCode, staffCodesFromDraft.length > 0 ? staffCodesFromDraft : ['__NONE__']]
+      [resolvedDeptCode, licenseExpiryCutoff, resolvedDeptCode, staffCodesFromDraft.length > 0 ? staffCodesFromDraft : ['__NONE__']]
     );
 
     const rawStaff = deptStaff || [];
@@ -1292,16 +1332,23 @@ export const shiftService = {
           `SELECT staff_id, leave_type, start_date, end_date, day_part
            FROM Leave_Requests
            WHERE staff_id IN (?)
-             AND status IN ('APPROVED', 'DEPT_APPROVED')
+             AND status IN ('PENDING', 'APPROVED', 'DEPT_APPROVED')
              AND start_date <= ?
              AND end_date >= ?`,
           [allCodes, offsetDateString(end_date, 1), start_date]
         );
         const leaveRows = Array.isArray(leaveRes) && Array.isArray(leaveRes[0]) ? leaveRes[0] : [];
+        const ruleCache = new Map();
         for (const lv of leaveRows) {
           if (!lv || !lv.staff_id) continue;
           const sDate = lv.start_date instanceof Date ? lv.start_date.toISOString().slice(0, 10) : String(lv.start_date || '').slice(0, 10);
           const eDate = lv.end_date instanceof Date ? lv.end_date.toISOString().slice(0, 10) : String(lv.end_date || '').slice(0, 10);
+          let policyRules = ruleCache.get(sDate);
+          if (!ruleCache.has(sDate)) {
+            policyRules = await hrRuleService.getEffective('LEAVE', sDate);
+            ruleCache.set(sDate, policyRules);
+          }
+          if (policyRules?.rules_json?.types?.[lv.leave_type]?.blocks_roster === false) continue;
           if (!leaveMap.has(lv.staff_id)) leaveMap.set(lv.staff_id, []);
           leaveMap.get(lv.staff_id).push({
             start_date: sDate,
@@ -1613,7 +1660,7 @@ export const shiftService = {
       if (nextStatus !== 'CANCELLED' && (nextStaffId !== existing.staff_id || nextStart !== normalizeDateTime(existing.start_time) || nextEnd !== normalizeDateTime(existing.end_time))) {
         const [leaves] = await connection.query(
           `SELECT leave_type, start_date, end_date, day_part FROM Leave_Requests
-           WHERE staff_id = ? AND status IN ('APPROVED', 'DEPT_APPROVED')
+           WHERE staff_id = ? AND status IN ('PENDING', 'APPROVED', 'DEPT_APPROVED')
              AND start_date <= ? AND end_date >= ?`,
           [nextStaffId, nextEnd.slice(0, 10), nextStart.slice(0, 10)]
         );
@@ -1801,6 +1848,9 @@ export const shiftService = {
 
     const targetDate = shift_date || new Date().toISOString().slice(0, 10);
     const resolvedDept = department_code || resolveDeptCode(department_id);
+    const activeLicenseRules = await hrRuleService.getEffective('LICENSE', targetDate);
+    const licenseBlockDays = Number(activeLicenseRules?.rules_json?.block_days_before_expiry ?? 30);
+    const licenseExpiryCutoff = offsetDateString(targetDate, licenseBlockDays);
 
     // Calculate shift interval
     let startTimeStr = '07:00:00';
@@ -1857,7 +1907,7 @@ export const shiftService = {
            AND s_ov.start_time < ? AND s_ov.end_time > ?) AS has_overlapping_shift,
         (SELECT COUNT(*) FROM Leave_Requests lr 
          WHERE lr.staff_id = e.employee_code 
-           AND lr.status IN ('APPROVED', 'DEPT_APPROVED') 
+           AND lr.status IN ('PENDING', 'APPROVED', 'DEPT_APPROVED')
            AND lr.start_date <= ? AND lr.end_date >= ?) AS is_on_leave,
         (SELECT MAX(s_prev.end_time) FROM Shifts s_prev 
          WHERE s_prev.staff_id = e.employee_code 
@@ -1874,7 +1924,7 @@ export const shiftService = {
            AND s_m2.start_time >= ? AND s_m2.start_time <= ?) AS monthly_duty_hours
       FROM Employees e
       LEFT JOIN Departments d ON e.department_code = d.department_code
-      LEFT JOIN Medical_Licenses ml ON ml.employee_id = e.id AND ml.verification_status = 'VERIFIED' AND ml.expiration_date >= ?
+      LEFT JOIN Medical_Licenses ml ON ml.employee_id = e.id AND ml.verification_status = 'VERIFIED' AND ml.scope_verified = TRUE AND ml.specialty_code = e.specialty AND (JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE(?)) OR JSON_CONTAINS(ml.department_scope_json, JSON_QUOTE('*'))) AND ml.expiration_date > ?
       WHERE e.status = 'ACTIVE'
     `;
     const params = [
@@ -1888,7 +1938,8 @@ export const shiftService = {
       monthEnd,
       monthStart,
       monthEnd,
-      targetDate
+      resolvedDept,
+      licenseExpiryCutoff
     ];
 
     if (resolvedDept && resolvedDept !== 'ALL') {
@@ -1903,11 +1954,25 @@ export const shiftService = {
 
     const [rows] = await pool.query(sql, params);
 
-    const CLINICAL_ROLES = ['DOCTOR', 'NURSE', 'TECHNICIAN', 'DEPARTMENT_HEAD'];
+    const CLINICAL_ROLES = ['DOCTOR', 'NURSE', 'TECHNICIAN', 'DEPARTMENT_HEAD', 'CHIEF_NURSE'];
+
+    const leaveBlockedStaff = new Set();
+    if ((rows || []).length) {
+      const [leaveRows] = await pool.query(
+        `SELECT staff_id, leave_type, start_date, end_date, day_part FROM Leave_Requests
+         WHERE staff_id IN (?) AND status IN ('PENDING','DEPT_APPROVED','APPROVED')
+           AND start_date <= ? AND end_date >= ?`,
+        [(rows || []).map((row) => row.employee_code), targetEnd.slice(0, 10), targetStart.slice(0, 10)]
+      );
+      for (const leave of leaveRows || []) {
+        const overlaps = doesLeaveOverlapShift(leave, targetStart, targetEnd);
+        if (overlaps && await leaveBlocksRoster(leave, targetDate)) leaveBlockedStaff.add(leave.staff_id);
+      }
+    }
 
     const evaluated = (rows || []).map(emp => {
       const hasOverlap = Number(emp.has_overlapping_shift) > 0;
-      const onLeave = Number(emp.is_on_leave) > 0;
+      const onLeave = leaveBlockedStaff.has(emp.employee_code);
       const isOnCall = Number(emp.is_scheduled_on_call) > 0;
       const isClinical = CLINICAL_ROLES.includes(emp.role);
       const hasValidLicense = !isClinical || Boolean(emp.license_number);
@@ -2567,7 +2632,7 @@ export const shiftService = {
         AND NOT EXISTS (
           SELECT 1 FROM Leave_Requests lr
           WHERE lr.staff_id = Shifts.staff_id
-            AND lr.status IN ('APPROVED', 'DEPT_APPROVED')
+            AND lr.status IN ('PENDING', 'APPROVED', 'DEPT_APPROVED')
             AND Shifts.start_time < TIMESTAMP(
               lr.end_date,
               CASE lr.day_part
@@ -2606,7 +2671,7 @@ export const shiftService = {
       try {
         const [conflicted] = await pool.query(
           `SELECT s.id, s.staff_id FROM Shifts s
-           JOIN Leave_Requests lr ON lr.staff_id = s.staff_id AND lr.status IN ('APPROVED', 'DEPT_APPROVED')
+           JOIN Leave_Requests lr ON lr.staff_id = s.staff_id AND lr.status IN ('PENDING', 'APPROVED', 'DEPT_APPROVED')
            WHERE s.id IN (?)
              AND s.start_time < TIMESTAMP(lr.end_date, CASE lr.day_part WHEN 'FIRST_HALF' THEN '12:30:00' WHEN 'SECOND_HALF' THEN '21:00:00' ELSE '23:59:59' END)
              AND s.end_time > TIMESTAMP(lr.start_date, CASE lr.day_part WHEN 'FIRST_HALF' THEN '07:00:00' WHEN 'SECOND_HALF' THEN '13:30:00' ELSE '00:00:00' END)

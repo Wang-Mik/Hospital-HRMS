@@ -3,6 +3,34 @@ import pool from '../db.js';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles.js';
 
 export const leaveController = {
+  async getCoverageCases(req, res) {
+    try {
+      const department_code = req.query.department_code || req.user?.department_code;
+      const data = await leaveService.getCoverageCases({ department_code, status: req.query.status });
+      return res.json({ success: true, count: data.length, data });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+  },
+
+  async getCoverageCandidates(req, res) {
+    try {
+      const data = await leaveService.getCoverageCandidates(req.params.id);
+      return res.json({ success: true, data });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+  },
+
+  async assignCoverage(req, res) {
+    try {
+      const data = await leaveService.assignCoverageCase(req.params.id, req.body, { ...(req.user || {}), ip: req.ip });
+      return res.json({ success: true, data });
+    } catch (error) {
+      return res.status(error.statusCode || 400).json({ success: false, code: error.code, message: error.message });
+    }
+  },
+
   /**
    * POST /api/leave
    */
@@ -14,7 +42,8 @@ export const leaveController = {
       leave_type = 'ANNUAL',
       reason = null,
       day_part = 'FULL',
-      days_requested = null
+      days_requested = null,
+      supporting_data = null
     } = req.body;
 
     if (!staff_id || !start_date || !end_date) {
@@ -52,7 +81,7 @@ export const leaveController = {
       });
     }
 
-    const validLeaveTypes = ['SICK', 'ANNUAL', 'UNPAID', 'MATERNITY'];
+    const validLeaveTypes = ['SICK', 'ANNUAL', 'UNPAID', 'MATERNITY', 'PATERNITY', 'POST_NIGHT_REST', 'BEREAVEMENT'];
     if (!validLeaveTypes.includes(leave_type)) {
       return res.status(400).json({
         success: false,
@@ -82,7 +111,8 @@ export const leaveController = {
         leave_type,
         reason,
         day_part,
-        days_requested
+        days_requested,
+        supporting_data
       });
 
       return res.status(201).json({
@@ -211,7 +241,7 @@ export const leaveController = {
       });
     }
 
-    const validLeaveTypes = ['SICK', 'ANNUAL', 'UNPAID', 'MATERNITY'];
+    const validLeaveTypes = ['SICK', 'ANNUAL', 'UNPAID', 'MATERNITY', 'PATERNITY', 'POST_NIGHT_REST', 'BEREAVEMENT'];
     if (!validLeaveTypes.includes(leave_type)) {
       return res.status(400).json({
         success: false,
@@ -240,7 +270,7 @@ export const leaveController = {
         leave_type,
         total_days,
         used_days
-      });
+      }, { ...(req.user || {}), ip: req.ip });
 
       return res.status(201).json({
         success: true,
@@ -249,9 +279,9 @@ export const leaveController = {
       });
     } catch (error) {
       console.error('[leaveController.setLeaveBalance Error]:', error);
-      return res.status(500).json({
+      return res.status(error.statusCode || 500).json({
         success: false,
-        message: 'Failed to save leave balance',
+        message: error.statusCode ? error.message : 'Failed to save leave balance',
         error: error.message
       });
     }

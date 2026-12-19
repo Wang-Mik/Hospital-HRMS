@@ -15,6 +15,7 @@ export interface EmploymentContract {
   end_date?: string;
   job_title: string;
   base_salary: number;
+  annual_leave_days: number;
   status: 'ACTIVE' | 'EXPIRED' | 'TERMINATED';
   file_url?: string;
   notes?: string;
@@ -111,6 +112,21 @@ export const hrApi = {
 
   createCommendationDiscipline: async (payload: Partial<CommendationDiscipline>): Promise<CommendationDiscipline> => {
     const res = await axiosClient.post('/hr/rewards-disciplines', payload);
+    return res.data?.data;
+  },
+
+  getRecognitionNominations: async (filters?: { status?: string; record_type?: string; award_cycle?: string; period_start?: string }) => {
+    const res = await axiosClient.get('/hr/rewards-disciplines/nominations', { params: filters });
+    return res.data?.data || [];
+  },
+
+  createRecognitionNomination: async (payload: any) => {
+    const res = await axiosClient.post('/hr/rewards-disciplines/nominations', payload);
+    return res.data?.data;
+  },
+
+  decideRecognitionNomination: async (id: string, payload: { status: string; reviewer_notes: string }) => {
+    const res = await axiosClient.patch(`/hr/rewards-disciplines/nominations/${id}`, payload);
     return res.data?.data;
   },
 

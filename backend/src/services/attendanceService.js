@@ -66,7 +66,9 @@ export const attendanceService = {
       staff_id,
       shift_id = null,
       clock_in_method = 'KIOSK_TERMINAL',
-      clock_in_time = null
+      clock_in_time = null,
+      source_device_id = null,
+      source_event_id = null
     } = data;
 
     const formattedClockIn = normalizeDateTime(clock_in_time);
@@ -77,6 +79,17 @@ export const attendanceService = {
 
       try {
         await connection.beginTransaction();
+
+      if (source_device_id && source_event_id) {
+        const [priorRows] = await connection.query(
+          'SELECT * FROM Attendances WHERE source_device_id = ? AND source_event_id = ? LIMIT 1 FOR UPDATE',
+          [source_device_id, source_event_id]
+        );
+        if (priorRows.length) {
+          await connection.rollback();
+          return { ...priorRows[0], idempotent_replay: true };
+        }
+      }
 
       let attendanceStatus = 'PRESENT';
       let effectiveShiftId = shift_id || null;
@@ -162,19 +175,31 @@ export const attendanceService = {
 
       const attendanceId = randomUUID();
       const insertSql = `
-        INSERT INTO Attendances (
-          id, shift_id, staff_id, clock_in_time, clock_in_method, attendance_status, overtime_minutes
-        ) VALUES (?, ?, ?, ?, ?, ?, 0)
+        INSERT IGNORE INTO Attendances (
+          id, shift_id, staff_id, clock_in_time, clock_in_method, attendance_status, overtime_minutes,
+          source_device_id, source_event_id
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
       `;
 
-      await connection.execute(insertSql, [
+      const [insertResult] = await connection.execute(insertSql, [
         attendanceId,
         effectiveShiftId,
         staff_id,
         formattedClockIn,
         clock_in_method,
-        attendanceStatus
+        attendanceStatus,
+        source_device_id,
+        source_event_id
       ]);
+      if (!insertResult.affectedRows && source_device_id && source_event_id) {
+        const [priorRows] = await connection.query(
+          'SELECT * FROM Attendances WHERE source_device_id = ? AND source_event_id = ? LIMIT 1',
+          [source_device_id, source_event_id]
+        );
+        await connection.rollback();
+        if (priorRows.length) return { ...priorRows[0], idempotent_replay: true };
+        throw new Error('Attendance event was not inserted and no prior record was found.');
+      }
 
       // Automatic Surge Dispatch Transition (QĐ 73/2011/QĐ-TTg)
       let surgeTransition = { is_surge_active: false };
@@ -327,6 +352,11 @@ export const attendanceService = {
       }
 
       if (attendance.clock_out_time) {
+        const alreadyClockedOut = normalizeDateTime(attendance.clock_out_time);
+        if (alreadyClockedOut === formattedClockOut) {
+          await connection.rollback();
+          return { ...attendance, idempotent_replay: true };
+        }
         await connection.rollback();
         const err = new Error(`Attendance record ${id} has already been clocked out at ${attendance.clock_out_time}.`);
         err.statusCode = 400;

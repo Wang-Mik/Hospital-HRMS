@@ -7,6 +7,10 @@ export interface ImportPaySlipRow {
   overtime_pay: number;
   on_call_allowance: number;
   surgery_allowance: number;
+  education_allowance?: number;
+  specialty_allowance?: number;
+  tenure_allowance?: number;
+  job_category_allowance?: number;
   kpi_bonus: number;
   social_insurance: number;
   tax_deductions: number;
@@ -17,6 +21,46 @@ export interface ImportPaySlipRow {
 }
 
 export const payrollApi = {
+  getReconciliationBatches: async () => {
+    const res = await axiosClient.get('/payroll/reconciliation-batches');
+    return res.data?.data || [];
+  },
+
+  getMyReconciliationRows: async () => {
+    const res = await axiosClient.get('/payroll/reconciliation-batches/mine');
+    return res.data?.data || [];
+  },
+
+  getReconciliationBatch: async (id: string) => {
+    const res = await axiosClient.get(`/payroll/reconciliation-batches/${id}`);
+    return res.data?.data;
+  },
+
+  createReconciliationBatch: async (payload: {
+    period_start: string;
+    period_end: string;
+    forecast_run_id: string;
+    rows: ImportPaySlipRow[];
+  }) => {
+    const res = await axiosClient.post('/payroll/reconciliation-batches', payload);
+    return res.data?.data;
+  },
+
+  resolveReconciliationRow: async (rowId: string, payload: { values: ImportPaySlipRow; resolution_note: string }) => {
+    const res = await axiosClient.patch(`/payroll/reconciliation-batches/rows/${rowId}/accounting-resolution`, payload);
+    return res.data?.data;
+  },
+
+  decideReconciliationRow: async (rowId: string, payload: { decision: 'CONFIRMED' | 'DISPUTED'; note?: string }) => {
+    const res = await axiosClient.post(`/payroll/reconciliation-batches/rows/${rowId}/employee-decision`, payload);
+    return res.data?.data;
+  },
+
+  createOfficialPayrollRun: async (batchId: string) => {
+    const res = await axiosClient.post(`/payroll/reconciliation-batches/${batchId}/create-run`);
+    return res.data?.data;
+  },
+
   getRuns: async () => {
     const res = await axiosClient.get('/payroll/runs');
     return res.data?.data || [];

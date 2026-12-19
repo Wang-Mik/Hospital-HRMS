@@ -1,10 +1,12 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import pool from '../db.js';
 import auditService from './auditService.js';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles.js';
 import { computeStatutoryNightHours } from '../utils/nightHours.js';
 import { normalizeDateTimeString } from '../utils/leaveOverlap.js';
 import { mapDbConcurrencyError } from '../utils/dbTx.js';
+import hrRuleService from './hrRuleService.js';
+import { countLeaveDays } from '../utils/leaveDays.js';
 
 const WORK_HOURS_SQL_EXPR = `CASE WHEN a.clock_out_time IS NOT NULL AND a.clock_out_time >= a.clock_in_time THEN TIMESTAMPDIFF(MINUTE, a.clock_in_time, a.clock_out_time) / 60.0 ELSE 0 END`;
 
@@ -31,6 +33,10 @@ function normalizePaySlipInput(data) {
   const overtime_pay = Number(data.overtime_pay) || 0;
   const on_call_allowance = Number(data.on_call_allowance) || 0;
   const surgery_allowance = Number(data.surgery_allowance) || 0;
+  const education_allowance = Number(data.education_allowance) || 0;
+  const specialty_allowance = Number(data.specialty_allowance) || 0;
+  const tenure_allowance = Number(data.tenure_allowance) || 0;
+  const job_category_allowance = Number(data.job_category_allowance) || 0;
   const kpi_bonus = Number(data.kpi_bonus) || 0;
   const social_insurance = Number(data.social_insurance) || 0;
   const tax_deductions = Number(data.tax_deductions) || 0;
@@ -42,6 +48,10 @@ function normalizePaySlipInput(data) {
     overtime_pay +
     on_call_allowance +
     surgery_allowance +
+    education_allowance +
+    specialty_allowance +
+    tenure_allowance +
+    job_category_allowance +
     kpi_bonus;
   const totalDeductions = social_insurance + tax_deductions + other_deductions;
 
@@ -56,6 +66,10 @@ function normalizePaySlipInput(data) {
     overtime_pay,
     on_call_allowance,
     surgery_allowance,
+    education_allowance,
+    specialty_allowance,
+    tenure_allowance,
+    job_category_allowance,
     kpi_bonus,
     social_insurance,
     tax_deductions,
@@ -72,7 +86,7 @@ export const payrollService = {
    * Create payroll run
    */
   async createPayrollRun(data) {
-    const { start_date, end_date, status = 'DRAFT', attendance_cutoff_at = null } = data;
+    const { start_date, end_date, status = 'DRAFT', attendance_cutoff_at = null, run_kind = 'LEGACY', idempotency_key = null, rule_snapshot = null, created_by = null } = data;
     const runId = randomUUID();
     const formattedStartDate = normalizeDateOnly(start_date);
     const formattedEndDate = normalizeDateOnly(end_date);
@@ -81,8 +95,8 @@ export const payrollService = {
       : `${formattedEndDate} 23:59:59`;
 
     const insertSql = `
-      INSERT INTO Payroll_Runs (id, start_date, end_date, status, attendance_cutoff_at)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO Payroll_Runs (id, start_date, end_date, status, attendance_cutoff_at, run_kind, idempotency_key, rule_snapshot, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     await pool.execute(insertSql, [
@@ -90,7 +104,11 @@ export const payrollService = {
       formattedStartDate,
       formattedEndDate,
       status,
-      formattedCutoff
+      formattedCutoff,
+      run_kind,
+      idempotency_key,
+      rule_snapshot ? JSON.stringify(rule_snapshot) : null,
+      created_by
     ]);
 
     return {
@@ -163,6 +181,10 @@ export const payrollService = {
         ps.overtime_pay,
         ps.on_call_allowance,
         ps.surgery_allowance,
+        ps.education_allowance,
+        ps.specialty_allowance,
+        ps.tenure_allowance,
+        ps.job_category_allowance,
         ps.kpi_bonus,
         ps.social_insurance,
         ps.tax_deductions,
@@ -176,7 +198,7 @@ export const payrollService = {
         pr.start_date AS run_start_date,
         pr.end_date AS run_end_date,
         pr.status AS run_status,
-        COALESCE(prate.base_hourly_rate, ROUND(ps.base_pay / 176, 0)) AS base_hourly_rate,
+        prate.base_hourly_rate,
         prate.tax_tier
       FROM Pay_Slips ps
       LEFT JOIN Payroll_Runs pr ON ps.run_id = pr.id
@@ -219,6 +241,10 @@ export const payrollService = {
         ps.overtime_pay,
         ps.on_call_allowance,
         ps.surgery_allowance,
+        ps.education_allowance,
+        ps.specialty_allowance,
+        ps.tenure_allowance,
+        ps.job_category_allowance,
         ps.kpi_bonus,
         ps.social_insurance,
         ps.tax_deductions,
@@ -890,6 +916,13 @@ export const payrollService = {
       const run = runRows[0];
       prevStatus = run.status;
 
+      if (['APPROVED', 'COMPLETED'].includes(status) && run.run_kind !== 'ACCOUNTING_OFFICIAL') {
+        const err = new Error('Chỉ đợt lương được tạo từ lô đối soát kế toán và nhân viên xác nhận mới được duyệt hoặc hoàn tất.');
+        err.statusCode = 409;
+        err.code = 'PAYROLL_RECONCILIATION_REQUIRED';
+        throw err;
+      }
+
       if (['COMPLETED', 'CANCELLED'].includes(prevStatus)) {
         const err = new Error(
           `Đợt lương "${id}" đã ở trạng thái kết thúc (${prevStatus}) và không thể thay đổi trạng thái.`
@@ -978,33 +1011,128 @@ export const payrollService = {
   /**
    * Auto-generate payroll run for period and generate slips for active employees
    */
-  async generatePayrollRunForPeriod(startDate, endDate, attendanceCutoffAt = null) {
+  async generatePayrollRunForPeriod(startDate, endDate, attendanceCutoffAt = null, actor = {}) {
     const formattedStart = normalizeDateOnly(startDate);
     const formattedEnd = normalizeDateOnly(endDate);
     const effectiveCutoff = attendanceCutoffAt
       ? normalizeDateTimeString(attendanceCutoffAt)
       : `${formattedEnd} 23:59:59`;
     const startStr = `${formattedStart} 00:00:00`;
-    const endStr = `${formattedEnd} 23:59:59`;
 
-    const run = await this.createPayrollRun({
-      start_date: formattedStart,
-      end_date: formattedEnd,
-      attendance_cutoff_at: effectiveCutoff,
-      status: 'PROCESSING'
-    });
+    const idempotencyKey = createHash('sha256').update(`${formattedStart}|${formattedEnd}|${effectiveCutoff}|SYSTEM_FORECAST`).digest('hex');
+    const [priorRuns] = await pool.query('SELECT * FROM Payroll_Runs WHERE idempotency_key = ? LIMIT 1', [idempotencyKey]);
+    let ruleSet = null;
+    let leaveRuleSet = null;
+    let run = null;
+    if (priorRuns.length) {
+      run = priorRuns[0];
+      if (run.run_kind !== 'SYSTEM_FORECAST' || run.status !== 'DRAFT') return await this.getPayrollRunById(run.id);
+      let snapshot = run.rule_snapshot;
+      if (typeof snapshot === 'string') { try { snapshot = JSON.parse(snapshot); } catch { snapshot = null; } }
+      if (!snapshot?.rules || !snapshot?.rule_set_id) {
+        const error = new Error('Đợt dự tính trước đó thiếu ảnh chụp quy tắc; cần kiểm tra dữ liệu trước khi chạy lại.');
+        error.statusCode = 409;
+        error.code = 'PAYROLL_SNAPSHOT_MISSING';
+        throw error;
+      }
+      ruleSet = { id: snapshot.rule_set_id, version_no: snapshot.version_no, effective_from: snapshot.effective_from, rules_json: snapshot.rules };
+      if (snapshot.leave_rule_snapshot?.rules) {
+        leaveRuleSet = {
+          id: snapshot.leave_rule_snapshot.rule_set_id,
+          version_no: snapshot.leave_rule_snapshot.version_no,
+          effective_from: snapshot.leave_rule_snapshot.effective_from,
+          rules_json: snapshot.leave_rule_snapshot.rules
+        };
+      }
+    } else {
+      ruleSet = await hrRuleService.getEffective('PAYROLL', formattedStart);
+      if (!ruleSet) {
+        const err = new Error('Chưa có bộ quy tắc lương đã được tạo và phê duyệt cho kỳ này.');
+        err.statusCode = 409;
+        err.code = 'PAYROLL_RULES_NOT_CONFIGURED';
+        throw err;
+      }
+      leaveRuleSet = await hrRuleService.getEffective('LEAVE', formattedStart);
+    }
+    let payrollRules = ruleSet.rules_json;
+    let components = payrollRules.components || {};
 
     const [employees] = await pool.query(`
-      SELECT 
-        e.employee_code,
-        COALESCE(pr.base_hourly_rate, 100000) AS base_rate
-      FROM Employees e
-      LEFT JOIN Pay_Rates pr ON e.employee_code = pr.staff_id
-      WHERE e.status = 'ACTIVE'
-    `);
+      SELECT e.employee_code, e.hire_date, e.specialty, e.job_category_code,
+        (SELECT c.base_salary FROM Employment_Contracts c
+         WHERE c.staff_id = e.employee_code AND c.status = 'ACTIVE'
+           AND c.start_date <= ? AND (c.end_date IS NULL OR c.end_date >= ?)
+         ORDER BY c.start_date DESC LIMIT 1) AS contract_base_salary,
+        (SELECT MIN(c2.start_date) FROM Employment_Contracts c2
+         WHERE c2.staff_id = e.employee_code AND c2.start_date <= ?) AS contract_service_start,
+        (SELECT ad.degree_level FROM Academic_Degrees ad
+         WHERE ad.staff_id = e.employee_code
+         ORDER BY FIELD(ad.degree_level, 'DOCTORATE', 'SPECIALIST_2', 'SPECIALIST_1', 'MASTER', 'BACHELOR', 'COLLEGE', 'OTHER') ASC,
+                  ad.graduation_year DESC LIMIT 1) AS degree_level
+      FROM Employees e WHERE e.status = 'ACTIVE'
+    `, [formattedEnd, formattedStart, formattedEnd]);
+    const missingContracts = employees.filter((employee) => !(Number(employee.contract_base_salary) > 0));
+    if (missingContracts.length) {
+      const err = new Error(`Thiếu hợp đồng đang hiệu lực có lương cơ bản cho: ${missingContracts.map((employee) => employee.employee_code).join(', ')}. Không tạo dự tính lương.`);
+      err.statusCode = 409;
+      err.code = 'ACTIVE_CONTRACT_REQUIRED';
+      throw err;
+    }
+
+    if (!run) {
+      try {
+        run = await this.createPayrollRun({
+          start_date: formattedStart,
+          end_date: formattedEnd,
+          attendance_cutoff_at: effectiveCutoff,
+          status: 'DRAFT',
+          run_kind: 'SYSTEM_FORECAST',
+          idempotency_key: idempotencyKey,
+          rule_snapshot: {
+            rule_set_id: ruleSet.id,
+            version_no: ruleSet.version_no,
+            effective_from: ruleSet.effective_from,
+            rules: payrollRules,
+            leave_rule_snapshot: leaveRuleSet ? {
+              rule_set_id: leaveRuleSet.id,
+              version_no: leaveRuleSet.version_no,
+              effective_from: leaveRuleSet.effective_from,
+              rules: leaveRuleSet.rules_json
+            } : null
+          },
+          created_by: actor.employee_code || null
+        });
+      } catch (error) {
+        if (error.code !== 'ER_DUP_ENTRY') throw error;
+        const [concurrentRuns] = await pool.query('SELECT * FROM Payroll_Runs WHERE idempotency_key = ? LIMIT 1', [idempotencyKey]);
+        if (!concurrentRuns.length) throw error;
+        run = concurrentRuns[0];
+        let canonicalSnapshot = run.rule_snapshot;
+        if (typeof canonicalSnapshot === 'string') { try { canonicalSnapshot = JSON.parse(canonicalSnapshot); } catch { canonicalSnapshot = null; } }
+        if (!canonicalSnapshot?.rules || !canonicalSnapshot?.rule_set_id) {
+          const snapshotError = new Error('Đợt dự tính vừa được tạo song song nhưng thiếu ảnh chụp quy tắc.');
+          snapshotError.statusCode = 409;
+          snapshotError.code = 'PAYROLL_SNAPSHOT_MISSING';
+          throw snapshotError;
+        }
+        ruleSet = { id: canonicalSnapshot.rule_set_id, version_no: canonicalSnapshot.version_no, effective_from: canonicalSnapshot.effective_from, rules_json: canonicalSnapshot.rules };
+        payrollRules = ruleSet.rules_json;
+        components = payrollRules.components || {};
+        leaveRuleSet = canonicalSnapshot.leave_rule_snapshot?.rules ? {
+          id: canonicalSnapshot.leave_rule_snapshot.rule_set_id,
+          version_no: canonicalSnapshot.leave_rule_snapshot.version_no,
+          effective_from: canonicalSnapshot.leave_rule_snapshot.effective_from,
+          rules_json: canonicalSnapshot.leave_rule_snapshot.rules
+        } : null;
+      }
+    }
+
+    const [existingSlips] = await pool.query('SELECT staff_id FROM Pay_Slips WHERE run_id = ?', [run.id]);
+    const completedStaff = new Set(existingSlips.map((slip) => slip.staff_id));
 
     for (const emp of employees) {
-      const baseHourly = Number(emp.base_rate);
+      if (completedStaff.has(emp.employee_code)) continue;
+      const baseHourly = Number(emp.contract_base_salary) / Number(payrollRules.monthly_hours);
 
       // Fetch settleable completed attendances up to effectiveCutoff (including prior-period retroactive approved OT)
       const [attRows] = await pool.query(`
@@ -1037,8 +1165,6 @@ export const payrollService = {
       let actualHours = 0;
       let nightHours = 0;
       let otHours = 0;
-      const baseIdsToStamp = [];
-      const otIdsToStamp = [];
 
       for (const att of attRows || []) {
         const isBaseUnsettled = !att.settled_run_id;
@@ -1046,7 +1172,6 @@ export const payrollService = {
           const mins = Math.max(0, Number(att.worked_minutes || 0));
           actualHours += mins / 60.0;
           nightHours += computeStatutoryNightHours(att.clock_in_time, att.clock_out_time);
-          baseIdsToStamp.push(att.id);
         }
 
         const otApprovedAt = normalizeDateTimeString(att.overrun_approved_at || att.clock_out_time);
@@ -1057,7 +1182,6 @@ export const payrollService = {
 
         if (!att.overtime_settled_run_id && otApprovedBeforeCutoff) {
           otHours += Number(att.overtime_minutes || 0) / 60.0;
-          otIdsToStamp.push(att.id);
         }
       }
 
@@ -1065,47 +1189,105 @@ export const payrollService = {
       nightHours = Number(nightHours.toFixed(2));
       otHours = Number(otHours.toFixed(2));
 
-      const basePay = Math.round(baseHourly * actualHours);
-      const nightDiff = Math.round(baseHourly * nightHours * 0.3);
-      const overtime = Math.round(baseHourly * otHours * 1.5);
-      const grossPay = basePay + nightDiff + overtime;
+      const [approvedLeaveRows] = await pool.query(
+        `SELECT id, leave_type, start_date, end_date, day_part, days_requested, policy_snapshot
+         FROM Leave_Requests WHERE staff_id = ? AND status = 'APPROVED'
+           AND start_date <= ? AND end_date >= ?`,
+        [emp.employee_code, formattedEnd, formattedStart]
+      );
+      let paidLeaveDays = 0;
+      for (const leave of approvedLeaveRows) {
+        let policySnapshot = leave.policy_snapshot || {};
+        if (typeof policySnapshot === 'string') { try { policySnapshot = JSON.parse(policySnapshot); } catch { policySnapshot = {}; } }
+        const leavePolicy = policySnapshot.policy || leaveRuleSet?.rules_json?.types?.[leave.leave_type];
+        if (!leavePolicy) {
+          const error = new Error(`Đơn nghỉ ${leave.id} của ${emp.employee_code} chưa có chính sách lưu phiên bản; cần HR rà soát trước khi dự tính lương.`);
+          error.statusCode = 409;
+          error.code = 'UNVERSIONED_APPROVED_LEAVE';
+          throw error;
+        }
+        if (leavePolicy.pay_source !== 'PAID') continue;
+        const leaveStart = normalizeDateOnly(leave.start_date);
+        const leaveEnd = normalizeDateOnly(leave.end_date);
+        const overlapStart = leaveStart < formattedStart ? formattedStart : leaveStart;
+        const overlapEnd = leaveEnd > formattedEnd ? formattedEnd : leaveEnd;
+        const days = overlapStart === leaveStart && overlapEnd === leaveEnd
+          ? Number(leave.days_requested || 0)
+          : countLeaveDays(overlapStart, overlapEnd, overlapStart === overlapEnd ? leave.day_part : 'FULL', leavePolicy);
+        paidLeaveDays += Math.max(0, days);
+      }
+      const paidLeaveHours = Number((paidLeaveDays * Number(payrollRules.hours_per_workday)).toFixed(2));
 
-      const socialInsurance = Math.round(basePay * 0.105);
-      const taxable = Math.max(0, grossPay - socialInsurance - 11000000);
-      const tax = Math.round(taxable * 0.10);
-      const netPay = Math.max(0, grossPay - socialInsurance - tax);
+      const basePay = Math.round(baseHourly * (actualHours + paidLeaveHours));
+      const nightDiff = Math.round(baseHourly * nightHours * Number(components.night_multiplier));
+      const overtime = Math.round(baseHourly * otHours * Number(components.overtime_multiplier));
+      const contractualServiceStart = emp.contract_service_start || emp.hire_date;
+      const tenureYears = contractualServiceStart
+        ? Math.max(0, Math.floor((new Date(`${formattedEnd}T00:00:00Z`) - new Date(`${normalizeDateOnly(contractualServiceStart)}T00:00:00Z`)) / (365.2425 * 24 * 60 * 60 * 1000)))
+        : 0;
+      const educationAllowance = Math.max(0, Number(components.education_allowance?.[emp.degree_level] || 0));
+      const specialtyAllowance = Math.max(0, Number(components.specialty_allowance?.[emp.specialty] || 0));
+      const tenureAllowance = Object.entries(components.tenure_allowance || {})
+        .filter(([years, amount]) => Number(years) <= tenureYears && Number.isFinite(Number(amount)) && Number(amount) >= 0)
+        .sort(([a], [b]) => Number(a) - Number(b))
+        .at(-1)?.[1] || 0;
+      const jobCategoryAllowance = Math.max(0, Number(components.job_category_allowance?.[emp.job_category_code] || 0));
+      const onCallAllowance = Math.max(0, Number(components.on_call_allowance || 0));
+      const surgeryAllowance = Math.max(0, Number(components.surgery_allowance || 0));
+      const [approvedKpiRows] = await pool.query(
+        `SELECT kpi_grade FROM Monthly_KPIs WHERE staff_id = ? AND kpi_month = ? AND status = 'APPROVED' LIMIT 1`,
+        [emp.employee_code, formattedStart.slice(0, 7)]
+      );
+      const configuredKpiBonus = Number(components.kpi_bonus_by_grade?.[approvedKpiRows[0]?.kpi_grade] || 0);
+      const kpiBonus = Math.min(Math.max(0, Number(components.kpi_bonus_cap || 0)), Math.max(0, configuredKpiBonus));
+      const grossPay = basePay + nightDiff + overtime + educationAllowance + specialtyAllowance + Number(tenureAllowance) + jobCategoryAllowance + onCallAllowance + surgeryAllowance + kpiBonus;
 
-      await this.createPaySlip({
+      const socialInsurance = Math.round(basePay * Number(components.social_insurance_rate));
+      const taxable = Math.max(0, grossPay - socialInsurance - Number(components.tax_free_allowance));
+      const tax = Math.round(taxable * Number(components.income_tax_rate));
+      const [disciplineRows] = await pool.query(
+        `SELECT COALESCE(SUM(reward_or_fine_amount), 0) AS approved_fines
+         FROM Commendations_Disciplines
+         WHERE staff_id = ? AND record_type = 'DISCIPLINE'
+           AND effective_date >= ? AND effective_date <= ?`,
+        [emp.employee_code, formattedStart, formattedEnd]
+      );
+      const disciplineCap = Math.max(0, Number(components.discipline_deduction_cap || 0));
+      const otherDeductions = Math.min(disciplineCap, Math.max(0, Number(disciplineRows[0]?.approved_fines || 0)));
+      const netPay = Math.max(0, grossPay - socialInsurance - tax - otherDeductions);
+
+      try {
+        await this.createPaySlip({
         run_id: run.id,
         staff_id: emp.employee_code,
         base_pay: basePay,
         night_differential: nightDiff,
         overtime_pay: overtime,
+        education_allowance: educationAllowance,
+        specialty_allowance: specialtyAllowance,
+        tenure_allowance: Number(tenureAllowance),
+        job_category_allowance: jobCategoryAllowance,
+        on_call_allowance: onCallAllowance,
+        surgery_allowance: surgeryAllowance,
+        kpi_bonus: kpiBonus,
         social_insurance: socialInsurance,
         tax_deductions: tax,
+        other_deductions: otherDeductions,
         net_pay: netPay,
         status: 'CALCULATED',
         import_source: 'SYSTEM_AUTO',
         notes:
           otHours > 0 && actualHours === 0
             ? `Truy lĩnh ${otHours}h vượt trực đã duyệt từ kỳ trước (Không nhân đôi lương cơ bản).`
-            : null
-      });
+          : paidLeaveHours > 0 ? `${paidLeaveHours}h nghỉ hưởng lương theo chính sách nghỉ đã lưu.` : null
+        });
+      } catch (error) {
+        if (error.code !== 'ER_DUP_ENTRY') throw error;
+        const [slips] = await pool.query('SELECT id FROM Pay_Slips WHERE run_id = ? AND staff_id = ? LIMIT 1', [run.id, emp.employee_code]);
+        if (!slips.length) throw error;
+      }
+      completedStaff.add(emp.employee_code);
 
-      if (baseIdsToStamp.length > 0) {
-        const ph = baseIdsToStamp.map(() => '?').join(', ');
-        await pool.execute(
-          `UPDATE Attendances SET settled_run_id = ? WHERE id IN (${ph}) AND settled_run_id IS NULL`,
-          [run.id, ...baseIdsToStamp]
-        );
-      }
-      if (otIdsToStamp.length > 0) {
-        const ph = otIdsToStamp.map(() => '?').join(', ');
-        await pool.execute(
-          `UPDATE Attendances SET overtime_settled_run_id = ? WHERE id IN (${ph}) AND overtime_settled_run_id IS NULL`,
-          [run.id, ...otIdsToStamp]
-        );
-      }
     }
 
     return await this.getPayrollRunById(run.id);
@@ -1122,10 +1304,10 @@ export const payrollService = {
     const insertSql = `
       INSERT INTO Pay_Slips (
         id, run_id, staff_id, base_pay, night_differential, overtime_pay,
-        on_call_allowance, surgery_allowance, kpi_bonus,
+        on_call_allowance, surgery_allowance, education_allowance, specialty_allowance, tenure_allowance, job_category_allowance, kpi_bonus,
         social_insurance, tax_deductions, other_deductions,
         net_pay, status, import_source, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     await pool.execute(insertSql, [
@@ -1137,6 +1319,10 @@ export const payrollService = {
       norm.overtime_pay,
       norm.on_call_allowance,
       norm.surgery_allowance,
+      norm.education_allowance,
+      norm.specialty_allowance,
+      norm.tenure_allowance,
+      norm.job_category_allowance,
       norm.kpi_bonus,
       norm.social_insurance,
       norm.tax_deductions,

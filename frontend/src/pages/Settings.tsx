@@ -16,6 +16,8 @@ import {
 import { useAuthStore } from '../store/authStore';
 import { usePwaStore } from '../store/pwaStore';
 import { useTranslation } from '../i18n/useTranslation';
+import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
+import { HRRuleConfigurationPanel } from '../components/HRRuleConfigurationPanel';
 
 interface SystemPreferences {
   tableDensity: 'comfortable' | 'compact';
@@ -60,7 +62,8 @@ export const Settings: React.FC = () => {
     triggerInstallPrompt
   } = usePwaStore();
 
-  const [activeTab, setActiveTab] = useState<'display' | 'notifications' | 'desktop' | 'account'>('display');
+  const [activeTab, setActiveTab] = useState<'display' | 'notifications' | 'desktop' | 'account' | 'hr'>('display');
+  const canManageHRRules = hasAnyRole(user, ROLE_GROUPS.HR_OPERATIONS);
   const [prefs, setPrefs] = useState<SystemPreferences>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -153,7 +156,7 @@ export const Settings: React.FC = () => {
           <p className="text-muted small mb-0">{t('settings.page_subtitle')}</p>
         </div>
 
-        <div className="d-flex align-items-center gap-2">
+        {activeTab !== 'hr' && <div className="d-flex align-items-center gap-2">
           <Button
             variant="outline-secondary"
             size="sm"
@@ -173,7 +176,7 @@ export const Settings: React.FC = () => {
             <Save size={15} />
             <span>{t('settings.btn_save')}</span>
           </Button>
-        </div>
+        </div>}
       </div>
 
       {/* Navigation Tabs */}
@@ -213,7 +216,17 @@ export const Settings: React.FC = () => {
           <ShieldCheck size={15} className="me-2" />
           <span>{t('settings.tab_account')}</span>
         </button>
+        {canManageHRRules && <button
+          type="button"
+          onClick={() => setActiveTab('hr')}
+          className={`wd-tab-btn ${activeTab === 'hr' ? 'active' : ''}`}
+        >
+          <ShieldCheck size={15} className="me-2" />
+          <span>Cấu hình HR & phụ lục</span>
+        </button>}
       </div>
+
+      {activeTab === 'hr' && canManageHRRules && <HRRuleConfigurationPanel />}
 
       {/* Tab 1: Display & Language */}
       {activeTab === 'display' && (

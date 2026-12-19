@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import pool from '../db.js';
 
 /**
  * Authentication Middleware: Verify JSON Web Token (JWT)
@@ -90,6 +91,36 @@ export function requireRole(...allowedRoles) {
 
     next();
   };
+}
+
+/** Only a Chief Nurse or the currently designated roster manager may operate surge dispatch. */
+export function requireClinicalDispatcher(req, res, next) {
+  if (!req.user) return res.status(401).json({ success: false, message: 'Yêu cầu đăng nhập.' });
+  const actor = req.user;
+  const resolve = async () => {
+    let departmentCode = req.params.departmentCode || req.body?.department_code || req.query?.department_code || actor.department_code || null;
+    if (!departmentCode && req.params.id) {
+      const [dispatchRows] = await pool.query('SELECT department_code FROM Surge_Dispatches WHERE id = ? LIMIT 1', [req.params.id]);
+      const [shiftRows] = await pool.query('SELECT department_code FROM Shifts WHERE id = ? LIMIT 1', [req.params.id]);
+        const [coverageRows] = await pool.query('SELECT department_code FROM Shift_Coverage_Cases WHERE id = ? LIMIT 1', [req.params.id]);
+        departmentCode = dispatchRows[0]?.department_code || shiftRows[0]?.department_code || coverageRows[0]?.department_code || null;
+    }
+
+    const isChiefNurse = actor.role === 'CHIEF_NURSE';
+    if (isChiefNurse && (!actor.department_code || !departmentCode || actor.department_code === departmentCode)) return next();
+    if (!departmentCode || !actor.employee_code) return res.status(403).json({ success: false, message: 'Điều động chỉ dành cho Điều dưỡng trưởng hoặc người đang được phân công quản lý lịch trực.' });
+    const [delegations] = await pool.query(
+      `SELECT id FROM Department_Roster_Delegations
+       WHERE department_code = ? AND delegated_staff_id = ? AND is_active = TRUE LIMIT 1`,
+      [departmentCode, actor.employee_code]
+    );
+    if (delegations.length) return next();
+    return res.status(403).json({ success: false, message: 'Bạn không phải Điều dưỡng trưởng hoặc người được ủy quyền quản lý lịch trực của khoa này.' });
+  };
+  resolve().catch((error) => {
+    console.error('[requireClinicalDispatcher] Permission lookup failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Không xác minh được quyền điều phối ca trực.' });
+  });
 }
 
 export default verifyToken;

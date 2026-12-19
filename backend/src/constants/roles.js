@@ -85,16 +85,7 @@ export const ROLE_GROUPS = {
 
   // Surge & Fill-Gap Dispatchers
   SURGE_DISPATCHERS: [
-    'SUPER_ADMIN',
-    'HOSPITAL_DIRECTOR',
-    'VICE_DIRECTOR',
-    'HR_MANAGER',
-    'HEAD_OF_HR',
-    'HEAD_OF_GENERAL_PLANNING',
-    'HEAD_OF_NURSING',
-    'DEPARTMENT_HEAD',
-    'CHIEF_NURSE',
-    'DOCTOR'
+    'CHIEF_NURSE'
   ],
 
   // Overrun Duty Submitters

@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { surgeDispatchController } from '../controllers/surgeDispatchController.js';
-import { verifyToken, requireRole } from '../middlewares/authMiddleware.js';
-import { ROLE_GROUPS } from '../constants/roles.js';
+import { verifyToken, requireClinicalDispatcher } from '../middlewares/authMiddleware.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import {
   createDispatchSchema,
@@ -12,13 +11,12 @@ import {
 } from '../validations/surgeDispatchValidation.js';
 
 const router = Router();
-const canDispatchSurge = requireRole(...ROLE_GROUPS.SURGE_DISPATCHERS);
 
 // Command SLA Analytics & Historical Compliance
 router.get(
   '/analytics',
   verifyToken,
-  canDispatchSurge,
+  requireClinicalDispatcher,
   surgeDispatchController.getAnalytics
 );
 
@@ -26,7 +24,7 @@ router.get(
 router.get(
   '/candidates/:departmentCode',
   verifyToken,
-  canDispatchSurge,
+  requireClinicalDispatcher,
   surgeDispatchController.getCandidates
 );
 
@@ -34,7 +32,7 @@ router.get(
 router.post(
   '/',
   verifyToken,
-  canDispatchSurge,
+  requireClinicalDispatcher,
   validateRequest({ body: createDispatchSchema }),
   surgeDispatchController.createDispatch
 );
@@ -58,7 +56,7 @@ router.post(
 router.post(
   '/:id/escalate',
   verifyToken,
-  canDispatchSurge,
+  requireClinicalDispatcher,
   validateRequest({ body: escalateDispatchSchema }),
   surgeDispatchController.escalateDispatch
 );
@@ -67,7 +65,7 @@ router.post(
 router.post(
   '/:id/log-call',
   verifyToken,
-  canDispatchSurge,
+  requireClinicalDispatcher,
   validateRequest({ body: logCallSchema }),
   surgeDispatchController.logCallResult
 );
@@ -76,7 +74,7 @@ router.post(
 router.post(
   '/:id/resolve',
   verifyToken,
-  canDispatchSurge,
+  requireClinicalDispatcher,
   validateRequest({ body: resolveDispatchSchema }),
   surgeDispatchController.resolveDispatch
 );

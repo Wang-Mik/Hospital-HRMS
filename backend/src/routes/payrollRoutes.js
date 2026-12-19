@@ -2,6 +2,7 @@ import { Router } from 'express';
 import payrollController from '../controllers/payrollController.js';
 import { requireRole } from '../middlewares/authMiddleware.js';
 import { ROLE_GROUPS } from '../constants/roles.js';
+import payrollReconciliationRoutes from './payrollReconciliationRoutes.js';
 import { validateRequest } from '../middlewares/validateRequest.js';
 import {
   createPayrollRunSchema,
@@ -18,6 +19,8 @@ const router = Router();
 
 const payrollOperators = requireRole(...ROLE_GROUPS.PAYROLL_OPERATORS);
 const payrollApprovers = requireRole(...ROLE_GROUPS.PAYROLL_APPROVERS);
+
+router.use('/reconciliation-batches', payrollReconciliationRoutes);
 
 /**
  * @swagger

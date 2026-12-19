@@ -50,6 +50,7 @@ export const TimeOffLeaves: React.FC = () => {
   const user = useAuthStore((s) => s.user);
   const isHRorAdmin = hasAnyRole(user, ROLE_GROUPS.HOSPITAL_APPROVERS);
   const isDeptHead = hasAnyRole(user, ROLE_GROUPS.DEPARTMENT_LEADERS);
+  const canManageCoverage = user?.role === 'CHIEF_NURSE';
   const currentStaffId = user?.employee_code || 'EMP-DOC-001';
   const { t, lang } = useTranslation();
 
@@ -74,9 +75,17 @@ export const TimeOffLeaves: React.FC = () => {
   // Form states
   const [leaveType, setLeaveType] = useState('ANNUAL');
   const [dayPart, setDayPart] = useState<'FULL' | 'FIRST_HALF' | 'SECOND_HALF'>('FULL');
-  const [startDate, setStartDate] = useState('2026-10-05');
-  const [endDate, setEndDate] = useState('2026-10-08');
+  const today = new Date().toISOString().slice(0, 10);
+  const [startDate, setStartDate] = useState(today);
+  const [endDate, setEndDate] = useState(today);
   const [leaveReason, setLeaveReason] = useState('');
+  const [paternityBirthDate, setPaternityBirthDate] = useState('');
+  const [paternityChildrenCount, setPaternityChildrenCount] = useState(1);
+  const [paternityDeliveryType, setPaternityDeliveryType] = useState<'VAGINAL' | 'CESAREAN'>('VAGINAL');
+  const [paternityGestationalWeeks, setPaternityGestationalWeeks] = useState('');
+  const [paternitySecondChildEligible, setPaternitySecondChildEligible] = useState(false);
+  const [selectedCoverageCaseId, setSelectedCoverageCaseId] = useState('');
+  const [coverageCandidateByCase, setCoverageCandidateByCase] = useState<Record<string, string>>({});
 
   // Fetch current employee profile to check gender (e.g. exclude MATERNITY leave for MALE)
   const { data: employeeProfile } = useQuery({
@@ -98,7 +107,7 @@ export const TimeOffLeaves: React.FC = () => {
   // TanStack Query: Fetch live balances from hrm_db
   const { data: serverBalances } = useQuery({
     queryKey: ['leaveBalances', currentStaffId],
-    queryFn: () => leaveApi.getBalances(currentStaffId, 2026),
+    queryFn: () => leaveApi.getBalances(currentStaffId, new Date().getFullYear()),
     staleTime: 10000
   });
 
@@ -113,7 +122,30 @@ export const TimeOffLeaves: React.FC = () => {
   const { data: deptLeaves = [], isLoading: isDeptLeavesLoading } = useQuery<any[]>({
     queryKey: ['deptLeaves', user?.department_code],
     queryFn: () => leaveApi.getAllRequests({ department_code: user?.department_code }),
-    enabled: isDeptHead
+    enabled: canManageCoverage
+  });
+
+  const { data: coverageCases = [] } = useQuery<any[]>({
+    queryKey: ['leaveCoverageCases', user?.department_code],
+    queryFn: () => leaveApi.getCoverageCases(user?.department_code),
+    enabled: canManageCoverage
+  });
+
+  const coverageCandidatesQuery = useQuery({
+    queryKey: ['leaveCoverageCandidates', selectedCoverageCaseId],
+    queryFn: () => leaveApi.getCoverageCandidates(selectedCoverageCaseId),
+    enabled: Boolean(selectedCoverageCaseId)
+  });
+
+  const assignCoverageMutation = useMutation({
+    mutationFn: ({ caseId, staffId }: { caseId: string; staffId: string }) => leaveApi.assignCoverage(caseId, staffId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['leaveCoverageCases'] });
+      queryClient.invalidateQueries({ queryKey: ['deptLeaves'] });
+      setSelectedCoverageCaseId('');
+      setSuccessMsg('Đã xếp người thay ca. HR có thể tiếp tục xác nhận đơn nghỉ.');
+    },
+    onError: (err: any) => setSuccessMsg(`${t('common.error', 'Lỗi')}: ${err.response?.data?.message || err.message}`)
   });
 
   const deptLeaveActionMutation = useMutation({
@@ -214,6 +246,13 @@ export const TimeOffLeaves: React.FC = () => {
       leave_type: leaveType,
       day_part: dayPart,
       days_requested: calculatedDays,
+      supporting_data: leaveType === 'PATERNITY' ? {
+        birth_date: paternityBirthDate,
+        children_count: paternityChildrenCount,
+        delivery_type: paternityDeliveryType,
+        gestational_weeks: paternityGestationalWeeks ? Number(paternityGestationalWeeks) : null,
+        second_child_eligible: paternitySecondChildEligible
+      } : undefined,
       reason: leaveReason || (isHalfDay
         ? `${t('timeoff.duration', 'Nghỉ')} 0.5 ${t('timeoff.days_short', 'ngày')} (${dayPart === 'FIRST_HALF' ? t('timeoff.morning_short', 'Buổi sáng') : t('timeoff.afternoon_short', 'Buổi chiều')})`
         : t('timeoff.default_annual_reason', 'Nghỉ phép thường niên theo quy định.'))
@@ -228,6 +267,8 @@ export const TimeOffLeaves: React.FC = () => {
         return t('timeoff.sick_leave', 'Nghỉ Ốm Hưởng BHXH');
       case 'MATERNITY':
         return t('timeoff.maternity_leave', 'Nghỉ Thai Sản');
+      case 'PATERNITY':
+        return 'Nghỉ chế độ khi vợ sinh';
       case 'UNPAID':
         return t('timeoff.unpaid_leave', 'Nghỉ Không Hưởng Lương');
       case 'COMPENSATORY':
@@ -572,6 +613,30 @@ export const TimeOffLeaves: React.FC = () => {
             </span>
           </div>
 
+          {canManageCoverage && <div className="border rounded p-3 mb-4 bg-light">
+            <div className="fw-bold text-dark mb-1">Ca cần bố trí người thay</div>
+            <div className="small text-muted mb-3">Sau khi Trưởng khoa duyệt đơn nghỉ, hệ thống liệt kê ca bị ảnh hưởng. Có thể mở danh sách ứng viên đủ điều kiện hoặc tự chọn người thay.</div>
+            {coverageCases.length === 0 ? <div className="small text-muted">Chưa có ca cần bố trí thay.</div> : coverageCases.map((item: any) => {
+              const candidates = selectedCoverageCaseId === item.id ? (coverageCandidatesQuery.data || []) as any[] : [];
+              return <div key={item.id} className="border-top py-2">
+                <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                  <div className="small">
+                    <strong>{item.absent_staff_id}</strong> · {item.shift_type} · {String(item.start_time).replace('T', ' ').slice(0, 16)} · {item.status}
+                  </div>
+                  {item.status !== 'COVERED' && <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => setSelectedCoverageCaseId(item.id)}>Tìm người thay</button>}
+                </div>
+                {item.status !== 'COVERED' && selectedCoverageCaseId === item.id && <div className="d-flex flex-wrap gap-2 mt-2">
+                  <Form.Select aria-label="Chọn người thay ca" value={coverageCandidateByCase[item.id] || ''} onChange={(e) => setCoverageCandidateByCase((prev) => ({ ...prev, [item.id]: e.target.value }))}>
+                    <option value="">Chọn ứng viên đủ điều kiện</option>
+                    {candidates.filter((candidate: any) => candidate.eligibility_status === 'ELIGIBLE').map((candidate: any) => <option key={candidate.employee_code} value={candidate.employee_code}>{candidate.staff_name} ({candidate.employee_code}) · {candidate.specialty || candidate.role} · {candidate.rest_hours_before}</option>)}
+                  </Form.Select>
+                  <button type="button" className="btn btn-sm btn-primary" disabled={!coverageCandidateByCase[item.id] || assignCoverageMutation.isPending} onClick={() => assignCoverageMutation.mutate({ caseId: item.id, staffId: coverageCandidateByCase[item.id] })}>Xếp người thay</button>
+                  {candidates.length > 0 && !candidates.some((candidate: any) => candidate.eligibility_status === 'ELIGIBLE') && <div className="small text-danger w-100">Không có ứng viên đủ điều kiện trong danh sách; liên hệ Điều dưỡng trưởng để xử lý nhân lực.</div>}
+                </div>}
+              </div>;
+            })}
+          </div>}
+
           <div className="table-responsive">
             <table className="wd-table w-100">
               <thead>
@@ -736,10 +801,25 @@ export const TimeOffLeaves: React.FC = () => {
                 {!isMale && (
                   <option value="MATERNITY">{t('timeoff.maternity_leave', 'Nghỉ Thai Sản')}</option>
                 )}
+                {isMale && <option value="PATERNITY">Nghỉ chế độ khi vợ sinh</option>}
                 <option value="COMPENSATORY">{t('timeoff.compensatory_leave', 'Nghỉ Bù Ca Trực')}</option>
                 <option value="UNPAID">{t('timeoff.unpaid_leave', 'Nghỉ Không Hưởng Lương')}</option>
               </select>
             </Form.Group>
+
+            {leaveType === 'PATERNITY' && (
+              <div className="border rounded p-3 mb-3 bg-light">
+                <div className="fw-semibold small mb-2">Thông tin để xác định quyền lợi theo quy tắc đã được bệnh viện duyệt</div>
+                <Row className="g-2">
+                  <Col xs={12} md={6}><Form.Label className="small">Ngày sinh của con</Form.Label><Form.Control type="date" required value={paternityBirthDate} onChange={(e) => setPaternityBirthDate(e.target.value)} /></Col>
+                  <Col xs={12} md={6}><Form.Label className="small">Số trẻ sinh cùng lần</Form.Label><Form.Control type="number" min="1" max="5" required value={paternityChildrenCount} onChange={(e) => setPaternityChildrenCount(Number(e.target.value))} /></Col>
+                  <Col xs={12} md={6}><Form.Label className="small">Hình thức sinh</Form.Label><Form.Select value={paternityDeliveryType} onChange={(e) => setPaternityDeliveryType(e.target.value as 'VAGINAL' | 'CESAREAN')}><option value="VAGINAL">Sinh thường</option><option value="CESAREAN">Sinh mổ</option></Form.Select></Col>
+                  <Col xs={12} md={6}><Form.Label className="small">Tuổi thai khi sinh (tuần, nếu dưới ngưỡng)</Form.Label><Form.Control type="number" min="1" max="45" value={paternityGestationalWeeks} onChange={(e) => setPaternityGestationalWeeks(e.target.value)} /></Col>
+                  <Col xs={12}><Form.Check type="checkbox" label="Thuộc trường hợp con thứ hai đủ điều kiện theo quy tắc đang có hiệu lực" checked={paternitySecondChildEligible} onChange={(e) => setPaternitySecondChildEligible(e.target.checked)} /></Col>
+                </Row>
+                <div className="small text-muted mt-2">Hệ thống kiểm tra hạn bắt đầu nghỉ và số ngày làm việc được hưởng. Nhập đúng thông tin sinh; HR sẽ đối chiếu chứng từ trước khi xác nhận.</div>
+              </div>
+            )}
 
             <Form.Group className="mb-3">
               <label className="wd-label">

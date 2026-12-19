@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { clinicalDateOnlySchema } from './commonValidation.js';
 
-export const LEAVE_TYPES = ['ANNUAL', 'SICK', 'MATERNITY', 'UNPAID', 'POST_NIGHT_REST', 'BEREAVEMENT'];
+export const LEAVE_TYPES = ['ANNUAL', 'SICK', 'MATERNITY', 'PATERNITY', 'UNPAID', 'POST_NIGHT_REST', 'BEREAVEMENT'];
 export const LEAVE_STATUSES = ['PENDING', 'DEPT_APPROVED', 'APPROVED', 'REJECTED', 'CANCELLED'];
 
 export const submitLeaveSchema = z
@@ -16,6 +16,7 @@ export const submitLeaveSchema = z
     day_part: z.enum(['FULL', 'FIRST_HALF', 'SECOND_HALF', 'MORNING', 'AFTERNOON']).optional().default('FULL'),
     days_requested: z.coerce.number().positive().optional().nullable(),
     days_count: z.coerce.number().positive().optional().nullable(),
+    supporting_data: z.record(z.unknown()).optional().nullable(),
     is_half_day: z.boolean().optional().default(false),
     half_day_type: z.enum(['MORNING', 'AFTERNOON', 'FIRST_HALF', 'SECOND_HALF']).optional().nullable()
   })

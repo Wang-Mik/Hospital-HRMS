@@ -424,12 +424,15 @@ export const adminService = {
       specialty = null,
       hire_date = new Date().toISOString().slice(0, 10),
       username,
-      password = 'password123',
-      base_hourly_rate = 120000,
-      tax_tier = 'TIER_1',
-      annual_leave_days = 12,
+      password,
       medical_license = null
     } = data;
+
+    if (!password || String(password).length < 12) {
+      const err = new Error('Cần đặt mật khẩu khởi tạo tối thiểu 12 ký tự.');
+      err.statusCode = 400;
+      throw err;
+    }
 
     const connection = await pool.getConnection();
 
@@ -487,35 +490,7 @@ export const adminService = {
         VALUES (?, ?, ?, ?, ?, FALSE)
       `, [accountId, newEmpId, accountUsername, role, passwordHash]);
 
-      // 5. Create Pay Rate
-      await connection.execute(`
-        INSERT INTO Pay_Rates (staff_id, base_hourly_rate, tax_tier)
-        VALUES (?, ?, ?)
-      `, [employee_code, Number(base_hourly_rate), tax_tier]);
-
-      // 6. Create Initial Leave Balance
-      const balanceId = randomUUID();
-      const currentYear = new Date(hire_date).getFullYear();
-      await connection.execute(`
-        INSERT INTO Leave_Balances (id, staff_id, accrual_year, leave_type, total_days, used_days)
-        VALUES (?, ?, ?, 'ANNUAL', ?, 0)
-      `, [balanceId, employee_code, currentYear, Number(annual_leave_days)]);
-
-      // 7. Optional Medical License
-      if (medical_license && medical_license.license_number) {
-        await connection.execute(`
-          INSERT INTO Medical_Licenses (
-            employee_id, license_type, license_number, issuing_authority, issue_date, expiration_date, verification_status
-          ) VALUES (?, ?, ?, ?, ?, ?, 'VERIFIED')
-        `, [
-          newEmpId,
-          medical_license.license_type || 'Chứng chỉ hành nghề khám chữa bệnh',
-          medical_license.license_number,
-          medical_license.issuing_authority || 'Sở Y Tế',
-          medical_license.issue_date || hire_date,
-          medical_license.expiration_date || new Date(Date.now() + 5 * 365 * 24 * 3600 * 1000).toISOString().slice(0, 10)
-        ]);
-      }
+      // Contract terms and scope-verified licenses are created through their own audited HR workflows.
 
       await connection.commit();
 

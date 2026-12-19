@@ -43,6 +43,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../store/authStore';
 import { employeeApi } from '../api/employeeApi';
 import { hrApi } from '../api/hrApi';
+import { kpiApi } from '../api/kpiApi';
 import { useTranslation } from '../i18n/useTranslation';
 import { formatClinicalName } from '../utils/clinicalTitle';
 
@@ -125,6 +126,13 @@ export const PersonalInformation: React.FC = () => {
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [showAddDegreeModal, setShowAddDegreeModal] = useState(false);
   const [showAddCertModal, setShowAddCertModal] = useState(false);
+  const todayYmd = new Date().toISOString().slice(0, 10);
+  const currentMonthStart = `${todayYmd.slice(0, 7)}-01`;
+  const [kpiProgressStart, setKpiProgressStart] = useState(currentMonthStart);
+  const [kpiProgressEnd, setKpiProgressEnd] = useState(todayYmd);
+  const [kpiProgressGroup, setKpiProgressGroup] = useState<'DAY' | 'WEEK'>('DAY');
+  const [kpiReviewTargetId, setKpiReviewTargetId] = useState('');
+  const [kpiReviewStatement, setKpiReviewStatement] = useState('');
 
   // Avatar Upload State
   const [selectedAvatarFile, setSelectedAvatarFile] = useState<string | null>(null);
@@ -173,6 +181,39 @@ export const PersonalInformation: React.FC = () => {
     queryKey: ['employeeDossier', currentStaffId],
     queryFn: () => employeeApi.getDossier(currentStaffId),
     staleTime: 10000
+  });
+  const { data: licenseRenewals = [] } = useQuery<any[]>({
+    queryKey: ['licenseRenewals', currentStaffId],
+    queryFn: () => employeeApi.getLicenseRenewals({ staff_id: currentStaffId }),
+    enabled: activeTab === 'licenses'
+  });
+  const submitRenewalMutation = useMutation({
+    mutationFn: async (licenseId: number | string) => {
+      const request = await employeeApi.createLicenseRenewal(licenseId, { notes: 'Nhân viên đề nghị gia hạn giấy phép hành nghề.' });
+      return employeeApi.updateLicenseRenewal(request.id, { status: 'SUBMITTED' });
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['licenseRenewals', currentStaffId] }),
+    onError: (error: any) => setToastMsg({ type: 'danger', text: error?.response?.data?.message || error.message })
+  });
+
+  const { data: kpiProgress = [] } = useQuery({
+    queryKey: ['myKpiProgress', currentStaffId, kpiProgressStart, kpiProgressEnd, kpiProgressGroup],
+    queryFn: () => kpiApi.getMyKpiProgress({ start_date: kpiProgressStart, end_date: kpiProgressEnd, group_by: kpiProgressGroup }),
+    enabled: activeTab === 'kpi_rewards'
+  });
+  const { data: kpiReviews = [] } = useQuery({
+    queryKey: ['myKpiReviews', currentStaffId],
+    queryFn: () => kpiApi.getReviews(),
+    enabled: activeTab === 'kpi_rewards'
+  });
+  const createKpiReviewMutation = useMutation({
+    mutationFn: () => kpiApi.submitReview({ kpi_id: kpiReviewTargetId, employee_statement: kpiReviewStatement }),
+    onSuccess: () => {
+      setKpiReviewStatement('');
+      setToastMsg({ type: 'success', text: 'Đã gửi yêu cầu rà soát KPI. HR sẽ phản hồi tại mục này.' });
+      queryClient.invalidateQueries({ queryKey: ['myKpiReviews'] });
+    },
+    onError: (error: any) => setToastMsg({ type: 'danger', text: error?.response?.data?.message || error.message })
   });
 
   // 3. Fetch emergency contacts
@@ -966,12 +1007,13 @@ export const PersonalInformation: React.FC = () => {
                   <th>{t('personal.col_issue_date')}</th>
                   <th>{t('personal.col_expiry')}</th>
                   <th>{t('personal.col_cchn_status')}</th>
+                  <th>{t('timeoff.col_actions', 'Thao tác')}</th>
                 </tr>
               </thead>
               <tbody>
                 {medicalLicenses.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="text-center py-4 text-muted">
+                    <td colSpan={7} className="text-center py-4 text-muted">
                       {t('personal.no_cchn')}
                     </td>
                   </tr>
@@ -1004,6 +1046,14 @@ export const PersonalInformation: React.FC = () => {
                               <Clock size={12} /> {t('personal.cchn_pending')}
                             </span>
                           )}
+                        </td>
+                        <td>
+                          {(() => {
+                            const request = licenseRenewals.find((item: any) => Number(item.license_id) === Number(lic.id) && !['APPROVED', 'REJECTED'].includes(item.status));
+                            return request
+                              ? <span className="badge bg-info-subtle text-info border border-info">Gia hạn: {request.status}</span>
+                              : <button type="button" className="btn btn-sm btn-outline-primary" disabled={submitRenewalMutation.isPending} onClick={() => submitRenewalMutation.mutate(lic.id)}>Đề nghị gia hạn</button>;
+                          })()}
                         </td>
                       </tr>
                     );
@@ -1279,6 +1329,67 @@ export const PersonalInformation: React.FC = () => {
       {/* ========================================================================= */}
       {activeTab === 'kpi_rewards' && (
         <Row className="g-4">
+          <Col xs={12}>
+            <div className="wd-card p-3">
+              <div className="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
+                <div>
+                  <div className="fw-bold text-dark">Tiến độ KPI trong tháng</div>
+                  <div className="small text-muted">Kỳ đánh giá vẫn chốt theo tháng; phần này chỉ xem tiến độ theo ngày hoặc tuần.</div>
+                </div>
+                <div className="d-flex flex-wrap gap-2 align-items-end">
+                  <Form.Group>
+                    <Form.Label className="small mb-1">Từ ngày</Form.Label>
+                    <Form.Control type="date" value={kpiProgressStart} onChange={(e) => setKpiProgressStart(e.target.value)} />
+                  </Form.Group>
+                  <Form.Group>
+                    <Form.Label className="small mb-1">Đến ngày</Form.Label>
+                    <Form.Control type="date" value={kpiProgressEnd} min={kpiProgressStart} onChange={(e) => setKpiProgressEnd(e.target.value)} />
+                  </Form.Group>
+                  <Form.Select aria-label="Gộp tiến độ KPI" value={kpiProgressGroup} onChange={(e) => setKpiProgressGroup(e.target.value as 'DAY' | 'WEEK')}>
+                    <option value="DAY">Theo ngày</option>
+                    <option value="WEEK">Theo tuần</option>
+                  </Form.Select>
+                </div>
+              </div>
+              <div className="table-responsive">
+                <table className="wd-table">
+                  <thead><tr><th>Kỳ xem</th><th>Lượt chấm công</th><th>Đi muộn</th><th>Giờ ghi nhận</th><th>Bàn giao hoàn tất</th></tr></thead>
+                  <tbody>
+                    {kpiProgress.length === 0 ? <tr><td colSpan={5} className="text-center text-muted py-3">Chưa có dữ liệu chấm công trong khoảng này.</td></tr> : kpiProgress.map((row: any) => (
+                      <tr key={row.period_start}>
+                        <td>{row.period_start}</td><td>{row.attendance_count}</td><td>{row.late_count}</td><td>{row.worked_hours}</td><td>{row.completed_handovers}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </Col>
+
+          <Col xs={12}>
+            <div className="wd-card p-3">
+              <div className="fw-bold text-dark mb-1">Giải trình hoặc đề nghị rà soát</div>
+              <div className="small text-muted mb-3">Chọn kỳ KPI của bạn, nêu căn cứ cần xem lại. Yêu cầu và phản hồi được lưu cùng hồ sơ kỳ.</div>
+              <Form onSubmit={(e) => { e.preventDefault(); if (kpiReviewTargetId && kpiReviewStatement.trim()) createKpiReviewMutation.mutate(); }}>
+                <div className="d-flex flex-column flex-lg-row gap-2">
+                  <Form.Select aria-label="Kỳ KPI cần rà soát" value={kpiReviewTargetId} onChange={(e) => setKpiReviewTargetId(e.target.value)} required>
+                    <option value="">Chọn kỳ KPI</option>
+                    {monthlyKpis.map((k: any) => <option key={k.id} value={k.id}>{k.kpi_month} · {k.total_kpi_score ?? 'Chưa có điểm'} · {k.status}</option>)}
+                  </Form.Select>
+                  <Form.Control as="textarea" rows={2} value={kpiReviewStatement} onChange={(e) => setKpiReviewStatement(e.target.value)} placeholder="Mô tả tiêu chí, dữ liệu hoặc căn cứ cần rà soát" required />
+                  <button className="btn btn-primary flex-shrink-0" disabled={createKpiReviewMutation.isPending || !monthlyKpis.length}>Gửi rà soát</button>
+                </div>
+              </Form>
+              {kpiReviews.length > 0 && <div className="mt-3 small">
+                <div className="fw-semibold mb-1">Lịch sử yêu cầu rà soát</div>
+                {kpiReviews.map((review: any) => <div className="border-top py-2" key={review.id}>
+                  <strong>{review.kpi_month} · {review.status}</strong> — {review.employee_statement}
+                  {review.reviewer_response && <div className="text-muted">Phản hồi: {review.reviewer_response}</div>}
+                </div>)}
+              </div>}
+            </div>
+          </Col>
+
           {/* Monthly KPIs History (Full width so 7-column KPI table never wraps) */}
           <Col xs={12}>
             <div className="wd-card">
@@ -1318,13 +1429,13 @@ export const PersonalInformation: React.FC = () => {
                           </td>
                           <td className="text-nowrap">
                             <div className="small font-mono">
-                              {t('directory.kpi_s1')} <strong>{Number(k.score_discipline ?? k.on_time_attendance_rate ?? 100)}</strong> | {t('directory.kpi_s2')} <strong>{Number(k.score_task_completion ?? 90)}</strong>
+                              {t('directory.kpi_s1')} <strong>{Number(k.score_discipline ?? k.on_time_attendance_rate ?? 0)}</strong> | {t('directory.kpi_s2')} <strong>{Number(k.score_task_completion ?? 0)}</strong>
                             </div>
                             <div className="small font-mono text-muted">
-                              {t('directory.kpi_s3')} <strong>{Number(k.score_work_quality ?? k.clinical_performance_score ?? 90)}</strong> | {t('directory.kpi_s4')} <strong>{Number(k.score_communication ?? k.patient_satisfaction_score ?? 95)}</strong>
+                              {t('directory.kpi_s3')} <strong>{Number(k.score_work_quality ?? k.clinical_performance_score ?? 0)}</strong> | {t('directory.kpi_s4')} <strong>{Number(k.score_communication ?? k.patient_satisfaction_score ?? 0)}</strong>
                             </div>
                             <div className="small font-mono text-muted">
-                              {t('directory.kpi_s5')} <strong>{Number(k.score_competence ?? 90)}</strong> | {t('directory.kpi_s6')} <strong>{Number(k.score_innovation ?? 80)}</strong>
+                              {t('directory.kpi_s5')} <strong>{Number(k.score_competence ?? 0)}</strong> | {t('directory.kpi_s6')} <strong>{Number(k.score_innovation ?? 0)}</strong>
                             </div>
                           </td>
                           <td className="text-nowrap">
