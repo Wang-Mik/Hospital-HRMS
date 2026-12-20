@@ -14,7 +14,12 @@ import {
   ArrowUpRight,
   Radio,
   Filter,
-  ShieldCheck
+  ShieldCheck,
+  History,
+  FileText,
+  Calendar,
+  XCircle,
+  Eye
 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuthStore } from '../store/authStore';
@@ -26,6 +31,7 @@ import {
   CallOutcome,
   SurgeDispatchSession
 } from '../api/surgeDispatchApi';
+import { ReportExportToolbar } from './common/ReportExportToolbar';
 
 interface SurgeDispatchModalProps {
   show: boolean;
@@ -71,7 +77,13 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
   const [staffType, setStaffType] = useState<'ANY' | 'DOCTOR' | 'NURSE'>('ANY');
   const [selectedCandidateId, setSelectedCandidateId] = useState<string>('');
   const [activeSession, setActiveSession] = useState<SurgeDispatchSession | null>(null);
-  const [modalTab, setModalTab] = useState<'DISPATCH' | 'TEAM' | 'ANALYTICS'>('DISPATCH');
+  const [modalTab, setModalTab] = useState<'DISPATCH' | 'TEAM' | 'ANALYTICS' | 'HISTORY'>('DISPATCH');
+  const [isViewingHistoryInActive, setIsViewingHistoryInActive] = useState<boolean>(false);
+  const [historyDeptFilter, setHistoryDeptFilter] = useState<string>('ALL');
+  const [historyAlertFilter, setHistoryAlertFilter] = useState<string>('ALL');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<string>('ALL');
+  const [historySearch, setHistorySearch] = useState<string>('');
+  const [selectedDetailSession, setSelectedDetailSession] = useState<SurgeDispatchSession | null>(null);
   const [activePlaybookId, setActivePlaybookId] = useState<string | null>(null);
   const [teamSpec, setTeamSpec] = useState<{ DOCTOR: number; NURSE: number; TECHNICIAN: number }>({
     DOCTOR: 1,
@@ -171,6 +183,22 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
     queryKey: ['surgeAnalytics', targetDeptCode],
     queryFn: () => surgeDispatchApi.getAnalytics(targetDeptCode),
     enabled: show && modalTab === 'ANALYTICS'
+  });
+
+  // 2C. Fetch Surge Dispatch History & Reports
+  const {
+    data: historyDispatches = [],
+    isLoading: isHistoryLoading,
+    refetch: refetchHistory
+  } = useQuery({
+    queryKey: ['surgeDispatchesHistory', historyDeptFilter, historyAlertFilter, historyStatusFilter],
+    queryFn: () =>
+      surgeDispatchApi.getDispatchHistory({
+        department_code: historyDeptFilter !== 'ALL' ? historyDeptFilter : undefined,
+        alert_level: historyAlertFilter !== 'ALL' ? historyAlertFilter : undefined,
+        status: historyStatusFilter !== 'ALL' ? historyStatusFilter : undefined
+      }),
+    enabled: show && (modalTab === 'HISTORY' || isViewingHistoryInActive)
   });
 
   const playbooks = candidatesData?.playbooks || [];
@@ -661,8 +689,411 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
     activeSession?.response_status === 'ACCEPTED_15M' ||
     activeSession?.response_status === 'ACCEPTED_30M';
 
+  // Filter history dispatches by search term
+  const filteredHistory = useMemo(() => {
+    if (!historyDispatches || !Array.isArray(historyDispatches)) return [];
+    if (!historySearch.trim()) return historyDispatches;
+    const q = historySearch.toLowerCase().trim();
+    return historyDispatches.filter((item: any) => {
+      const matchId = String(item.dispatch_id || item.id || '').toLowerCase().includes(q);
+      const matchReason = String(item.reason || '').toLowerCase().includes(q);
+      const matchDept = String(item.department_name || item.department_code || '').toLowerCase().includes(q);
+      const matchStaff = String(item.responder_name || item.selected_staff_id || '').toLowerCase().includes(q);
+      const matchInitiator = String(item.initiator_name || item.initiated_by || '').toLowerCase().includes(q);
+      return matchId || matchReason || matchDept || matchStaff || matchInitiator;
+    });
+  }, [historyDispatches, historySearch]);
+
+  const historyExportColumns = useMemo(
+    () => [
+      { key: 'dispatch_id', label: lang === 'vi' ? 'Mã Đợt' : 'ID' },
+      {
+        key: 'created_at',
+        label: lang === 'vi' ? 'Thời Gian Phát Lệnh' : 'Initiated At',
+        formatter: (v: any) => (v ? new Date(v).toLocaleString('vi-VN') : '-')
+      },
+      {
+        key: 'department_name',
+        label: lang === 'vi' ? 'Khoa Kích Hoạt' : 'Department',
+        formatter: (v: any, r: any) => v || r.department_code || '-'
+      },
+      {
+        key: 'alert_level',
+        label: lang === 'vi' ? 'Mức Báo Động' : 'Alert Level',
+        formatter: (v: any) =>
+          v === 'CODE_RED'
+            ? 'Code Red'
+            : v === 'LEVEL_2_DISASTER'
+            ? 'Cấp 2 (Thảm Họa)'
+            : 'Cấp 1 (Tăng Cường)'
+      },
+      { key: 'reason', label: lang === 'vi' ? 'Lý Do Điều Động' : 'Reason' },
+      {
+        key: 'responder_name',
+        label: lang === 'vi' ? 'Cán Bộ Nhận Lệnh' : 'Dispatched Staff',
+        formatter: (v: any, r: any) => v || r.selected_staff_id || '-'
+      },
+      { key: 'phone_contact', label: lang === 'vi' ? 'Số Điện Thoại' : 'Phone', formatter: (v: any) => v || '-' },
+      {
+        key: 'initiator_name',
+        label: lang === 'vi' ? 'Người Phát Lệnh' : 'Initiator',
+        formatter: (v: any, r: any) => v || r.initiated_by || '-'
+      },
+      {
+        key: 'response_status',
+        label: lang === 'vi' ? 'Phản Hồi Tiếp Nhận' : 'Response Status',
+        formatter: (v: any) =>
+          v === 'ACCEPTED'
+            ? 'Đã Nhận Lệnh'
+            : v === 'REJECTED'
+            ? 'Từ Chối'
+            : v === 'UNREACHABLE'
+            ? 'Không Liên Lạc'
+            : 'Đang Chờ'
+      },
+      {
+        key: 'estimated_arrival_minutes',
+        label: lang === 'vi' ? 'Dự Kiến Đến (phút)' : 'ETA (min)',
+        formatter: (v: any) => (v ? `${v} phút` : '15 phút')
+      },
+      {
+        key: 'status',
+        label: lang === 'vi' ? 'Trạng Thái Phiên' : 'Session Status',
+        formatter: (v: any) =>
+          v === 'RESOLVED' ? 'Đã Giải Quyết' : v === 'CANCELLED' ? 'Đã Hủy' : 'Đang Xử Lý'
+      },
+      {
+        key: 'resolved_at',
+        label: lang === 'vi' ? 'Thời Gian Kết Thúc' : 'Resolved At',
+        formatter: (v: any) => (v ? new Date(v).toLocaleString('vi-VN') : '-')
+      },
+      {
+        key: 'resolution_notes',
+        label: lang === 'vi' ? 'Biên Bản Kết Thúc' : 'Resolution Notes',
+        formatter: (v: any) => v || '-'
+      }
+    ],
+    [lang]
+  );
+
+  const monthlyReportConfig = useMemo(
+    () => ({
+      dateKeys: ['created_at'],
+      buildReport: (filtered: any[], month: string) => {
+        const totalSessions = filtered.length;
+        const codeRedCount = filtered.filter((s: any) => s.alert_level === 'CODE_RED').length;
+        const level2Count = filtered.filter(
+          (s: any) => s.alert_level === 'LEVEL_2_DISASTER' || s.alert_level === 'LEVEL_2_SURGE'
+        ).length;
+        const level1Count = filtered.filter((s: any) => s.alert_level === 'LEVEL_1_SURGE').length;
+        const acceptedCount = filtered.filter((s: any) => s.response_status === 'ACCEPTED').length;
+        const resolvedCount = filtered.filter((s: any) => s.status === 'RESOLVED').length;
+        const acceptanceRate = totalSessions > 0 ? `${Math.round((acceptedCount / totalSessions) * 100)}%` : '100%';
+
+        const deptCountMap = new Map<string, number>();
+        filtered.forEach((s: any) => {
+          const d = s.department_name || s.department_code || 'Khác';
+          deptCountMap.set(d, (deptCountMap.get(d) || 0) + 1);
+        });
+        const sortedDepts = Array.from(deptCountMap.entries()).sort((a, b) => b[1] - a[1]);
+        const topDept = sortedDepts[0] ? `${sortedDepts[0][0]} (${sortedDepts[0][1]} lượt)` : '-';
+
+        return {
+          title:
+            lang === 'vi'
+              ? `Báo Cáo Điều Động Nhân Lực Cấp Cứu Tháng ${month}`
+              : `Emergency Surge Dispatch Report (${month})`,
+          subtitle:
+            lang === 'vi'
+              ? 'Tổng hợp các đợt phát lệnh điều động khẩn cấp, thảm họa y tế và điều động liên khoa'
+              : 'Summary of emergency surge dispatch activations and clinical mobilization',
+          filename: `report_dieu_dong_khan_cap_${month}`,
+          summaryItems: [
+            { label: lang === 'vi' ? 'Tổng số đợt điều động' : 'Total Dispatches', value: totalSessions },
+            { label: lang === 'vi' ? 'Số đợt Code Red' : 'Code Red Dispatches', value: codeRedCount },
+            { label: lang === 'vi' ? 'Số đợt Thảm họa Cấp 2' : 'Level 2 Disasters', value: level2Count },
+            { label: lang === 'vi' ? 'Số đợt Báo động Cấp 1' : 'Level 1 Surges', value: level1Count },
+            { label: lang === 'vi' ? 'Tỷ lệ cán bộ tiếp nhận' : 'Staff Acceptance Rate', value: acceptanceRate },
+            { label: lang === 'vi' ? 'Đã giải quyết xong' : 'Resolved Sessions', value: resolvedCount },
+            { label: lang === 'vi' ? 'Khoa kích hoạt nhiều nhất' : 'Most Dispatched Dept', value: topDept }
+          ],
+          columns: [
+            { key: 'dispatch_id', label: lang === 'vi' ? 'Mã Đợt' : 'ID' },
+            { key: 'created_at', label: lang === 'vi' ? 'Thời Gian' : 'Timestamp' },
+            { key: 'department_name', label: lang === 'vi' ? 'Khoa Kích Hoạt' : 'Department' },
+            { key: 'alert_level', label: lang === 'vi' ? 'Mức Báo Động' : 'Alert Level' },
+            { key: 'reason', label: lang === 'vi' ? 'Lý Do Điều Động' : 'Reason' },
+            { key: 'responder_name', label: lang === 'vi' ? 'Cán Bộ Nhận Lệnh' : 'Responder' },
+            { key: 'initiator_name', label: lang === 'vi' ? 'Người Phát Lệnh' : 'Initiator' },
+            { key: 'response_status', label: lang === 'vi' ? 'Phản Hồi' : 'Response' },
+            { key: 'status', label: lang === 'vi' ? 'Trạng Thái' : 'Status' },
+            { key: 'estimated_arrival_minutes', label: lang === 'vi' ? 'Dự Kiến Đến' : 'ETA' }
+          ],
+          rows: filtered.map((item: any) => ({
+            dispatch_id: item.dispatch_id || item.id,
+            created_at: item.created_at ? new Date(item.created_at).toLocaleString('vi-VN') : '-',
+            department_name: item.department_name || item.department_code,
+            alert_level:
+              item.alert_level === 'CODE_RED'
+                ? 'Code Red'
+                : item.alert_level === 'LEVEL_2_DISASTER'
+                ? 'Cấp 2'
+                : 'Cấp 1',
+            reason: item.reason || '-',
+            responder_name: item.responder_name || item.selected_staff_id || '-',
+            initiator_name: item.initiator_name || item.initiated_by || '-',
+            response_status:
+              item.response_status === 'ACCEPTED'
+                ? 'Đã nhận'
+                : item.response_status === 'REJECTED'
+                ? 'Từ chối'
+                : item.response_status === 'UNREACHABLE'
+                ? 'Không liên lạc'
+                : 'Đang chờ',
+            status:
+              item.status === 'RESOLVED'
+                ? 'Đã giải quyết'
+                : item.status === 'CANCELLED'
+                ? 'Đã hủy'
+                : 'Đang xử lý',
+            estimated_arrival_minutes: item.estimated_arrival_minutes
+              ? `${item.estimated_arrival_minutes}p`
+              : '15p'
+          }))
+        };
+      }
+    }),
+    [lang]
+  );
+
+  const renderHistoryContent = () => (
+    <div className="d-flex flex-column gap-3">
+      {/* Top filter toolbar */}
+      <div className="bg-white p-3 rounded-2 border d-flex flex-wrap align-items-center justify-content-between gap-2.5">
+        <div className="d-flex flex-wrap align-items-center gap-2 flex-grow-1">
+          {/* Search bar */}
+          <div className="position-relative" style={{ minWidth: '220px', maxWidth: '320px' }}>
+            <Search
+              size={14}
+              className="position-absolute text-muted"
+              style={{ left: '10px', top: '50%', transform: 'translateY(-50%)' }}
+            />
+            <Form.Control
+              type="text"
+              size="sm"
+              placeholder={t('surge.modal.search_history_ph')}
+              value={historySearch}
+              onChange={(e) => setHistorySearch(e.target.value)}
+              className="ps-4"
+              style={{ fontSize: '12.5px', borderRadius: '6px' }}
+            />
+          </div>
+
+          {/* Department filter */}
+          <Form.Select
+            size="sm"
+            value={historyDeptFilter}
+            onChange={(e) => setHistoryDeptFilter(e.target.value)}
+            style={{ width: 'auto', minWidth: '160px', fontSize: '12.5px', borderRadius: '6px' }}
+          >
+            <option value="ALL">{lang === 'vi' ? 'Tất cả khoa viện' : 'All Departments'}</option>
+            {departmentsList.map((d: any) => (
+              <option key={d.department_code} value={d.department_code}>
+                {d.name || d.department_code}
+              </option>
+            ))}
+          </Form.Select>
+
+          {/* Alert level filter */}
+          <Form.Select
+            size="sm"
+            value={historyAlertFilter}
+            onChange={(e) => setHistoryAlertFilter(e.target.value)}
+            style={{ width: 'auto', minWidth: '150px', fontSize: '12.5px', borderRadius: '6px' }}
+          >
+            <option value="ALL">{lang === 'vi' ? 'Tất cả mức độ' : 'All Alert Levels'}</option>
+            <option value="LEVEL_1_SURGE">{lang === 'vi' ? 'Cấp 1 - Tăng cường' : 'Level 1 Surge'}</option>
+            <option value="LEVEL_2_DISASTER">{lang === 'vi' ? 'Cấp 2 - Thảm họa' : 'Level 2 Disaster'}</option>
+            <option value="CODE_RED">{lang === 'vi' ? 'Code Red - Báo động đỏ' : 'Code Red'}</option>
+          </Form.Select>
+
+          {/* Status filter */}
+          <Form.Select
+            size="sm"
+            value={historyStatusFilter}
+            onChange={(e) => setHistoryStatusFilter(e.target.value)}
+            style={{ width: 'auto', minWidth: '140px', fontSize: '12.5px', borderRadius: '6px' }}
+          >
+            <option value="ALL">{lang === 'vi' ? 'Tất cả trạng thái' : 'All Statuses'}</option>
+            <option value="IN_PROGRESS">{lang === 'vi' ? 'Đang xử lý' : 'In Progress'}</option>
+            <option value="RESOLVED">{lang === 'vi' ? 'Đã giải quyết' : 'Resolved'}</option>
+            <option value="CANCELLED">{lang === 'vi' ? 'Đã hủy' : 'Cancelled'}</option>
+          </Form.Select>
+        </div>
+
+        {/* Report Export Toolbar: Export CSV & Monthly Report */}
+        <div className="d-flex align-items-center gap-2">
+          <ReportExportToolbar
+            filename="lich_su_dieu_dong_khan_cap"
+            title={lang === 'vi' ? 'Báo Cáo Điều Động Nhân Lực Cấp Cứu Khẩn Cấp' : 'Emergency Surge Dispatch Report'}
+            columns={historyExportColumns}
+            rows={filteredHistory}
+            monthlyReport={monthlyReportConfig}
+          />
+        </div>
+      </div>
+
+      {/* Dispatches table */}
+      <div className="bg-white rounded-2 border overflow-hidden">
+        <div className="table-responsive" style={{ maxHeight: '480px' }}>
+          <table className="table table-hover align-middle mb-0" style={{ fontSize: '12px' }}>
+            <thead className="table-light text-muted fw-semibold" style={{ position: 'sticky', top: 0, zIndex: 1 }}>
+              <tr>
+                <th className="py-2.5 px-3">{lang === 'vi' ? 'Mã Đợt / Thời Gian' : 'ID / Time'}</th>
+                <th className="py-2.5 px-3">{lang === 'vi' ? 'Khoa & Mức Báo Động' : 'Dept & Alert'}</th>
+                <th className="py-2.5 px-3">{lang === 'vi' ? 'Lý Do Điều Động' : 'Reason'}</th>
+                <th className="py-2.5 px-3">{lang === 'vi' ? 'Nhân Sự Điều Động' : 'Dispatched Staff'}</th>
+                <th className="py-2.5 px-3">{lang === 'vi' ? 'Người Phát Lệnh' : 'Initiator'}</th>
+                <th className="py-2.5 px-3">{lang === 'vi' ? 'Phản Hồi / ETA' : 'Response'}</th>
+                <th className="py-2.5 px-3">{lang === 'vi' ? 'Trạng Thái' : 'Status'}</th>
+                <th className="py-2.5 px-3 text-end">{lang === 'vi' ? 'Thao Tác' : 'Action'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {isHistoryLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-4 text-center text-muted">
+                    <span className="spinner-border spinner-border-sm me-2" role="status" />
+                    <span>{lang === 'vi' ? 'Đang tải dữ liệu lịch sử điều động...' : 'Loading history...'}</span>
+                  </td>
+                </tr>
+              ) : filteredHistory.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-4 text-center text-muted">
+                    <History size={24} className="mb-2 text-secondary opacity-50 d-block mx-auto" />
+                    <span>{lang === 'vi' ? 'Chưa có đợt điều động nào phù hợp.' : 'No dispatch sessions found.'}</span>
+                  </td>
+                </tr>
+              ) : (
+                filteredHistory.map((session: any) => {
+                  const sId = session.dispatch_id || session.id || '';
+                  const shortId = sId.length > 8 ? sId.slice(0, 8) : sId;
+                  const isRespAccepted = session.response_status === 'ACCEPTED';
+                  const isRespRejected = session.response_status === 'REJECTED';
+                  const isRespUnreachable = session.response_status === 'UNREACHABLE';
+                  const isSessResolved = session.status === 'RESOLVED';
+                  const isSessCancelled = session.status === 'CANCELLED';
+
+                  return (
+                    <tr key={sId}>
+                      <td className="py-2 px-3">
+                        <div className="font-mono fw-semibold text-dark">#{shortId}</div>
+                        <div className="text-muted font-mono" style={{ fontSize: '11px' }}>
+                          {session.created_at ? new Date(session.created_at).toLocaleString('vi-VN') : '-'}
+                        </div>
+                      </td>
+                      <td className="py-2 px-3">
+                        <div className="fw-semibold text-dark">
+                          {session.department_name || session.department_code}
+                        </div>
+                        <div className="mt-1">{renderLevelPill(session.alert_level)}</div>
+                      </td>
+                      <td className="py-2 px-3" style={{ maxWidth: '220px' }}>
+                        <div className="text-dark text-truncate" title={session.reason}>
+                          {session.reason || '-'}
+                        </div>
+                        {session.clinical_notes && (
+                          <div className="text-muted text-truncate" style={{ fontSize: '11px' }} title={session.clinical_notes}>
+                            {session.clinical_notes}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2 px-3">
+                        <div className="fw-semibold text-dark">
+                          {session.responder_name || session.selected_staff_id || '-'}
+                        </div>
+                        <div className="text-muted font-mono" style={{ fontSize: '11px' }}>
+                          {session.phone_contact ? session.phone_contact : session.selected_specialty || '-'}
+                        </div>
+                      </td>
+                      <td className="py-2 px-3">
+                        <div className="text-dark">
+                          {session.initiator_name || session.initiated_by || '-'}
+                        </div>
+                        <div className="text-muted" style={{ fontSize: '11px' }}>
+                          {session.initiator_role || 'COORDINATOR'}
+                        </div>
+                      </td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`d-inline-flex align-items-center px-2 py-0.5 rounded-1 fw-semibold ${
+                            isRespAccepted
+                              ? 'bg-success-subtle text-success border border-success-subtle'
+                              : isRespRejected
+                              ? 'bg-danger-subtle text-danger border border-danger-subtle'
+                              : isRespUnreachable
+                              ? 'bg-warning-subtle text-warning border border-warning-subtle'
+                              : 'bg-light text-secondary border'
+                          }`}
+                          style={{ fontSize: '11px' }}
+                        >
+                          {isRespAccepted
+                            ? (lang === 'vi' ? 'Đã Nhận' : 'Accepted')
+                            : isRespRejected
+                            ? (lang === 'vi' ? 'Từ Chối' : 'Rejected')
+                            : isRespUnreachable
+                            ? (lang === 'vi' ? 'Không Liên Lạc' : 'Unreachable')
+                            : (lang === 'vi' ? 'Đang Chờ' : 'Pending')}
+                        </span>
+                        {session.estimated_arrival_minutes && (
+                          <div className="text-muted font-mono mt-0.5" style={{ fontSize: '11px' }}>
+                            ETA: {session.estimated_arrival_minutes}p
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`d-inline-flex align-items-center px-2 py-0.5 rounded-1 fw-semibold ${
+                            isSessResolved
+                              ? 'bg-success-subtle text-success border border-success-subtle'
+                              : isSessCancelled
+                              ? 'bg-secondary-subtle text-secondary border border-secondary-subtle'
+                              : 'bg-primary-subtle text-primary border border-primary-subtle'
+                          }`}
+                          style={{ fontSize: '11px' }}
+                        >
+                          {isSessResolved
+                            ? (lang === 'vi' ? 'Đã Giải Quyết' : 'Resolved')
+                            : isSessCancelled
+                            ? (lang === 'vi' ? 'Đã Hủy' : 'Cancelled')
+                            : (lang === 'vi' ? 'Đang Xử Lý' : 'In Progress')}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-end">
+                        <button
+                          type="button"
+                          className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1 py-1 px-2"
+                          style={{ fontSize: '11.5px', borderRadius: '6px' }}
+                          onClick={() => setSelectedDetailSession(session)}
+                        >
+                          <Eye size={12} />
+                          <span>{lang === 'vi' ? 'Chi Tiết' : 'Details'}</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
-    <Modal show={show} onHide={onHide} size="xl" centered backdrop="static" keyboard={false}>
+    <>
+      <Modal show={show} onHide={onHide} size="xl" centered backdrop="static" keyboard={false}>
       {/* Clean Enterprise Healthcare Header */}
       <Modal.Header closeButton className="bg-white border-bottom px-4 py-3">
         <div className="d-flex align-items-center gap-2.5 flex-wrap">
@@ -717,7 +1148,30 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
         )}
 
         {/* ======================= ACTIVE DISPATCH COCKPIT ======================= */}
-        {activeSession ? (
+        {activeSession && isViewingHistoryInActive ? (
+          <div className="d-flex flex-column gap-3">
+            <div className="bg-white rounded-3 px-3.5 py-2.5 border d-flex align-items-center justify-content-between gap-2">
+              <div className="d-flex align-items-center gap-2">
+                <span className="fw-semibold text-dark" style={{ fontSize: '13.5px' }}>
+                  {t('surge.modal.dispatch_history_title')}
+                </span>
+                <span className="badge bg-light text-secondary border font-mono">
+                  {filteredHistory.length} {lang === 'vi' ? 'lượt' : 'items'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsViewingHistoryInActive(false)}
+                className="btn btn-primary btn-sm d-inline-flex align-items-center gap-1.5 py-1 px-3"
+                style={{ fontSize: '12.5px', borderRadius: '6px' }}
+              >
+                <Radio size={13} />
+                <span>{t('surge.modal.back_to_active')}</span>
+              </button>
+            </div>
+            {renderHistoryContent()}
+          </div>
+        ) : activeSession ? (
           <div className="d-flex flex-column gap-3">
             {/* Compact Top Status Strip */}
             <div className="bg-white rounded-3 px-3.5 py-2.5 border d-flex flex-wrap align-items-center justify-content-between gap-2">
@@ -732,6 +1186,15 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                 </span>
               </div>
               <div className="d-flex align-items-center gap-3 text-muted font-mono" style={{ fontSize: '11.5px' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsViewingHistoryInActive(true)}
+                  className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1.5 py-1 px-2.5"
+                  style={{ fontSize: '12px' }}
+                >
+                  <History size={13} />
+                  <span>{t('surge.modal.view_history')}</span>
+                </button>
                 <span>
                   {t('surge.modal.dispatched_at')}{' '}
                   {activeSession.created_at
@@ -1301,7 +1764,8 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
               {[
                 { key: 'DISPATCH', label: t('surge.modal.tab_dispatch'), icon: Radio },
                 { key: 'TEAM', label: t('surge.modal.tab_team'), icon: Users },
-                { key: 'ANALYTICS', label: t('surge.modal.tab_analytics'), icon: BarChart3 }
+                { key: 'ANALYTICS', label: t('surge.modal.tab_analytics'), icon: BarChart3 },
+                { key: 'HISTORY', label: t('surge.modal.tab_history'), icon: History }
               ].map((tb) => {
                 const Icon = tb.icon;
                 const active = modalTab === tb.key;
@@ -1309,7 +1773,7 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   <button
                     key={tb.key}
                     type="button"
-                    onClick={() => setModalTab(tb.key as 'DISPATCH' | 'TEAM' | 'ANALYTICS')}
+                    onClick={() => setModalTab(tb.key as 'DISPATCH' | 'TEAM' | 'ANALYTICS' | 'HISTORY')}
                     className="btn btn-link text-decoration-none d-inline-flex align-items-center gap-1.5 px-3 py-2 border-0 rounded-0"
                     style={{
                       fontSize: '13px',
@@ -2099,6 +2563,8 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
                   )}
                 </div>
               )}
+              {/* -------------------- TAB 4: DISPATCH HISTORY & MONTHLY REPORT -------------------- */}
+              {modalTab === 'HISTORY' && renderHistoryContent()}
             </div>
 
             {/* Clean Modal Footer */}
@@ -2160,6 +2626,164 @@ export const SurgeDispatchModal: React.FC<SurgeDispatchModalProps> = ({
         )}
       </Modal.Body>
     </Modal>
+
+    {/* Detail Session Modal */}
+    {selectedDetailSession && (
+      <Modal
+        show={true}
+        onHide={() => setSelectedDetailSession(null)}
+        size="lg"
+        centered
+        backdrop="static"
+        keyboard={false}
+      >
+        <Modal.Header closeButton className="border-bottom py-2.5 px-3">
+          <Modal.Title className="fw-semibold fs-6 text-dark d-flex align-items-center gap-2">
+            <FileText size={16} className="text-primary" />
+            <span>
+              {t('surge.modal.detail_title')} #{selectedDetailSession.dispatch_id || selectedDetailSession.id}
+            </span>
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body className="p-3.5" style={{ fontSize: '12.5px' }}>
+          <div className="d-flex flex-column gap-3">
+            {/* Overview grid */}
+            <div className="p-3 rounded-2 border bg-light">
+              <div className="row g-2">
+                <div className="col-6 col-md-3">
+                  <div className="text-muted" style={{ fontSize: '11px' }}>{lang === 'vi' ? 'Khoa Kích Hoạt' : 'Department'}</div>
+                  <div className="fw-semibold text-dark mt-0.5">
+                    {selectedDetailSession.department_name || selectedDetailSession.department_code}
+                  </div>
+                </div>
+                <div className="col-6 col-md-3">
+                  <div className="text-muted" style={{ fontSize: '11px' }}>{lang === 'vi' ? 'Mức Báo Động' : 'Alert Level'}</div>
+                  <div className="mt-0.5">{renderLevelPill(selectedDetailSession.alert_level)}</div>
+                </div>
+                <div className="col-6 col-md-3">
+                  <div className="text-muted" style={{ fontSize: '11px' }}>{lang === 'vi' ? 'Trạng Thái Phiên' : 'Status'}</div>
+                  <div className="fw-semibold text-dark mt-0.5">
+                    {selectedDetailSession.status === 'RESOLVED' ? (lang === 'vi' ? 'Đã Giải Quyết' : 'Resolved') : selectedDetailSession.status === 'CANCELLED' ? (lang === 'vi' ? 'Đã Hủy' : 'Cancelled') : (lang === 'vi' ? 'Đang Xử Lý' : 'In Progress')}
+                  </div>
+                </div>
+                <div className="col-6 col-md-3">
+                  <div className="text-muted" style={{ fontSize: '11px' }}>{lang === 'vi' ? 'Thời Gian Phát Lệnh' : 'Initiated At'}</div>
+                  <div className="fw-semibold text-dark mt-0.5 font-mono">
+                    {selectedDetailSession.created_at ? new Date(selectedDetailSession.created_at).toLocaleString('vi-VN') : '-'}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Clinical reason */}
+            <div className="p-3 rounded-2 border">
+              <div className="text-muted fw-medium mb-1" style={{ fontSize: '11.5px' }}>
+                {lang === 'vi' ? 'LÝ DO ĐIỀU ĐỘNG & BỐI CẢNH LÂM SÀNG' : 'DISPATCH REASON & CLINICAL CONTEXT'}
+              </div>
+              <div className="fw-semibold text-dark mb-1">{selectedDetailSession.reason}</div>
+              {selectedDetailSession.clinical_notes && (
+                <div className="text-secondary bg-light p-2 rounded border" style={{ fontSize: '12px' }}>
+                  {selectedDetailSession.clinical_notes}
+                </div>
+              )}
+            </div>
+
+            {/* Staff and response */}
+            <div className="row g-2.5">
+              <div className="col-md-6">
+                <div className="p-3 rounded-2 border h-100">
+                  <div className="text-muted fw-medium mb-2" style={{ fontSize: '11.5px' }}>
+                    {lang === 'vi' ? 'NHÂN SỰ ĐIỀU ĐỘNG' : 'DISPATCHED RESPONDER'}
+                  </div>
+                  <div className="fw-bold text-dark fs-6">
+                    {selectedDetailSession.responder_name || selectedDetailSession.selected_staff_id || '-'}
+                  </div>
+                  <div className="text-muted mt-1">
+                    {lang === 'vi' ? 'Mã NV:' : 'ID:'} <span className="font-mono text-dark">{selectedDetailSession.selected_staff_id || '-'}</span>
+                  </div>
+                  <div className="text-muted mt-0.5">
+                    {lang === 'vi' ? 'Liên hệ:' : 'Contact:'} <span className="font-mono text-dark">{selectedDetailSession.phone_contact || '-'}</span>
+                  </div>
+                  <div className="text-muted mt-0.5">
+                    {lang === 'vi' ? 'Thời gian đến dự kiến (ETA):' : 'Estimated Arrival:'}{' '}
+                    <span className="fw-semibold text-dark">
+                      {selectedDetailSession.estimated_arrival_minutes ? `${selectedDetailSession.estimated_arrival_minutes} phút` : '15 phút'}
+                    </span>
+                  </div>
+                  <div className="mt-2">
+                    <span className="badge bg-light text-secondary border">
+                      {selectedDetailSession.response_status === 'ACCEPTED' ? (lang === 'vi' ? 'Đã Nhận Lệnh' : 'Accepted') : selectedDetailSession.response_status === 'REJECTED' ? (lang === 'vi' ? 'Từ Chối' : 'Rejected') : selectedDetailSession.response_status === 'UNREACHABLE' ? (lang === 'vi' ? 'Không Liên Lạc' : 'Unreachable') : (lang === 'vi' ? 'Đang Chờ' : 'Pending')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="col-md-6">
+                <div className="p-3 rounded-2 border h-100">
+                  <div className="text-muted fw-medium mb-2" style={{ fontSize: '11.5px' }}>
+                    {lang === 'vi' ? 'NGƯỜI ĐIỀU PHỐI & KẾT THÚC' : 'COORDINATION & RESOLUTION'}
+                  </div>
+                  <div className="text-muted">
+                    {lang === 'vi' ? 'Người phát lệnh:' : 'Initiated by:'}{' '}
+                    <span className="fw-semibold text-dark">{selectedDetailSession.initiator_name || selectedDetailSession.initiated_by || '-'}</span>
+                  </div>
+                  <div className="text-muted mt-1">
+                    {lang === 'vi' ? 'Thời gian giải quyết:' : 'Resolved at:'}{' '}
+                    <span className="font-mono text-dark">
+                      {selectedDetailSession.resolved_at ? new Date(selectedDetailSession.resolved_at).toLocaleString('vi-VN') : (lang === 'vi' ? 'Chưa giải quyết' : 'Unresolved')}
+                    </span>
+                  </div>
+                  {selectedDetailSession.resolver_name && (
+                    <div className="text-muted mt-1">
+                      {lang === 'vi' ? 'Người đóng phiên:' : 'Resolved by:'}{' '}
+                      <span className="fw-semibold text-dark">{selectedDetailSession.resolver_name}</span>
+                    </div>
+                  )}
+                  {selectedDetailSession.resolution_notes && (
+                    <div className="mt-2 text-dark bg-light p-2 rounded border" style={{ fontSize: '11.5px' }}>
+                      <span className="fw-semibold">{lang === 'vi' ? 'Ghi chú kết thúc:' : 'Resolution Notes:'}</span>{' '}
+                      {selectedDetailSession.resolution_notes}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Call timeline if available */}
+            {Array.isArray(selectedDetailSession.call_timeline) && selectedDetailSession.call_timeline.length > 0 && (
+              <div className="p-3 rounded-2 border">
+                <div className="text-muted fw-medium mb-2" style={{ fontSize: '11.5px' }}>
+                  {t('surge.modal.call_timeline')}
+                </div>
+                <div className="d-flex flex-column gap-1.5">
+                  {selectedDetailSession.call_timeline.map((call: any, idx: number) => (
+                    <div key={idx} className="d-flex align-items-center justify-content-between p-2 rounded bg-light border" style={{ fontSize: '11.5px' }}>
+                      <div>
+                        <span className="fw-semibold text-dark">{call.staff_name}</span>{' '}
+                        <span className="text-muted font-mono">({call.staff_id})</span>
+                        {call.note && <span className="text-secondary ms-2">- {call.note}</span>}
+                      </div>
+                      <div className="d-flex align-items-center gap-2">
+                        <span className="badge bg-white text-secondary border font-mono">{call.call_status}</span>
+                        <span className="text-muted font-mono" style={{ fontSize: '11px' }}>
+                          {call.timestamp ? new Date(call.timestamp).toLocaleTimeString('vi-VN') : ''}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Modal.Body>
+        <Modal.Footer className="border-top py-2 px-3">
+          <Button variant="light" size="sm" className="border text-secondary" onClick={() => setSelectedDetailSession(null)}>
+            {t('common.close')}
+          </Button>
+        </Modal.Footer>
+      </Modal>
+    )}
+    </>
   );
 };
 

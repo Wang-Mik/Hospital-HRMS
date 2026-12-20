@@ -181,6 +181,9 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
   // Modals
   const [showAddEmpModal, setShowAddEmpModal] = useState(false);
   const [showAddLicenseModal, setShowAddLicenseModal] = useState(false);
+  const [renewLicenseItem, setRenewLicenseItem] = useState<LicenseItem | null>(null);
+  const [renewExpiryDate, setRenewExpiryDate] = useState<string>('');
+  const [renewNotes, setRenewNotes] = useState<string>('');
   const [selectedProfile, setSelectedProfile] = useState<EmployeeItem | null>(null);
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -284,6 +287,32 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
     }
   });
 
+  // Mutation: Renew Medical License
+  const renewLicenseMutation = useMutation({
+    mutationFn: (vars: { id: number | string; expiration_date: string; notes?: string }) =>
+      employeeApi.renewLicense(vars.id, { expiration_date: vars.expiration_date, notes: vars.notes }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['licenses'] });
+      setRenewLicenseItem(null);
+      setToastMessage(lang === 'vi' ? 'Gia hạn chứng chỉ hành nghề thành công!' : 'Medical license renewed successfully!');
+      setTimeout(() => setToastMessage(null), 4000);
+    },
+    onError: (err: any) => {
+      const msg = err.response?.data?.message || err.message || 'Lỗi khi gia hạn chứng chỉ';
+      setToastMessage(`${t('common.error', 'Lỗi')}: ${msg}`);
+    }
+  });
+
+  const handleOpenRenewModal = (lic: LicenseItem) => {
+    setRenewLicenseItem(lic);
+    const baseDate = lic.expiration_date && !isNaN(new Date(lic.expiration_date).getTime())
+      ? new Date(lic.expiration_date)
+      : new Date();
+    baseDate.setFullYear(baseDate.getFullYear() + 5);
+    setRenewExpiryDate(baseDate.toISOString().slice(0, 10));
+    setRenewNotes('');
+  };
+
   // Mutation: Auto-compute Department Monthly KPI
   const autoComputeKpiMutation = useMutation({
     mutationFn: ({ month, dept }: { month: string; dept: string }) =>
@@ -346,8 +375,10 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
         license_number: l.license_number,
         issuing_authority: l.issuing_authority || t('directory.default_authority', 'Bộ Y tế Việt Nam'),
         issue_date: l.issue_date ? l.issue_date.slice(0, 10) : '2026-01-01',
-        expiration_date: l.expiration_date ? l.expiration_date.slice(0, 10) : '2028-12-31',
-        days_until_expiry: Number(l.days_until_expiry) || 0,
+        expiration_date: l.expiration_date ? l.expiration_date.slice(0, 10) : '',
+        days_until_expiry: l.expiration_date
+          ? Math.ceil((new Date(l.expiration_date).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))
+          : -999,
         verification_status: l.verification_status || 'VERIFIED',
         document_url: l.document_url
       }))
@@ -967,14 +998,15 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     <SortableTh label={t('directory.th_expiry_date', 'NGÀY HẾT HẠN')} sortKey="expiration_date" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
                     <SortableTh label={t('directory.th_expiry_monitor', 'GIÁM SÁT HẠN DÙNG')} sortKey="days_until_expiry" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
                     <SortableTh label={t('directory.th_lic_status', 'TRẠNG THÁI')} sortKey="status" activeSortKey={licensesTable.sortKey} sortDir={licensesTable.sortDir} onSort={licensesTable.toggleSort} />
+                    <th className="text-end">{t('common.actions', 'THAO TÁC')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {isLicensesLoading ? (
-                    <TheoryOfNextLoader isTableBody columns={7} rows={5} />
+                    <TheoryOfNextLoader isTableBody columns={8} rows={5} />
                   ) : licensesTable.pagedRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-5 text-muted">
+                      <td colSpan={8} className="text-center py-5 text-muted">
                         {t('directory.no_licenses', 'Chưa có dữ liệu chứng chỉ hành nghề nào trong danh sách.')}
                       </td>
                     </tr>
@@ -997,10 +1029,19 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         <span className="text-secondary">{lic.issuing_authority}</span>
                       </td>
                       <td>
-                        <span className="font-mono text-dark">{lic.expiration_date}</span>
+                        <span className="font-mono text-dark">
+                          {lic.expiration_date || (
+                            <span className="text-danger fw-semibold">{lang === 'vi' ? 'Chưa có hạn' : 'No Expiry'}</span>
+                          )}
+                        </span>
                       </td>
                       <td>
-                        {lic.days_until_expiry <= 0 ? (
+                        {!lic.expiration_date || lic.days_until_expiry === -999 ? (
+                          <span className="wd-badge-urgent">
+                            <AlertTriangle size={11} />
+                            {lang === 'vi' ? 'Chưa có hạn - Cần gia hạn' : 'No expiry date'}
+                          </span>
+                        ) : lic.days_until_expiry <= 0 ? (
                           <span className="wd-badge-urgent">
                             <AlertTriangle size={11} />
                             {t('directory.status_expired_prefix', 'Hết hạn')} ({Math.abs(lic.days_until_expiry)} {t('directory.days_ago', 'ngày trước')})
@@ -1021,6 +1062,17 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         <span className={lic.verification_status === 'VERIFIED' ? 'wd-badge-success' : 'wd-badge-warning'}>
                           {lic.verification_status === 'VERIFIED' ? t('directory.status_verified', 'Đã Xác Thực') : t('directory.status_pending_verify', 'Chờ Đối Chiếu')}
                         </span>
+                      </td>
+                      <td className="text-end">
+                        <button
+                          type="button"
+                          className="wd-pill-btn-outline d-inline-flex align-items-center gap-1 py-1 px-2.5"
+                          onClick={() => handleOpenRenewModal(lic)}
+                          title={lang === 'vi' ? 'Gia hạn chứng chỉ hành nghề' : 'Renew License'}
+                        >
+                          <RefreshCw size={11} />
+                          <span>{lang === 'vi' ? 'Gia Hạn' : 'Renew'}</span>
+                        </button>
                       </td>
                     </tr>
                   ))
@@ -1519,6 +1571,81 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
               className="wd-pill-btn-primary"
             >
               {t('directory.btn_register_lic', 'Đăng Ký Chứng Chỉ')}
+            </button>
+          </Modal.Footer>
+        </Form>
+      </Modal>
+
+      {/* Renew License Modal */}
+      <Modal show={Boolean(renewLicenseItem)} onHide={() => setRenewLicenseItem(null)} centered>
+        <Form onSubmit={(e) => {
+          e.preventDefault();
+          if (!renewLicenseItem) return;
+          renewLicenseMutation.mutate({
+            id: renewLicenseItem.id,
+            expiration_date: renewExpiryDate,
+            notes: renewNotes
+          });
+        }}>
+          <Modal.Header closeButton className="border-bottom py-3">
+            <Modal.Title className="fw-bold fs-6 text-dark d-flex align-items-center gap-2">
+              <RefreshCw size={16} className="text-primary" />
+              <span>{lang === 'vi' ? 'Gia Hạn Chứng Chỉ Hành Nghề' : 'Renew Medical License'}</span>
+            </Modal.Title>
+          </Modal.Header>
+          <Modal.Body className="p-4">
+            {renewLicenseItem && (
+              <div className="p-3 bg-light rounded-2 border mb-3 small">
+                <div className="fw-bold text-dark">{renewLicenseItem.staff_name} ({renewLicenseItem.staff_code})</div>
+                <div className="text-muted mt-1">
+                  Số CCHN: <span className="font-mono fw-semibold text-primary">{renewLicenseItem.license_number}</span> | {renewLicenseItem.license_type}
+                </div>
+                <div className="text-muted mt-0.5">
+                  Hạn hiện tại: <span className="font-mono">{renewLicenseItem.expiration_date || (lang === 'vi' ? 'Chưa có' : 'None')}</span>
+                </div>
+              </div>
+            )}
+
+            <Form.Group className="mb-3">
+              <label className="wd-label">{lang === 'vi' ? 'Ngày Hết Hạn Mới (Bắt buộc)' : 'New Expiration Date'}</label>
+              <input
+                type="date"
+                required
+                value={renewExpiryDate}
+                onChange={(e) => setRenewExpiryDate(e.target.value)}
+                className="wd-input w-100 font-mono"
+              />
+              <div className="form-text small text-muted">
+                {lang === 'vi' ? 'Mặc định gợi ý gia hạn thêm 5 năm theo quy định Bộ Y Tế.' : 'Default is 5 years extension as per regulations.'}
+              </div>
+            </Form.Group>
+
+            <Form.Group className="mb-2">
+              <label className="wd-label">{lang === 'vi' ? 'Ghi Chú / Số Quyết Định Gia Hạn' : 'Renewal Notes / Reference No'}</label>
+              <textarea
+                rows={2}
+                value={renewNotes}
+                onChange={(e) => setRenewNotes(e.target.value)}
+                placeholder={lang === 'vi' ? 'VD: Quyết định gia hạn số 128/QĐ-BYT hoặc gia hạn định kỳ 5 năm' : 'e.g. Renewal Decision No...'}
+                className="wd-input w-100"
+              />
+            </Form.Group>
+          </Modal.Body>
+          <Modal.Footer className="border-top py-2.5">
+            <button
+              type="button"
+              className="wd-pill-btn-outline"
+              onClick={() => setRenewLicenseItem(null)}
+            >
+              {lang === 'vi' ? 'Hủy' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              disabled={renewLicenseMutation.isPending || !renewExpiryDate}
+              className="wd-pill-btn-primary d-inline-flex align-items-center gap-1.5"
+            >
+              <RefreshCw size={13} className={renewLicenseMutation.isPending ? 'spin' : ''} />
+              <span>{renewLicenseMutation.isPending ? (lang === 'vi' ? 'Đang lưu...' : 'Saving...') : (lang === 'vi' ? 'Xác Nhận Gia Hạn' : 'Confirm Renewal')}</span>
             </button>
           </Modal.Footer>
         </Form>

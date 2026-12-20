@@ -202,6 +202,8 @@ router.get('/', employeeController.getAllEmployees);
 router.get('/licenses', employeeController.getAllLicenses);
 router.post('/licenses', hrOnly, employeeController.createLicense);
 router.patch('/licenses/:id/status', hrOnly, employeeController.updateLicenseStatus);
+router.post('/licenses/:id/renew', hrOnly, employeeController.renewLicense);
+router.patch('/licenses/:id/renew', hrOnly, employeeController.renewLicense);
 router.get('/:id/dossier', employeeController.getEmployeeFullDossier);
 router.get('/:id', employeeController.getEmployeeWithActiveLicenses);
 router.post('/', hrOnly, validateRequest({ body: createEmployeeSchema }), employeeController.createEmployee);

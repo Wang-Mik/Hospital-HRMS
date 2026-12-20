@@ -46,6 +46,19 @@ router.get(
   surgeDispatchController.getActiveDispatches
 );
 
+// Get surge dispatch history (per incident) & monthly logs
+router.get(
+  '/history',
+  verifyToken,
+  surgeDispatchController.getHistory
+);
+
+router.get(
+  '/',
+  verifyToken,
+  surgeDispatchController.getHistory
+);
+
 // Two-Way Responder Self-Acknowledge / Auto-Failover (Breakthrough C - own dispatch only)
 router.post(
   '/:id/self-respond',

@@ -31,8 +31,12 @@ router.use('/api/v1/auth', authRoutes);
 // Licenses Direct Routes
 router.get('/api/licenses', verifyToken, employeeController.getAllLicenses);
 router.post('/api/licenses', verifyToken, employeeController.createLicense);
+router.patch('/api/licenses/:id/renew', verifyToken, employeeController.renewLicense);
+router.post('/api/licenses/:id/renew', verifyToken, employeeController.renewLicense);
 router.get('/api/v1/licenses', verifyToken, employeeController.getAllLicenses);
 router.post('/api/v1/licenses', verifyToken, employeeController.createLicense);
+router.patch('/api/v1/licenses/:id/renew', verifyToken, employeeController.renewLicense);
+router.post('/api/v1/licenses/:id/renew', verifyToken, employeeController.renewLicense);
 
 // Department Catalog & Details Routes
 router.use('/api/departments', verifyToken, departmentRoutes);

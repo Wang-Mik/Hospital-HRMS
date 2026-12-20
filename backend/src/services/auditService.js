@@ -206,17 +206,36 @@ export const auditService = {
     const total = Number(countRows[0]?.total || 0);
 
     // Fetch paginated rows
-    const dataSql = `
-      SELECT 
-        id, actor_id, actor_name, action, module_code, resource_type, resource_id,
-        old_values, new_values, ip_address, created_at
-      FROM Audit_Logs
-      WHERE ${whereClause}
-      ORDER BY created_at DESC
-      LIMIT ? OFFSET ?
-    `;
-
-    const [rows] = await pool.query(dataSql, [...params, limitNum, offset]);
+    let rows = [];
+    try {
+      const dataSql = `
+        SELECT 
+          id, actor_id, actor_name, action, module_code, resource_type, resource_id,
+          old_values, new_values, ip_address, created_at
+        FROM Audit_Logs
+        WHERE ${whereClause}
+        ORDER BY created_at DESC
+        LIMIT ? OFFSET ?
+      `;
+      const [res] = await pool.query(dataSql, [...params, limitNum, offset]);
+      rows = res;
+    } catch (err) {
+      if (err.message && err.message.includes("Unknown column 'module_code'")) {
+        // Fallback for unmigrated schema
+        const fallbackSql = `
+          SELECT 
+            id, actor_id, actor_name, action, 'SYSTEM' AS module_code, resource_type, resource_id,
+            old_values, new_values, ip_address, created_at
+          FROM Audit_Logs
+          ORDER BY created_at DESC
+          LIMIT ? OFFSET ?
+        `;
+        const [res] = await pool.query(fallbackSql, [limitNum, offset]);
+        rows = res;
+      } else {
+        throw err;
+      }
+    }
 
     const formattedRows = rows.map((r) => {
       let parsedOld = null;

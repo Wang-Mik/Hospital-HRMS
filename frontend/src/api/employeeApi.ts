@@ -69,6 +69,11 @@ export const employeeApi = {
     return res.data?.data;
   },
 
+  renewLicense: async (licenseId: number | string, data: { expiration_date: string; issue_date?: string; notes?: string }) => {
+    const res = await axiosClient.patch(`/licenses/${licenseId}/renew`, data);
+    return res.data?.data;
+  },
+
   getDossier: async (id: number | string) => {
     const res = await axiosClient.get(`/employees/${id}/dossier`);
     return res.data?.data;

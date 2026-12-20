@@ -425,6 +425,36 @@ export const employeeController = {
   },
 
   /**
+   * POST or PATCH /api/licenses/:id/renew
+   */
+  async renewLicense(req, res) {
+    const { id } = req.params;
+    const { expiration_date, issue_date, notes } = req.body || {};
+
+    if (!expiration_date) {
+      return res.status(400).json({
+        success: false,
+        message: 'Ngày hết hạn mới (expiration_date) là bắt buộc khi gia hạn CCHN'
+      });
+    }
+
+    try {
+      const updated = await employeeService.renewLicense(id, { expiration_date, issue_date, notes });
+      return res.status(200).json({
+        success: true,
+        message: 'Gia hạn chứng chỉ hành nghề thành công!',
+        data: updated
+      });
+    } catch (error) {
+      console.error('[employeeController.renewLicense Error]:', error);
+      return res.status(error.statusCode || 500).json({
+        success: false,
+        message: error.message || 'Không thể gia hạn chứng chỉ hành nghề'
+      });
+    }
+  },
+
+  /**
    * PATCH /api/employees/:id/admin-update
    */
   async adminUpdateEmployee(req, res) {

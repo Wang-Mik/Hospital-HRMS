@@ -101,6 +101,33 @@ export const surgeDispatchController = {
   },
 
   /**
+   * GET /api/surge-dispatches/history
+   */
+  async getHistory(req, res) {
+    try {
+      const { department_code, month, status, alert_level, limit } = req.query;
+      const rows = await surgeDispatchService.getDispatchHistory({
+        department_code,
+        month,
+        status,
+        alert_level,
+        limit
+      });
+      return res.status(200).json({
+        success: true,
+        count: rows.length,
+        data: rows
+      });
+    } catch (error) {
+      console.error('[surgeDispatchController.getHistory Error]:', error);
+      return res.status(error.statusCode || 500).json({
+        success: false,
+        message: error.message || 'Lỗi khi tải lịch sử điều động khẩn cấp.'
+      });
+    }
+  },
+
+  /**
    * POST /api/surge-dispatches/:id/log-call
    */
   async logCallResult(req, res) {

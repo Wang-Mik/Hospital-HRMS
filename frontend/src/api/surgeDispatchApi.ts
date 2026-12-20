@@ -241,6 +241,9 @@ export interface SurgeDispatchSession {
   };
   initiated_by?: string;
   initiator_name?: string;
+  initiator_role?: string;
+  resolved_by?: string;
+  resolver_name?: string;
   created_at: string;
   resolved_at?: string;
   resolution_notes?: string;
@@ -340,6 +343,22 @@ export const surgeDispatchApi = {
   getActiveDispatches: async (departmentCode?: string): Promise<SurgeDispatchSession[]> => {
     const res = await axiosClient.get('/surge-dispatches/active', {
       params: departmentCode ? { department_code: departmentCode } : undefined
+    });
+    return res.data?.data || [];
+  },
+
+  /**
+   * Fetch historical surge dispatch sessions (per incident) with optional filters
+   */
+  getDispatchHistory: async (params?: {
+    department_code?: string;
+    month?: string;
+    status?: string;
+    alert_level?: string;
+    limit?: number;
+  }): Promise<SurgeDispatchSession[]> => {
+    const res = await axiosClient.get('/surge-dispatches/history', {
+      params: params && Object.keys(params).length > 0 ? params : undefined
     });
     return res.data?.data || [];
   },

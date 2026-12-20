@@ -1812,21 +1812,6 @@ export const HRManagement: React.FC = () => {
               </p>
             </div>
             <div className="d-flex flex-wrap align-items-center gap-2">
-              <ReportExportToolbar
-                compact
-                csvOnly
-                filename="bao_hiem_xa_hoi_y_te"
-                title={t('hr.ins_title')}
-                columns={[
-                  { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
-                  { key: 'staff_name', label: lang === 'vi' ? 'Họ tên' : 'Name' },
-                  { key: 'social_insurance_number', label: lang === 'vi' ? 'Số sổ BHXH' : 'SI Number' },
-                  { key: 'health_insurance_number', label: lang === 'vi' ? 'Số thẻ BHYT' : 'HI Number' },
-                  { key: 'registered_hospital', label: lang === 'vi' ? 'Nơi ĐK KCB' : 'Hospital' },
-                  { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
-                ]}
-                rows={insurances}
-              />
               <div className="w-100 w-md-auto" style={{ maxWidth: '260px' }}>
               <div className="input-group input-group-sm">
                 <span className="input-group-text bg-light border-end-0">

@@ -37,13 +37,13 @@ import {
   DollarSign,
   Star,
   Clock,
-  Briefcase
+  Briefcase,
+  RefreshCw
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../store/authStore';
 import { employeeApi } from '../api/employeeApi';
 import { hrApi } from '../api/hrApi';
-import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { useTranslation } from '../i18n/useTranslation';
 import { formatClinicalName } from '../utils/clinicalTitle';
 
@@ -126,6 +126,9 @@ export const PersonalInformation: React.FC = () => {
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [showAddDegreeModal, setShowAddDegreeModal] = useState(false);
   const [showAddCertModal, setShowAddCertModal] = useState(false);
+  const [renewLicenseItem, setRenewLicenseItem] = useState<any | null>(null);
+  const [renewExpiryDate, setRenewExpiryDate] = useState<string>('');
+  const [renewNotes, setRenewNotes] = useState<string>('');
 
   // Avatar Upload State
   const [selectedAvatarFile, setSelectedAvatarFile] = useState<string | null>(null);
@@ -409,6 +412,30 @@ export const PersonalInformation: React.FC = () => {
     });
   };
 
+  const renewLicenseMutation = useMutation({
+    mutationFn: (vars: { id: number | string; expiration_date: string; notes?: string }) =>
+      employeeApi.renewLicense(vars.id, { expiration_date: vars.expiration_date, notes: vars.notes }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['employeeDossier'] });
+      setRenewLicenseItem(null);
+      setToastMsg({ type: 'success', text: lang === 'vi' ? 'Đã gia hạn chứng chỉ hành nghề thành công!' : 'Medical license renewed successfully!' });
+      setTimeout(() => setToastMsg(null), 4000);
+    },
+    onError: (err: any) => {
+      setToastMsg({ type: 'danger', text: `${t('common.error', 'Lỗi')}: ${err.response?.data?.message || err.message}` });
+    }
+  });
+
+  const handleOpenRenewModal = (lic: any) => {
+    setRenewLicenseItem(lic);
+    const baseDate = lic.expiration_date && !isNaN(new Date(lic.expiration_date).getTime())
+      ? new Date(lic.expiration_date)
+      : new Date();
+    baseDate.setFullYear(baseDate.getFullYear() + 5);
+    setRenewExpiryDate(baseDate.toISOString().slice(0, 10));
+    setRenewNotes('');
+  };
+
   // Derived display values
   const rawLegalName = employeeData
     ? `${employeeData.last_name} ${employeeData.first_name}`.trim()
@@ -475,46 +502,6 @@ export const PersonalInformation: React.FC = () => {
         </div>
 
         <div className="d-flex flex-wrap align-items-center gap-2">
-          <ReportExportToolbar
-            compact
-            csvOnly
-            filename={`ho_so_ca_nhan_${currentStaffId.toLowerCase()}`}
-            title={`Hồ Sơ Nhân Sự (${currentStaffId})`}
-            columns={[
-              { key: 'employee_code', label: 'Mã NV' },
-              { key: 'full_name', label: 'Họ tên' },
-              { key: 'department_code', label: 'Khoa' },
-              { key: 'role', label: 'Chức danh' },
-              { key: 'kpi_month', label: 'Tháng KPI' },
-              { key: 'total_kpi_score', label: 'Điểm KPI' },
-              { key: 'kpi_grade', label: 'Xếp loại KPI' }
-            ]}
-            rows={
-              (dossierData?.kpis && dossierData.kpis.length > 0
-                ? dossierData.kpis.map((k: any) => ({
-                    employee_code: currentStaffId,
-                    full_name: employeeData ? `${employeeData.last_name || ''} ${employeeData.first_name || ''}`.trim() : currentStaffId,
-                    department_code: employeeData?.department_code || '',
-                    role: employeeData?.role || '',
-                    kpi_month: k.kpi_month,
-                    total_kpi_score: k.total_kpi_score,
-                    kpi_grade: k.kpi_grade
-                  }))
-                : employeeData
-                  ? [
-                      {
-                        employee_code: currentStaffId,
-                        full_name: `${employeeData.last_name || ''} ${employeeData.first_name || ''}`.trim(),
-                        department_code: employeeData.department_code || '',
-                        role: employeeData.role || '',
-                        kpi_month: '-',
-                        total_kpi_score: '-',
-                        kpi_grade: '-'
-                      }
-                    ]
-                  : [])
-            }
-          />
           <button
             type="button"
             className="wd-pill-btn-outline"
@@ -1007,12 +994,13 @@ export const PersonalInformation: React.FC = () => {
                   <th>{t('personal.col_issue_date')}</th>
                   <th>{t('personal.col_expiry')}</th>
                   <th>{t('personal.col_cchn_status')}</th>
+                  <th className="text-end">{t('common.actions', 'Thao Tác')}</th>
                 </tr>
               </thead>
               <tbody>
                 {medicalLicenses.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="text-center py-4 text-muted">
+                    <td colSpan={7} className="text-center py-4 text-muted">
                       {t('personal.no_cchn')}
                     </td>
                   </tr>
@@ -1020,6 +1008,7 @@ export const PersonalInformation: React.FC = () => {
                   medicalLicenses.map((lic: any) => {
                     const isExpired = lic.days_until_expiry !== null && lic.days_until_expiry <= 0;
                     const isExpiringSoon = lic.days_until_expiry !== null && lic.days_until_expiry > 0 && lic.days_until_expiry <= 60;
+                    const hasNoExpiry = !lic.expiration_date;
                     return (
                       <tr key={lic.id}>
                         <td className="font-mono fw-bold text-primary">{lic.license_number}</td>
@@ -1027,11 +1016,16 @@ export const PersonalInformation: React.FC = () => {
                         <td>{lic.issuing_authority || t('admin.ministry_of_health')}</td>
                         <td className="font-mono">{lic.issue_date ? lic.issue_date.split('T')[0] : '-'}</td>
                         <td className="font-mono">
-                          {lic.expiration_date ? lic.expiration_date.split('T')[0] : t('personal.no_expiry')}
+                          {lic.expiration_date ? lic.expiration_date.split('T')[0] : (
+                            <span className="text-danger fw-semibold">{lang === 'vi' ? 'Chưa có hạn' : 'No Expiry'}</span>
+                          )}
+                          {hasNoExpiry && (
+                            <span className="badge bg-danger ms-2">{lang === 'vi' ? 'Cần gia hạn' : 'Needs renewal'}</span>
+                          )}
                           {isExpiringSoon && (
                             <span className="badge bg-warning text-dark ms-2">{t('personal.expires_in_prefix')} {lic.days_until_expiry} {t('timeoff.days_unit')}</span>
                           )}
-                          {isExpired && (
+                          {isExpired && !hasNoExpiry && (
                             <span className="badge bg-danger ms-2">{t('admin.badge_expired')}</span>
                           )}
                         </td>
@@ -1045,6 +1039,17 @@ export const PersonalInformation: React.FC = () => {
                               <Clock size={12} /> {t('personal.cchn_pending')}
                             </span>
                           )}
+                        </td>
+                        <td className="text-end">
+                          <button
+                            type="button"
+                            className="wd-pill-btn-outline d-inline-flex align-items-center gap-1 py-1 px-2.5"
+                            onClick={() => handleOpenRenewModal(lic)}
+                            title={lang === 'vi' ? 'Gia hạn chứng chỉ hành nghề' : 'Renew License'}
+                          >
+                            <RefreshCw size={11} />
+                            <span>{lang === 'vi' ? 'Gia Hạn' : 'Renew'}</span>
+                          </button>
                         </td>
                       </tr>
                     );
@@ -1937,6 +1942,81 @@ export const PersonalInformation: React.FC = () => {
               className="wd-pill-btn-primary"
             >
               {addEmergencyMutation.isPending ? t('personal.btn_saving_db', 'Đang lưu...') : t('personal.btn_save_contact', 'Lưu Người Thân')}
+            </button>
+          </Modal.Footer>
+        </Form>
+      </Modal>
+
+      {/* MODAL 6: RENEW MEDICAL LICENSE */}
+      <Modal show={Boolean(renewLicenseItem)} onHide={() => setRenewLicenseItem(null)} centered>
+        <Form onSubmit={(e) => {
+          e.preventDefault();
+          if (!renewLicenseItem) return;
+          renewLicenseMutation.mutate({
+            id: renewLicenseItem.id,
+            expiration_date: renewExpiryDate,
+            notes: renewNotes
+          });
+        }}>
+          <Modal.Header closeButton className="border-bottom py-3">
+            <Modal.Title className="fw-bold fs-6 text-dark d-flex align-items-center gap-2">
+              <RefreshCw size={16} className="text-primary" />
+              <span>{lang === 'vi' ? 'Gia Hạn Chứng Chỉ Hành Nghề' : 'Renew Medical License'}</span>
+            </Modal.Title>
+          </Modal.Header>
+          <Modal.Body className="p-4">
+            {renewLicenseItem && (
+              <div className="p-3 bg-light rounded-2 border mb-3 small">
+                <div className="fw-bold text-dark">{renewLicenseItem.license_type}</div>
+                <div className="text-muted mt-1">
+                  Số CCHN: <span className="font-mono fw-semibold text-primary">{renewLicenseItem.license_number}</span>
+                </div>
+                <div className="text-muted mt-0.5">
+                  Hạn hiện tại: <span className="font-mono">{renewLicenseItem.expiration_date ? renewLicenseItem.expiration_date.split('T')[0] : (lang === 'vi' ? 'Chưa có' : 'None')}</span>
+                </div>
+              </div>
+            )}
+
+            <Form.Group className="mb-3">
+              <label className="wd-label">{lang === 'vi' ? 'Ngày Hết Hạn Mới (Bắt buộc)' : 'New Expiration Date'}</label>
+              <input
+                type="date"
+                required
+                value={renewExpiryDate}
+                onChange={(e) => setRenewExpiryDate(e.target.value)}
+                className="wd-input w-100 font-mono"
+              />
+              <div className="form-text small text-muted">
+                {lang === 'vi' ? 'Mặc định gợi ý gia hạn thêm 5 năm theo quy định Bộ Y Tế.' : 'Default is 5 years extension as per regulations.'}
+              </div>
+            </Form.Group>
+
+            <Form.Group className="mb-2">
+              <label className="wd-label">{lang === 'vi' ? 'Ghi Chú / Quyết Định Gia Hạn' : 'Renewal Notes / Reference'}</label>
+              <textarea
+                rows={2}
+                value={renewNotes}
+                onChange={(e) => setRenewNotes(e.target.value)}
+                placeholder={lang === 'vi' ? 'VD: Quyết định gia hạn số 128/QĐ-BYT hoặc gia hạn định kỳ' : 'e.g. Renewal Decision No...'}
+                className="wd-input w-100"
+              />
+            </Form.Group>
+          </Modal.Body>
+          <Modal.Footer className="border-top py-2.5">
+            <button
+              type="button"
+              className="wd-pill-btn-outline"
+              onClick={() => setRenewLicenseItem(null)}
+            >
+              {lang === 'vi' ? 'Hủy' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              disabled={renewLicenseMutation.isPending || !renewExpiryDate}
+              className="wd-pill-btn-primary d-inline-flex align-items-center gap-1.5"
+            >
+              <RefreshCw size={13} className={renewLicenseMutation.isPending ? 'spin' : ''} />
+              <span>{renewLicenseMutation.isPending ? (lang === 'vi' ? 'Đang lưu...' : 'Saving...') : (lang === 'vi' ? 'Xác Nhận Gia Hạn' : 'Confirm Renewal')}</span>
             </button>
           </Modal.Footer>
         </Form>

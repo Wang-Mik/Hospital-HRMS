@@ -1040,6 +1040,79 @@ export const surgeDispatchService = {
   },
 
   /**
+   * Lấy lịch sử tất cả các đợt điều động khẩn cấp (theo từng lần) kèm báo cáo
+   */
+  async getDispatchHistory(filters = {}) {
+    const { department_code, month, status, alert_level, limit = 200 } = filters;
+    let sql = `
+      SELECT 
+        d.*,
+        dep.name as department_name,
+        e.first_name as initiator_first_name,
+        e.last_name as initiator_last_name,
+        e.role as initiator_role,
+        s.first_name as selected_first_name,
+        s.last_name as selected_last_name,
+        s.specialty as selected_specialty,
+        s.role as selected_role,
+        r.first_name as resolver_first_name,
+        r.last_name as resolver_last_name
+      FROM Surge_Dispatches d
+      JOIN Departments dep ON d.department_code = dep.department_code
+      LEFT JOIN Employees e ON d.initiated_by = e.employee_code
+      LEFT JOIN Employees s ON d.selected_staff_id = s.employee_code
+      LEFT JOIN Employees r ON d.resolved_by = r.employee_code
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (department_code && department_code !== 'ALL') {
+      sql += ` AND d.department_code = ?`;
+      params.push(department_code);
+    }
+
+    if (month && month !== 'ALL') {
+      sql += ` AND DATE_FORMAT(d.created_at, '%Y-%m') = ?`;
+      params.push(month);
+    }
+
+    if (status && status !== 'ALL') {
+      sql += ` AND d.status = ?`;
+      params.push(status);
+    }
+
+    if (alert_level && alert_level !== 'ALL') {
+      sql += ` AND d.alert_level = ?`;
+      params.push(alert_level);
+    }
+
+    sql += ` ORDER BY d.created_at DESC`;
+
+    const parsedLimit = parseInt(limit, 10);
+    if (!Number.isNaN(parsedLimit) && parsedLimit > 0) {
+      sql += ` LIMIT ?`;
+      params.push(parsedLimit);
+    }
+
+    const [rows] = await pool.query(sql, params);
+    return (rows || []).map((r) => {
+      const session = this._formatDispatchSession(r);
+      const initiatorName = (r.initiator_last_name || r.initiator_first_name)
+        ? `${r.initiator_last_name || ''} ${r.initiator_first_name || ''}`.trim()
+        : r.initiated_by;
+      const resolverName = (r.resolver_last_name || r.resolver_first_name)
+        ? `${r.resolver_last_name || ''} ${r.resolver_first_name || ''}`.trim()
+        : r.resolved_by;
+      return {
+        ...session,
+        initiator_name: initiatorName,
+        resolver_name: resolverName,
+        initiator_role: r.initiator_role || 'COORDINATOR'
+      };
+    });
+  },
+
+  /**
    * Đồng bộ tự động ca trực tăng cường vào bảng Shifts khi ứng viên xác nhận có mặt
    * Giúp Lịch công tác Google Calendar (/shifts) và Máy chấm công (/attendance) cập nhật tức thì
    */

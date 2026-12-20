@@ -617,6 +617,65 @@ export const employeeService = {
   },
 
   /**
+   * Renew or extend a medical license expiration date
+   */
+  async renewLicense(licenseId, data = {}) {
+    const { expiration_date, issue_date, notes } = data;
+    if (!expiration_date) {
+      const err = new Error('Ngày hết hạn mới (expiration_date) là bắt buộc khi gia hạn CCHN');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const [existing] = await pool.query('SELECT * FROM Medical_Licenses WHERE id = ?', [licenseId]);
+    if (!existing || existing.length === 0) {
+      const err = new Error('Không tìm thấy chứng chỉ hành nghề để gia hạn');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    let sql = 'UPDATE Medical_Licenses SET expiration_date = ?, verification_status = ?, updated_at = CURRENT_TIMESTAMP';
+    const params = [expiration_date.slice(0, 10), 'VERIFIED'];
+    if (issue_date) {
+      sql += ', issue_date = ?';
+      params.push(issue_date.slice(0, 10));
+    }
+    if (notes !== undefined) {
+      sql += ', notes = ?';
+      params.push(notes);
+    }
+    sql += ' WHERE id = ?';
+    params.push(licenseId);
+
+    await pool.query(sql, params);
+
+    const [rows] = await pool.query(`
+      SELECT 
+        l.*,
+        DATEDIFF(l.expiration_date, CURDATE()) AS days_until_expiry,
+        e.employee_code AS staff_code,
+        CONCAT(e.last_name, ' ', e.first_name) AS staff_name,
+        d.name AS department_name
+      FROM Medical_Licenses l
+      JOIN Employees e ON l.employee_id = e.id
+      LEFT JOIN Departments d ON e.department_code = d.department_code
+      WHERE l.id = ?
+    `, [licenseId]);
+
+    await auditService.logMutationSafe({
+      actor_id: 'SYSTEM_HR',
+      action: 'RENEW_MEDICAL_LICENSE',
+      module_code: 'EMPLOYEES',
+      resource_type: 'Medical_Licenses',
+      resource_id: String(licenseId),
+      old_values: { expiration_date: existing[0].expiration_date, verification_status: existing[0].verification_status },
+      new_values: { expiration_date, verification_status: 'VERIFIED', notes }
+    });
+
+    return rows[0] || null;
+  },
+
+  /**
    * Full HR Admin update for an employee - unlocks all fields
    */
   async adminUpdateEmployee(id, data) {
