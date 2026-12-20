@@ -341,48 +341,60 @@ export const ShiftHandovers: React.FC = () => {
             filename="so_ban_giao_ca_truc"
             title={t('handovers.page_title', 'Biên Bản Bàn Giao Ca Trực Lâm Sàng')}
             columns={[
-              { key: 'handover_date', label: 'Ngày bàn giao' },
-              { key: 'department_code', label: 'Khoa' },
-              { key: 'outgoing_staff_id', label: 'Người giao' },
-              { key: 'incoming_staff_id', label: 'Người nhận' },
+              { key: 'handover_date', label: 'Ngày bàn giao', formatter: (v, r) => v || (r.created_at ? r.created_at.slice(0, 10) : '') },
+              { key: 'department_code', label: 'Mã khoa' },
+              { key: 'department_name', label: 'Tên khoa', formatter: (v, r) => v || r.department_code || '-' },
+              { key: 'outgoing_shift_type', label: 'Ca trực', formatter: (v) => v === 'NIGHT' ? 'Ca Đêm' : v === 'AFTERNOON' ? 'Ca Chiều' : v === 'MORNING' ? 'Ca Sáng' : v || '-' },
+              { key: 'doc_type', label: 'Hình thức', formatter: (v) => v === 'PHYSICAL_BOOK' ? 'Sổ vật lý' : v === 'IMAGE_UPLOAD' ? 'Ảnh chụp trang sổ' : 'Hồ sơ điện tử' },
+              { key: 'logged_by_name', label: 'Người giao ca', formatter: (v, r: any) => v || r.logged_by || r.outgoing_staff_id || '-' },
+              { key: 'acknowledged_by_name', label: 'Người nhận ca', formatter: (v, r: any) => v || r.acknowledged_by || r.incoming_staff_id || '-' },
               { key: 'patient_count', label: 'Số BN' },
               { key: 'critical_cases_count', label: 'BN nặng' },
-              { key: 'status', label: 'Trạng thái' }
+              { key: 'status', label: 'Trạng thái', formatter: (v) => v === 'COMPLETED' ? 'Đã hoàn tất' : v === 'PENDING_SIGNATURE' ? 'Chờ ký nhận' : v === 'CANCELLED' ? 'Đã hủy' : 'Bản nháp' },
+              { key: 'critical_notes', label: 'Diễn biến & Y lệnh' }
             ]}
             rows={filteredHandovers}
             monthlyReport={{
               dateKeys: ['handover_date', 'created_at'],
               buildReport: (filtered, month) => {
-                const byDept = new Map<string, { department_code: string; handover_count: number; total_patients: number; total_critical: number }>();
-                filtered.forEach((h: any) => {
-                  const dept = h.department_code || 'ALL';
-                  const cur = byDept.get(dept) || { department_code: dept, handover_count: 0, total_patients: 0, total_critical: 0 };
-                  cur.handover_count += 1;
-                  cur.total_patients += Number(h.patient_count || 0);
-                  cur.total_critical += Number(h.critical_cases_count || 0);
-                  byDept.set(dept, cur);
+                const totalPatients = filtered.reduce((s: number, x: any) => s + Number(x.patient_count || 0), 0);
+                const totalCritical = filtered.reduce((s: number, x: any) => s + Number(x.critical_cases_count || 0), 0);
+                const completedCount = filtered.filter((x: any) => x.status === 'COMPLETED').length;
+                const completedRate = filtered.length > 0 ? Math.round((completedCount / filtered.length) * 100) : 0;
+
+                // Department stats
+                const deptCountMap = new Map<string, number>();
+                filtered.forEach((x: any) => {
+                  const d = x.department_name || x.department_code || 'Khác';
+                  deptCountMap.set(d, (deptCountMap.get(d) || 0) + 1);
                 });
-                const rows = Array.from(byDept.values()).sort((a, b) => b.total_critical - a.total_critical);
-                const totalPatients = rows.reduce((s, x) => s + x.total_patients, 0);
-                const totalCritical = rows.reduce((s, x) => s + x.total_critical, 0);
-                const topDept = rows[0];
+                const sortedDepts = Array.from(deptCountMap.entries()).sort((a, b) => b[1] - a[1]);
+                const topDept = sortedDepts[0];
+
                 return {
-                  title: `Báo Cáo Bàn Giao Ca Tháng ${month}`,
-                  subtitle: 'Tổng hợp biên bản, số người bệnh và ca nặng theo khoa',
+                  title: `Báo Cáo Bàn Giao Ca Lâm Sàng Tháng ${month}`,
+                  subtitle: 'Chi tiết các phiên bàn giao ca trực 24/7 theo Quy chế Bệnh viện Bộ Y Tế',
                   filename: `report_ban_giao_ca_${month}`,
                   summaryItems: [
-                    { label: 'Tổng biên bản', value: filtered.length },
-                    { label: 'Tổng lượt bệnh nhân', value: totalPatients },
-                    { label: 'Tổng ca nặng', value: totalCritical },
-                    { label: 'Khoa nhiều ca nặng nhất', value: topDept ? `${topDept.department_code} (${topDept.total_critical} ca)` : '-' }
+                    { label: 'Tổng số phiên bàn giao', value: filtered.length },
+                    { label: 'Tổng lượt người bệnh', value: totalPatients },
+                    { label: 'Tổng ca nặng/hồi sức', value: totalCritical },
+                    { label: 'Tỷ lệ đã hoàn tất ký nhận', value: `${completedRate}%` },
+                    { label: 'Khoa có nhiều phiên nhất', value: topDept ? `${topDept[0]} (${topDept[1]} ca)` : '-' }
                   ],
                   columns: [
+                    { key: 'handover_date', label: 'Ngày bàn giao', formatter: (v, r) => v || (r.created_at ? r.created_at.slice(0, 10) : '') },
                     { key: 'department_code', label: 'Khoa' },
-                    { key: 'handover_count', label: 'Số biên bản' },
-                    { key: 'total_patients', label: 'Tổng BN' },
-                    { key: 'total_critical', label: 'Tổng ca nặng' }
+                    { key: 'outgoing_shift_type', label: 'Ca trực', formatter: (v) => v === 'NIGHT' ? 'Ca Đêm' : v === 'AFTERNOON' ? 'Ca Chiều' : v === 'MORNING' ? 'Ca Sáng' : v || '-' },
+                    { key: 'doc_type', label: 'Hình thức', formatter: (v) => v === 'PHYSICAL_BOOK' ? 'Sổ vật lý' : v === 'IMAGE_UPLOAD' ? 'Ảnh chụp' : 'Điện tử' },
+                    { key: 'logged_by_name', label: 'Người giao ca', formatter: (v, r: any) => v || r.logged_by || r.outgoing_staff_id || '-' },
+                    { key: 'acknowledged_by_name', label: 'Người nhận ca', formatter: (v, r: any) => v || r.acknowledged_by || r.incoming_staff_id || '-' },
+                    { key: 'patient_count', label: 'Số BN' },
+                    { key: 'critical_cases_count', label: 'BN nặng' },
+                    { key: 'status', label: 'Trạng thái', formatter: (v) => v === 'COMPLETED' ? 'Đã ký hoàn tất' : v === 'PENDING_SIGNATURE' ? 'Chờ ký nhận' : v === 'CANCELLED' ? 'Đã hủy' : 'Bản nháp' },
+                    { key: 'critical_notes', label: 'Diễn biến & Y lệnh trọng điểm' }
                   ],
-                  rows
+                  rows: filtered
                 };
               }
             }}

@@ -1047,48 +1047,87 @@ export const ShiftRostering: React.FC = () => {
             columns={[
               { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
               { key: 'staff_name', label: lang === 'vi' ? 'Nhân sự' : 'Staff Name' },
+              { key: 'role', label: lang === 'vi' ? 'Chức danh' : 'Role', formatter: (v) => v || '-' },
               { key: 'department_code', label: lang === 'vi' ? 'Khoa' : 'Dept' },
-              { key: 'shift_type', label: lang === 'vi' ? 'Loại ca' : 'Shift Type' },
+              { key: 'team_code', label: lang === 'vi' ? 'Kíp trực' : 'Team', formatter: (v) => v || '-' },
+              { key: 'shift_type', label: lang === 'vi' ? 'Loại ca' : 'Shift Type', formatter: (v) => v === 'NIGHT' ? 'Đêm' : v === 'AFTERNOON' ? 'Chiều' : v === 'MORNING' ? 'Sáng' : v === 'ON_CALL' ? 'Trực 24h/Cấp cứu' : v },
               { key: 'start_time', label: lang === 'vi' ? 'Bắt đầu' : 'Start' },
               { key: 'end_time', label: lang === 'vi' ? 'Kết thúc' : 'End' },
-              { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
+              { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' },
+              { key: 'approval_status', label: lang === 'vi' ? 'Phê duyệt' : 'Approval', formatter: (v) => v || 'APPROVED' },
+              { key: 'overrun_minutes', label: lang === 'vi' ? 'Tăng ca (phút)' : 'Overrun (m)', formatter: (v) => v ? `${v}p` : '0' }
             ]}
             rows={shifts}
             monthlyReport={{
               dateKeys: ['start_time'],
               buildReport: (filtered, month) => {
-                const byStaff = new Map<string, { staff_id: string; staff_name: string; department_code: string; total_shifts: number; night_shifts: number; cancelled_shifts: number }>();
+                const byStaff = new Map<string, {
+                  staff_id: string;
+                  staff_name: string;
+                  department_code: string;
+                  morning_shifts: number;
+                  afternoon_shifts: number;
+                  night_shifts: number;
+                  oncall_shifts: number;
+                  total_shifts: number;
+                  total_hours: number;
+                  cancelled_shifts: number;
+                  completion_rate: string;
+                }>();
+
                 filtered.forEach((s) => {
                   const sid = s.staff_id || 'UNKNOWN';
                   const cur = byStaff.get(sid) || {
                     staff_id: sid,
                     staff_name: s.staff_name || sid,
                     department_code: s.department_code || '-',
-                    total_shifts: 0,
+                    morning_shifts: 0,
+                    afternoon_shifts: 0,
                     night_shifts: 0,
-                    cancelled_shifts: 0
+                    oncall_shifts: 0,
+                    total_shifts: 0,
+                    total_hours: 0,
+                    cancelled_shifts: 0,
+                    completion_rate: '100%'
                   };
+
                   if (s.status === 'CANCELLED') {
                     cur.cancelled_shifts += 1;
                   } else {
                     cur.total_shifts += 1;
-                    if (s.shift_type === 'NIGHT') cur.night_shifts += 1;
+                    const st = s.shift_type?.toUpperCase();
+                    if (st === 'MORNING') cur.morning_shifts += 1;
+                    else if (st === 'AFTERNOON') cur.afternoon_shifts += 1;
+                    else if (st === 'NIGHT') cur.night_shifts += 1;
+                    else if (st === 'ON_CALL' || st === 'EMERGENCY') cur.oncall_shifts += 1;
+
+                    if (s.start_time && s.end_time) {
+                      const dur = (new Date(s.end_time).getTime() - new Date(s.start_time).getTime()) / (1000 * 60 * 60);
+                      if (dur > 0 && dur < 48) cur.total_hours += Math.round(dur * 10) / 10;
+                    }
                   }
+                  const activeShifts = cur.total_shifts;
+                  const totalScheduled = activeShifts + cur.cancelled_shifts;
+                  cur.completion_rate = totalScheduled > 0 ? `${Math.round((activeShifts / totalScheduled) * 100)}%` : '100%';
                   byStaff.set(sid, cur);
                 });
+
                 const rows = Array.from(byStaff.values()).sort((a, b) => b.total_shifts - a.total_shifts);
                 const totalShifts = rows.reduce((s, x) => s + x.total_shifts, 0);
                 const totalNight = rows.reduce((s, x) => s + x.night_shifts, 0);
+                const totalHours = rows.reduce((s, x) => s + x.total_hours, 0);
                 const mostShifts = rows[0];
                 const leastShifts = rows[rows.length - 1];
                 const mostNight = [...rows].sort((a, b) => b.night_shifts - a.night_shifts)[0];
+
                 return {
-                  title: lang === 'vi' ? `Báo Cáo Lịch Trực Tháng ${month}` : `Shift Roster Report (${month})`,
-                  subtitle: lang === 'vi' ? 'Thống kê số ca trực và ca đêm theo từng nhân viên' : 'Monthly shifts and night duties per staff',
+                  title: lang === 'vi' ? `Báo Cáo Lịch Trực Phân Ca Tháng ${month}` : `Shift Roster Report (${month})`,
+                  subtitle: lang === 'vi' ? 'Thống kê tổng hợp số ca sáng, chiều, đêm, trực cấp cứu và tổng giờ công y tế' : 'Monthly shifts and duty hours per medical staff',
                   filename: `report_lich_truc_${month}`,
                   summaryItems: [
-                    { label: 'Tổng ca phân công', value: totalShifts },
-                    { label: 'Tổng ca đêm', value: totalNight },
+                    { label: 'Tổng số ca phân công', value: totalShifts },
+                    { label: 'Tổng số ca đêm', value: totalNight },
+                    { label: 'Tổng giờ công ước tính', value: `${Math.round(totalHours)} giờ` },
                     { label: 'Trực nhiều ca nhất', value: mostShifts ? `${mostShifts.staff_name} (${mostShifts.total_shifts} ca)` : '-' },
                     { label: 'Trực ít ca nhất', value: leastShifts ? `${leastShifts.staff_name} (${leastShifts.total_shifts} ca)` : '-' },
                     { label: 'Trực đêm nhiều nhất', value: mostNight ? `${mostNight.staff_name} (${mostNight.night_shifts} ca)` : '-' },
@@ -1098,9 +1137,14 @@ export const ShiftRostering: React.FC = () => {
                     { key: 'staff_id', label: 'Mã NV' },
                     { key: 'staff_name', label: 'Họ tên' },
                     { key: 'department_code', label: 'Khoa' },
-                    { key: 'total_shifts', label: 'Tổng ca' },
+                    { key: 'morning_shifts', label: 'Ca sáng' },
+                    { key: 'afternoon_shifts', label: 'Ca chiều' },
                     { key: 'night_shifts', label: 'Ca đêm' },
-                    { key: 'cancelled_shifts', label: 'Ca hủy' }
+                    { key: 'oncall_shifts', label: 'Trực 24h/Cấp cứu' },
+                    { key: 'total_shifts', label: 'Tổng ca' },
+                    { key: 'total_hours', label: 'Tổng giờ (h)' },
+                    { key: 'cancelled_shifts', label: 'Ca hủy' },
+                    { key: 'completion_rate', label: 'Tỷ lệ hoàn thành' }
                   ],
                   rows
                 };

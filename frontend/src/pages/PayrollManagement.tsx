@@ -836,40 +836,58 @@ export const PayrollManagement: React.FC = () => {
                   filename="danh_sach_dot_quyet_toan_luong"
                   title={lang === 'vi' ? 'Danh Sách Các Đợt Quyết Toán Lương' : 'Payroll Runs Report'}
                   columns={[
-                    { key: 'id', label: 'Run ID' },
+                    { key: 'id', label: 'Mã đợt' },
                     { key: 'period_label', label: lang === 'vi' ? 'Kỳ lương' : 'Period' },
                     { key: 'start_date', label: lang === 'vi' ? 'Từ ngày' : 'Start' },
                     { key: 'end_date', label: lang === 'vi' ? 'Đến ngày' : 'End' },
                     { key: 'employee_count', label: lang === 'vi' ? 'Số NV' : 'Staff Count' },
-                    { key: 'total_disbursed', label: lang === 'vi' ? 'Tổng chi (VND)' : 'Total Disbursed' },
-                    { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
+                    { key: 'total_disbursed', label: lang === 'vi' ? 'Tổng chi (VND)' : 'Total Disbursed', formatter: (v) => `${Number(v || 0).toLocaleString('vi-VN')} VND` },
+                    { key: 'executed_at', label: lang === 'vi' ? 'Ngày duyệt chi' : 'Executed At', formatter: (v) => v || '-' },
+                    { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status', formatter: (v) => v === 'COMPLETED' || v === 'APPROVED' ? 'Đã duyệt chi' : v === 'CANCELLED' ? 'Đã hủy' : 'Bản nháp' }
                   ]}
                   rows={runs}
                   monthlyReport={{
                     dateKeys: ['end_date', 'start_date'],
                     buildReport: (filtered, month) => {
                       const totalFund = filtered.reduce((s, r) => s + Number(r.total_disbursed || 0), 0);
+                      const totalEmps = filtered.reduce((s, r) => s + Number(r.employee_count || 0), 0);
+                      const avgOverall = totalEmps > 0 ? Math.round(totalFund / totalEmps) : 0;
                       const maxRun = [...filtered].sort((a, b) => Number(b.total_disbursed || 0) - Number(a.total_disbursed || 0))[0];
                       const minRun = [...filtered].sort((a, b) => Number(a.total_disbursed || 0) - Number(b.total_disbursed || 0))[0];
                       const fmt = (n: number) => `${Number(n || 0).toLocaleString('vi-VN')} VND`;
+
+                      const enrichedRows = filtered.map((r) => {
+                        const count = Number(r.employee_count || 0);
+                        const fund = Number(r.total_disbursed || 0);
+                        return {
+                          ...r,
+                          avg_per_emp: count > 0 ? fmt(Math.round(fund / count)) : '0 VND'
+                        };
+                      });
+
                       return {
-                        title: lang === 'vi' ? `Báo Cáo Quỹ Lương Tháng ${month}` : `Payroll Fund Report (${month})`,
-                        subtitle: lang === 'vi' ? 'Tổng hợp các đợt quyết toán lương trong tháng' : 'Summary of payroll runs in selected month',
+                        title: lang === 'vi' ? `Báo Cáo Tổng Hợp Quỹ Lương Tháng ${month}` : `Payroll Fund Report (${month})`,
+                        subtitle: lang === 'vi' ? 'Tổng hợp kinh phí chi trả lương y bác sĩ và cán bộ y tế theo các chu kỳ quyết toán' : 'Summary of medical staff payroll disbursements in selected month',
                         filename: `report_quy_luong_${month}`,
                         summaryItems: [
-                          { label: lang === 'vi' ? 'Tổng quỹ lương' : 'Total Fund', value: fmt(totalFund) },
+                          { label: lang === 'vi' ? 'Tổng quỹ lương chi trả' : 'Total Fund', value: fmt(totalFund) },
+                          { label: lang === 'vi' ? 'Tổng lượt nhân sự' : 'Total Headcount', value: totalEmps },
+                          { label: lang === 'vi' ? 'Bình quân chi trả / người' : 'Avg / Staff', value: fmt(avgOverall) },
                           { label: lang === 'vi' ? 'Số đợt quyết toán' : 'Runs Count', value: filtered.length },
-                          { label: lang === 'vi' ? 'Đợt chi cao nhất' : 'Highest Run', value: maxRun ? `${maxRun.period_label} (${fmt(maxRun.total_disbursed)})` : '-' },
-                          { label: lang === 'vi' ? 'Đợt chi thấp nhất' : 'Lowest Run', value: minRun ? `${minRun.period_label} (${fmt(minRun.total_disbursed)})` : '-' }
+                          { label: lang === 'vi' ? 'Đợt chi cao nhất' : 'Highest Run', value: maxRun ? `${maxRun.period_label} (${fmt(maxRun.total_disbursed)})` : '-' }
                         ],
                         columns: [
-                          { key: 'id', label: 'Run ID' },
+                          { key: 'id', label: 'Mã đợt' },
                           { key: 'period_label', label: lang === 'vi' ? 'Kỳ lương' : 'Period' },
+                          { key: 'start_date', label: lang === 'vi' ? 'Từ ngày' : 'Start' },
+                          { key: 'end_date', label: lang === 'vi' ? 'Đến ngày' : 'End' },
                           { key: 'employee_count', label: lang === 'vi' ? 'Số NV' : 'Staff' },
                           { key: 'total_disbursed', label: lang === 'vi' ? 'Tổng chi (VND)' : 'Total Disbursed', formatter: (v) => fmt(Number(v)) },
-                          { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
+                          { key: 'avg_per_emp', label: lang === 'vi' ? 'Bình quân / người' : 'Avg / Staff' },
+                          { key: 'executed_at', label: lang === 'vi' ? 'Ngày duyệt chi' : 'Executed At', formatter: (v) => v || '-' },
+                          { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status', formatter: (v) => v === 'COMPLETED' || v === 'APPROVED' ? 'Đã duyệt' : v === 'CANCELLED' ? 'Đã hủy' : 'Bản nháp' }
                         ],
-                        rows: filtered
+                        rows: enrichedRows
                       };
                     }
                   }}

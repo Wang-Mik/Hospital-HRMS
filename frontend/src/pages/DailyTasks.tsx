@@ -278,18 +278,52 @@ export const DailyTasks: React.FC = () => {
         <div className="d-flex flex-wrap gap-2 align-items-center">
           <ReportExportToolbar
             compact
-            csvOnly
             filename="nhiem_vu_lam_sang"
             title={t('tasks.title', 'Nhiệm Vụ Lâm Sàng')}
             columns={[
-              { key: 'title', label: 'Nhiệm vụ' },
-              { key: 'assigned_to', label: 'Mã NV thực hiện' },
+              { key: 'title', label: 'Tên nhiệm vụ' },
+              { key: 'description', label: 'Chi tiết công việc', formatter: (v) => v || '-' },
+              { key: 'assigned_to', label: 'Mã NV' },
               { key: 'assigned_to_name', label: 'Người thực hiện' },
-              { key: 'priority', label: 'Mức ưu tiên' },
-              { key: 'status', label: 'Trạng thái' },
-              { key: 'due_date', label: 'Hạn hoàn thành' }
+              { key: 'assigned_by_name', label: 'Người giao việc', formatter: (v) => v || '-' },
+              { key: 'shift_label', label: 'Ca trực', formatter: (v) => v || '-' },
+              { key: 'priority', label: 'Mức ưu tiên', formatter: (v) => v === 'URGENT' ? 'Khẩn cấp' : v === 'HIGH' ? 'Cao' : v === 'MEDIUM' ? 'Trung bình' : 'Bình thường' },
+              { key: 'status', label: 'Trạng thái', formatter: (v) => v === 'COMPLETED' ? 'Đã hoàn tất' : v === 'IN_PROGRESS' ? 'Đang thực hiện' : v === 'CANCELLED' ? 'Đã hủy' : 'Chờ xử lý' },
+              { key: 'due_date', label: 'Hạn hoàn thành', formatter: (v) => v || '-' },
+              { key: 'created_at', label: 'Thời gian giao việc', formatter: (v) => v ? v.slice(0, 16) : '-' }
             ]}
             rows={filteredTasks}
+            monthlyReport={{
+              dateKeys: ['due_date', 'created_at'],
+              buildReport: (filtered, month) => {
+                const totalCompleted = filtered.filter((t) => t.status === 'COMPLETED').length;
+                const totalUrgent = filtered.filter((t) => t.priority === 'URGENT' || t.priority === 'HIGH').length;
+                const completionRate = filtered.length > 0 ? Math.round((totalCompleted / filtered.length) * 100) : 0;
+
+                return {
+                  title: `Báo Cáo Nhiệm Vụ Lâm Sàng Tháng ${month}`,
+                  subtitle: 'Theo dõi tiến độ phân công chỉ đạo lâm sàng và thực thi y lệnh',
+                  filename: `report_nhiem_vu_${month}`,
+                  summaryItems: [
+                    { label: 'Tổng số nhiệm vụ', value: filtered.length },
+                    { label: 'Đã hoàn tất', value: `${totalCompleted} (${completionRate}%)` },
+                    { label: 'Nhiệm vụ khẩn cấp/cao', value: totalUrgent },
+                    { label: 'Chờ/Đang thực hiện', value: filtered.length - totalCompleted }
+                  ],
+                  columns: [
+                    { key: 'title', label: 'Nhiệm vụ' },
+                    { key: 'assigned_to_name', label: 'Người thực hiện' },
+                    { key: 'assigned_by_name', label: 'Người giao việc' },
+                    { key: 'shift_label', label: 'Ca trực' },
+                    { key: 'priority', label: 'Ưu tiên', formatter: (v) => v === 'URGENT' ? 'Khẩn cấp' : v === 'HIGH' ? 'Cao' : 'Thường' },
+                    { key: 'status', label: 'Trạng thái', formatter: (v) => v === 'COMPLETED' ? 'Đã hoàn tất' : v === 'IN_PROGRESS' ? 'Đang làm' : 'Chờ xử lý' },
+                    { key: 'due_date', label: 'Hạn chót' },
+                    { key: 'description', label: 'Ghi chú chỉ đạo' }
+                  ],
+                  rows: filtered
+                };
+              }
+            }}
           />
           <ButtonGroup size="sm">
             <button

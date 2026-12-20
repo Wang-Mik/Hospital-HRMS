@@ -770,19 +770,34 @@ export const AttendanceClock: React.FC = () => {
                 { key: 'staff_id', label: 'Mã NV' },
                 { key: 'staff_name', label: 'Họ tên' },
                 { key: 'department_code', label: 'Khoa' },
+                { key: 'shift_label', label: 'Ca trực', formatter: (v) => v || '-' },
                 { key: 'clock_in_time', label: 'Giờ vào' },
-                { key: 'clock_out_time', label: 'Giờ ra' },
+                { key: 'clock_out_time', label: 'Giờ ra', formatter: (v) => v || 'Chưa checkout' },
                 { key: 'clock_in_method', label: 'Phương thức' },
-                { key: 'device_code', label: 'Mã máy' },
-                { key: 'device_location', label: 'Vị trí máy' },
-                { key: 'attendance_status', label: 'Trạng thái' },
-                { key: 'overtime_minutes', label: 'Tăng ca (phút)' }
+                { key: 'device_code', label: 'Mã máy', formatter: (v) => v || '-' },
+                { key: 'device_location', label: 'Vị trí máy', formatter: (v) => v || '-' },
+                { key: 'attendance_status', label: 'Trạng thái', formatter: (v) => v === 'PRESENT' ? 'Đúng giờ' : v === 'LATE' ? 'Đi trễ' : v || '-' },
+                { key: 'overtime_minutes', label: 'Tăng ca (phút)', formatter: (v) => v ? `${v}p` : '0' },
+                { key: 'overrun_approval_status', label: 'Duyệt OT', formatter: (v) => v || 'NONE' },
+                { key: 'handover_notes', label: 'Ghi chú bàn giao', formatter: (v) => v || '-' }
               ]}
               rows={displayRecords}
               monthlyReport={{
                 dateKeys: ['clock_in_time'],
                 buildReport: (filtered, month) => {
-                  const byStaff = new Map<string, { staff_id: string; staff_name: string; department_code: string; total_punches: number; present_count: number; late_count: number; overtime_minutes: number }>();
+                  const byStaff = new Map<string, {
+                    staff_id: string;
+                    staff_name: string;
+                    department_code: string;
+                    total_punches: number;
+                    present_count: number;
+                    late_count: number;
+                    on_time_rate: string;
+                    overtime_minutes: number;
+                    overtime_hours: number;
+                    estimated_work_hours: number;
+                  }>();
+
                   filtered.forEach((r) => {
                     const cur = byStaff.get(r.staff_id) || {
                       staff_id: r.staff_id,
@@ -791,29 +806,48 @@ export const AttendanceClock: React.FC = () => {
                       total_punches: 0,
                       present_count: 0,
                       late_count: 0,
-                      overtime_minutes: 0
+                      on_time_rate: '100%',
+                      overtime_minutes: 0,
+                      overtime_hours: 0,
+                      estimated_work_hours: 0
                     };
                     cur.total_punches += 1;
                     if (r.attendance_status === 'LATE') cur.late_count += 1;
                     else cur.present_count += 1;
-                    cur.overtime_minutes += Number(r.overtime_minutes || 0);
+
+                    const ot = Number(r.overtime_minutes || 0);
+                    cur.overtime_minutes += ot;
+
+                    if (r.clock_in_time && r.clock_out_time) {
+                      const dur = (new Date(r.clock_out_time).getTime() - new Date(r.clock_in_time).getTime()) / (1000 * 60 * 60);
+                      if (dur > 0 && dur < 24) cur.estimated_work_hours += Math.round(dur * 10) / 10;
+                    } else {
+                      cur.estimated_work_hours += 8; // standard shift fallback
+                    }
+
+                    cur.on_time_rate = cur.total_punches > 0 ? `${Math.round((cur.present_count / cur.total_punches) * 100)}%` : '100%';
+                    cur.overtime_hours = Math.round((cur.overtime_minutes / 60) * 10) / 10;
                     byStaff.set(r.staff_id, cur);
                   });
+
                   const rows = Array.from(byStaff.values()).sort((a, b) => b.late_count - a.late_count || b.overtime_minutes - a.overtime_minutes);
                   const totalLate = rows.reduce((s, x) => s + x.late_count, 0);
-                  const totalOt = rows.reduce((s, x) => s + x.overtime_minutes, 0);
+                  const totalOtMin = rows.reduce((s, x) => s + x.overtime_minutes, 0);
+                  const totalWorkHours = rows.reduce((s, x) => s + x.estimated_work_hours, 0);
                   const mostLate = [...rows].sort((a, b) => b.late_count - a.late_count)[0];
                   const mostOt = [...rows].sort((a, b) => b.overtime_minutes - a.overtime_minutes)[0];
+
                   return {
-                    title: `Báo Cáo Chấm Công Tháng ${month}`,
-                    subtitle: 'Tổng hợp chuyên cần, đi trễ và tăng ca theo từng nhân viên',
+                    title: `Báo Cáo Chấm Công & Điểm Danh Tháng ${month}`,
+                    subtitle: 'Tổng hợp tỷ lệ chuyên cần, đi trễ, giờ làm việc và tăng ca theo từng nhân viên y tế',
                     filename: `report_cham_cong_${month}`,
                     summaryItems: [
                       { label: 'Tổng lượt chấm công', value: filtered.length },
                       { label: 'Tổng lượt đi trễ', value: totalLate },
-                      { label: 'Tổng phút tăng ca (OT)', value: `${totalOt} phút` },
+                      { label: 'Tổng tăng ca (OT)', value: `${Math.round(totalOtMin / 60)} giờ (${totalOtMin} phút)` },
+                      { label: 'Tổng giờ công ước tính', value: `${Math.round(totalWorkHours)} giờ` },
                       { label: 'Đi trễ nhiều nhất', value: mostLate ? `${mostLate.staff_name} (${mostLate.late_count} lần)` : '-' },
-                      { label: 'Tăng ca nhiều nhất', value: mostOt ? `${mostOt.staff_name} (${mostOt.overtime_minutes} phút)` : '-' },
+                      { label: 'Tăng ca nhiều nhất', value: mostOt ? `${mostOt.staff_name} (${mostOt.overtime_hours}h)` : '-' },
                       { label: 'Số nhân sự ghi nhận', value: rows.length }
                     ],
                     columns: [
@@ -823,7 +857,9 @@ export const AttendanceClock: React.FC = () => {
                       { key: 'total_punches', label: 'Tổng lượt' },
                       { key: 'present_count', label: 'Đúng giờ' },
                       { key: 'late_count', label: 'Đi trễ' },
-                      { key: 'overtime_minutes', label: 'OT (phút)' }
+                      { key: 'on_time_rate', label: 'Tỷ lệ đúng giờ' },
+                      { key: 'overtime_minutes', label: 'OT (phút)' },
+                      { key: 'estimated_work_hours', label: 'Tổng giờ công (h)' }
                     ],
                     rows
                   };

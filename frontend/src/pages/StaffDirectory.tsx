@@ -524,15 +524,21 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     { key: 'staff_name', label: 'Họ tên' },
                     { key: 'license_number', label: 'Số CCHN' },
                     { key: 'license_type', label: 'Loại chứng chỉ' },
-                    { key: 'expiration_date', label: 'Ngày hết hạn' },
+                    { key: 'issuing_authority', label: 'Cơ quan cấp', formatter: (v: any) => v || '-' },
+                    { key: 'scope_of_practice', label: 'Phạm vi chuyên môn', formatter: (v: any) => v || '-' },
+                    { key: 'issue_date', label: 'Ngày cấp', formatter: (v: any) => v || '-' },
+                    { key: 'expiration_date', label: 'Ngày hết hạn', formatter: (v: any) => v || '-' },
                     { key: 'status', label: 'Trạng thái' }
                   ]
                 : [
                     { key: 'employee_code', label: 'Mã NV' },
-                    { key: 'last_name', label: 'Họ' },
+                    { key: 'academic_degree', label: 'Học vị', formatter: (v: any) => v || '-' },
+                    { key: 'last_name', label: 'Họ đệm' },
                     { key: 'first_name', label: 'Tên' },
                     { key: 'department_code', label: 'Khoa' },
                     { key: 'role', label: 'Chức danh' },
+                    { key: 'specialty', label: 'Chuyên khoa', formatter: (v: any) => v || '-' },
+                    { key: 'hire_date', label: 'Ngày vào làm', formatter: (v: any) => v || '-' },
                     { key: 'email', label: 'Email' },
                     { key: 'phone', label: 'SĐT' },
                     { key: 'status', label: 'Trạng thái' }

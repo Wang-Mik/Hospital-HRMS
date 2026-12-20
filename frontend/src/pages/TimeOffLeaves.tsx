@@ -353,25 +353,29 @@ export const TimeOffLeaves: React.FC = () => {
             columns={[
               { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
               { key: 'staff_name', label: lang === 'vi' ? 'Họ tên' : 'Staff Name' },
-              { key: 'leave_type', label: lang === 'vi' ? 'Loại nghỉ' : 'Leave Type' },
+              { key: 'leave_type', label: lang === 'vi' ? 'Loại nghỉ' : 'Leave Type', formatter: (v) => v === 'ANNUAL' ? 'Phép năm' : v === 'SICK' ? 'Nghỉ ốm (BHXH)' : v === 'MATERNITY' ? 'Thai sản (BHXH)' : v === 'UNPAID' ? 'Không lương' : v || '-' },
+              { key: 'reason', label: lang === 'vi' ? 'Lý do xin nghỉ' : 'Reason', formatter: (v) => v || '-' },
               { key: 'start_date', label: lang === 'vi' ? 'Từ ngày' : 'Start Date' },
               { key: 'end_date', label: lang === 'vi' ? 'Đến ngày' : 'End Date' },
               { key: 'days_requested', label: lang === 'vi' ? 'Số ngày' : 'Days' },
-              { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
+              { key: 'substitute_staff_name', label: lang === 'vi' ? 'Bàn giao trực/công việc' : 'Handover Staff', formatter: (v, r: any) => v || r.substitute_staff_id || '-' },
+              { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status', formatter: (v) => v === 'APPROVED' ? 'Đã duyệt' : v === 'REJECTED' ? 'Từ chối' : 'Chờ duyệt' }
             ]}
             rows={(Array.isArray(deptLeaves) && deptLeaves.length > 0) ? deptLeaves : (Array.isArray(serverRequests) ? serverRequests : [])}
             monthlyReport={{
               dateKeys: ['start_date', 'created_at'],
               buildReport: (filtered, month) => {
-                const byStaff = new Map<string, { staff_id: string; staff_name: string; annual_days: number; bhxh_days: number; other_days: number; total_days: number; request_count: number }>();
+                const byStaff = new Map<string, { staff_id: string; staff_name: string; department_code: string; annual_days: number; bhxh_days: number; unpaid_days: number; other_days: number; total_days: number; request_count: number }>();
                 filtered.forEach((r: any) => {
                   const sid = r.staff_id || currentStaffId;
                   const sname = r.staff_name || sid;
-                  const cur = byStaff.get(sid) || { staff_id: sid, staff_name: sname, annual_days: 0, bhxh_days: 0, other_days: 0, total_days: 0, request_count: 0 };
+                  const dept = r.department_code || r.department_name || '-';
+                  const cur = byStaff.get(sid) || { staff_id: sid, staff_name: sname, department_code: dept, annual_days: 0, bhxh_days: 0, unpaid_days: 0, other_days: 0, total_days: 0, request_count: 0 };
                   const days = Number(r.days_requested || 0);
                   cur.total_days += days;
                   if (r.leave_type === 'ANNUAL') cur.annual_days += days;
                   else if (r.leave_type === 'SICK' || r.leave_type === 'MATERNITY') cur.bhxh_days += days;
+                  else if (r.leave_type === 'UNPAID') cur.unpaid_days += days;
                   else cur.other_days += days;
                   cur.request_count += 1;
                   byStaff.set(sid, cur);
@@ -388,8 +392,8 @@ export const TimeOffLeaves: React.FC = () => {
                   unit: lang === 'vi' ? 'ngày' : 'days'
                 });
                 return {
-                  title: lang === 'vi' ? `Báo Cáo Nghỉ Phép & BHXH Tháng ${month}` : `Leave & BHXH Report (${month})`,
-                  subtitle: lang === 'vi' ? 'Thống kê số ngày nghỉ theo từng nhân viên (tách phép năm và BHXH)' : 'Monthly leave & BHXH breakdown per employee',
+                  title: lang === 'vi' ? `Báo Cáo Nghỉ Phép & Chế Độ BHXH Tháng ${month}` : `Leave & BHXH Report (${month})`,
+                  subtitle: lang === 'vi' ? 'Thống kê tổng số ngày nghỉ theo từng cán bộ y tế (phân rã phép năm, BHXH, không lương)' : 'Monthly leave & BHXH breakdown per employee',
                   filename: `report_nghi_phep_${month}`,
                   summaryItems: [
                     ...ranking,
@@ -400,8 +404,10 @@ export const TimeOffLeaves: React.FC = () => {
                   columns: [
                     { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
                     { key: 'staff_name', label: lang === 'vi' ? 'Họ tên' : 'Staff Name' },
+                    { key: 'department_code', label: lang === 'vi' ? 'Khoa' : 'Dept' },
                     { key: 'annual_days', label: lang === 'vi' ? 'Phép năm (ngày)' : 'Annual' },
                     { key: 'bhxh_days', label: lang === 'vi' ? 'Đã nghỉ BHXH (ngày)' : 'BHXH' },
+                    { key: 'unpaid_days', label: lang === 'vi' ? 'Không lương (ngày)' : 'Unpaid' },
                     { key: 'other_days', label: lang === 'vi' ? 'Loại khác (ngày)' : 'Other' },
                     { key: 'total_days', label: lang === 'vi' ? 'Tổng ngày nghỉ' : 'Total' },
                     { key: 'request_count', label: lang === 'vi' ? 'Số đơn' : 'Requests' }

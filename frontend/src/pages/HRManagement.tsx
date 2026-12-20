@@ -1953,9 +1953,11 @@ export const HRManagement: React.FC = () => {
                   { key: 'decision_number', label: lang === 'vi' ? 'Số QĐ' : 'Decision No' },
                   { key: 'decision_date', label: lang === 'vi' ? 'Ngày QĐ' : 'Date' },
                   { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
-                  { key: 'record_type', label: lang === 'vi' ? 'Loại' : 'Type' },
+                  { key: 'record_type', label: lang === 'vi' ? 'Loại' : 'Type', formatter: (v) => v === 'COMMENDATION' ? 'Khen thưởng' : 'Kỷ luật' },
                   { key: 'title', label: lang === 'vi' ? 'Tiêu đề' : 'Title' },
-                  { key: 'reward_or_fine_amount', label: lang === 'vi' ? 'Số tiền (VND)' : 'Amount' }
+                  { key: 'reason', label: lang === 'vi' ? 'Lý do' : 'Reason', formatter: (v: any) => v || '-' },
+                  { key: 'signatory_authority', label: lang === 'vi' ? 'Cấp ký' : 'Signatory', formatter: (v: any) => v || '-' },
+                  { key: 'reward_or_fine_amount', label: lang === 'vi' ? 'Số tiền (VND)' : 'Amount', formatter: (v) => `${Number(v || 0).toLocaleString('vi-VN')} VND` }
                 ]}
                 rows={commendationsDisciplines}
                 monthlyReport={{
@@ -1982,8 +1984,10 @@ export const HRManagement: React.FC = () => {
                         { key: 'decision_date', label: 'Ngày QĐ' },
                         { key: 'decision_number', label: 'Số QĐ' },
                         { key: 'staff_id', label: 'Mã NV' },
-                        { key: 'record_type', label: 'Loại' },
+                        { key: 'record_type', label: 'Loại', formatter: (v) => v === 'COMMENDATION' ? 'Khen thưởng' : 'Kỷ luật' },
                         { key: 'title', label: 'Nội dung' },
+                        { key: 'reason', label: 'Lý do & Căn cứ', formatter: (v: any) => v || '-' },
+                        { key: 'signatory_authority', label: 'Cấp ký', formatter: (v: any) => v || '-' },
                         { key: 'reward_or_fine_amount', label: 'Số tiền (VND)', formatter: (v) => fmt(Number(v)) }
                       ],
                       rows: filtered

@@ -139,79 +139,268 @@ export function openPrintableReport<T extends Record<string, any>>(options: {
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>
   <style>
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #0f172a;
-      margin: 24px;
-      font-size: 12px;
+      background: #ffffff;
+      padding: 24px;
+      font-size: 11.5px;
       line-height: 1.45;
     }
-    .header {
-      border-bottom: 2px solid #0f766e;
-      padding-bottom: 12px;
-      margin-bottom: 16px;
+    .top-hospital-bar {
       display: flex;
       justify-content: space-between;
-      align-items: flex-end;
-      gap: 16px;
-    }
-    .title { font-size: 18px; font-weight: 700; color: #0f172a; margin: 0; }
-    .subtitle { font-size: 12px; color: #475569; margin-top: 4px; }
-    .meta { font-size: 11px; color: #64748b; text-align: right; white-space: nowrap; }
-    .summary-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 10px;
+      align-items: flex-start;
+      border-bottom: 2px solid #0d9488;
+      padding-bottom: 12px;
       margin-bottom: 16px;
     }
-    .summary-card {
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      padding: 8px 10px;
-      background: #f8fafc;
+    .hospital-identity {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
     }
-    .summary-label { font-size: 11px; color: #475569; }
-    .summary-value { font-size: 14px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .hospital-dept {
+      font-size: 11px;
+      font-weight: 700;
+      color: #0f766e;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .hospital-name {
+      font-size: 15px;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.2px;
+    }
+    .hospital-sub {
+      font-size: 10px;
+      color: #64748b;
+    }
+    .report-meta {
+      text-align: right;
+      font-size: 10.5px;
+      color: #475569;
+      line-height: 1.5;
+    }
+    .report-meta strong {
+      color: #0f172a;
+      font-variant-numeric: tabular-nums;
+    }
+    .report-title-section {
+      text-align: center;
+      margin-bottom: 18px;
+    }
+    .report-title {
+      font-size: 17px;
+      font-weight: 800;
+      color: #042f2e;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+    .report-subtitle {
+      font-size: 12px;
+      color: #0d9488;
+      font-weight: 600;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .summary-card {
+      border: 1px solid #ccfbf1;
+      border-left: 4px solid #0d9488;
+      border-radius: 6px;
+      padding: 10px 12px;
+      background: #f0fdfa;
+    }
+    .summary-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #115e59;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+    .summary-value {
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      margin-top: 3px;
+    }
+    .table-container {
+      width: 100%;
+      overflow-x: auto;
+      margin-bottom: 24px;
+    }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-variant-numeric: tabular-nums;
+      font-size: 11px;
     }
     th, td {
       border: 1px solid #cbd5e1;
-      padding: 6px 8px;
+      padding: 7px 9px;
       text-align: left;
-      vertical-align: top;
+      vertical-align: middle;
       word-break: break-word;
     }
     th {
       background: #f1f5f9;
       font-weight: 700;
-      font-size: 11px;
+      font-size: 10.5px;
       color: #1e293b;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
     }
-    tr:nth-child(even) td { background: #fafafa; }
+    td {
+      color: #334155;
+    }
+    tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+    tr:hover td {
+      background: #f1f5f9;
+    }
+    .signatures {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 36px;
+      padding-top: 12px;
+      page-break-inside: avoid;
+    }
+    .signature-block {
+      text-align: center;
+      width: 28%;
+    }
+    .sig-title {
+      font-weight: 700;
+      font-size: 11px;
+      color: #0f172a;
+      text-transform: uppercase;
+    }
+    .sig-note {
+      font-size: 10px;
+      font-style: italic;
+      color: #64748b;
+      margin-top: 2px;
+      margin-bottom: 50px;
+    }
+    .sig-name {
+      font-weight: 600;
+      font-size: 11px;
+      color: #334155;
+    }
+    .screen-actions {
+      margin-bottom: 16px;
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+    }
+    .btn-action {
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 6px;
+      cursor: pointer;
+      border: none;
+      background: #0d9488;
+      color: #ffffff;
+    }
+    .btn-secondary {
+      background: #e2e8f0;
+      color: #334155;
+    }
     @media print {
-      body { margin: 12mm; }
-      @page { size: A4 landscape; margin: 10mm; }
+      body {
+        padding: 0;
+        margin: 8mm;
+      }
+      .screen-actions {
+        display: none !important;
+      }
+      @page {
+        size: A4 landscape;
+        margin: 8mm;
+      }
+      tr {
+        page-break-inside: avoid;
+      }
+      th {
+        background: #e2e8f0 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .summary-card {
+        background: #f0fdfa !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="header">
-    <div>
-      <h1 class="title">${escapeHtml(title)}</h1>
-      ${subtitle ? `<div class="subtitle">${escapeHtml(subtitle)}</div>` : ''}
-    </div>
-    <div class="meta">Xuất lúc: ${escapeHtml(generatedAt)}<br/>Tổng số dòng: ${rows.length}</div>
+  <div class="screen-actions">
+    <button class="btn-action" onclick="window.print()">In Báo Cáo / Lưu PDF</button>
+    <button class="btn-action btn-secondary" onclick="window.close()">Đóng Cửa Sổ</button>
   </div>
+  <div class="top-hospital-bar">
+    <div class="hospital-identity">
+      <div class="hospital-dept">BỘ Y TẾ - BỆNH VIỆN ĐA KHOA</div>
+      <div class="hospital-name">HỆ THỐNG QUẢN TRỊ NHÂN LỰC VÀ GIÁM SÁT LÂM SÀNG (HRMS)</div>
+      <div class="hospital-sub">Tiêu chuẩn Quy chế Bệnh viện - Quyết định 1895/1997/QĐ-BYT</div>
+    </div>
+    <div class="report-meta">
+      <div>Thời gian xuất: <strong>${escapeHtml(generatedAt)}</strong></div>
+      <div>Tổng số bản ghi: <strong>${rows.length}</strong></div>
+      <div>Trạng thái: <strong>Dữ liệu chính thức</strong></div>
+    </div>
+  </div>
+
+  <div class="report-title-section">
+    <h1 class="report-title">${escapeHtml(title)}</h1>
+    ${subtitle ? `<div class="report-subtitle">${escapeHtml(subtitle)}</div>` : ''}
+  </div>
+
   ${summaryHtml}
-  <table>
-    <thead><tr>${headHtml}</tr></thead>
-    <tbody>${bodyHtml}</tbody>
-  </table>
-  <script>window.onload = function() { window.print(); };</script>
+
+  <div class="table-container">
+    <table>
+      <thead><tr>${headHtml}</tr></thead>
+      <tbody>${bodyHtml}</tbody>
+    </table>
+  </div>
+
+  <div class="signatures">
+    <div class="signature-block">
+      <div class="sig-title">Người Lập Biểu</div>
+      <div class="sig-note">(Ký và ghi rõ họ tên)</div>
+      <div class="sig-name">................................................</div>
+    </div>
+    <div class="signature-block">
+      <div class="sig-title">Trưởng Khoa / Phòng</div>
+      <div class="sig-note">(Ký và ghi rõ họ tên)</div>
+      <div class="sig-name">................................................</div>
+    </div>
+    <div class="signature-block">
+      <div class="sig-title">Ban Giám Đốc Phê Duyệt</div>
+      <div class="sig-note">(Ký tên và đóng dấu)</div>
+      <div class="sig-name">................................................</div>
+    </div>
+  </div>
+
+  <script>
+    window.onload = function() {
+      // Delay slightly for font render then trigger print
+      setTimeout(function() { window.print(); }, 250);
+    };
+  </script>
 </body>
 </html>`;
 

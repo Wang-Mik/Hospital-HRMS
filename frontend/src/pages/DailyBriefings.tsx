@@ -229,13 +229,16 @@ export const DailyBriefings: React.FC = () => {
             filename="so_giao_ban_vien"
             title={t('briefings.page_title', 'Sổ Giao Ban Bệnh Viện & Khoa Lâm Sàng')}
             columns={[
-              { key: 'handover_date', label: 'Ngày giao ban' },
-              { key: 'department_code', label: 'Phạm vi / Khoa' },
-              { key: 'handover_category', label: 'Loại giao ban' },
-              { key: 'outgoing_staff_id', label: 'Chủ trì' },
-              { key: 'patient_count', label: 'Tổng BN' },
-              { key: 'critical_cases_count', label: 'Ca nặng' },
-              { key: 'status', label: 'Trạng thái' }
+              { key: 'handover_date', label: 'Ngày giao ban', formatter: (v, r) => v || (r.created_at ? r.created_at.slice(0, 10) : '') },
+              { key: 'department_code', label: 'Khoa / Phạm vi', formatter: (v, r) => r.department_name || v || '-' },
+              { key: 'handover_category', label: 'Loại giao ban', formatter: (v) => v === 'HOSPITAL_BRIEFING' ? 'Giao ban Viện' : 'Giao ban Khoa' },
+              { key: 'doc_type', label: 'Hình thức', formatter: (v) => v === 'PHYSICAL_BOOK' ? 'Sổ vật lý' : v === 'IMAGE_UPLOAD' ? 'Ảnh scan/chụp' : 'Hồ sơ điện tử' },
+              { key: 'outgoing_staff_id', label: 'Chủ trì', formatter: (v, r: any) => r.logged_by_name || r.outgoing_staff_name || r.logged_by || v || '-' },
+              { key: 'acknowledged_by_name', label: 'Thư ký / Ký nhận', formatter: (v, r: any) => v || r.acknowledged_by || '-' },
+              { key: 'patient_count', label: 'Tổng BN nội trú' },
+              { key: 'critical_cases_count', label: 'BN nặng' },
+              { key: 'status', label: 'Trạng thái', formatter: (v) => v === 'COMPLETED' ? 'Đã hoàn tất' : v === 'PENDING_SIGNATURE' ? 'Chờ ký duyệt' : v || '-' },
+              { key: 'critical_notes', label: 'Nội dung kết luận & Chỉ đạo' }
             ]}
             rows={filteredBriefings}
             monthlyReport={{
@@ -243,22 +246,30 @@ export const DailyBriefings: React.FC = () => {
               buildReport: (filtered, month) => {
                 const totalPatients = filtered.reduce((s: number, x: any) => s + Number(x.patient_count || 0), 0);
                 const totalCritical = filtered.reduce((s: number, x: any) => s + Number(x.critical_cases_count || 0), 0);
+                const totalEmergencies = filtered.reduce((s: number, x: any) => s + Number(x.summary_metrics?.emergency || 0), 0);
+                const totalSurgeries = filtered.reduce((s: number, x: any) => s + Number(x.summary_metrics?.surgeries || 0), 0);
+
                 return {
-                  title: `Báo Cáo Giao Ban Tháng ${month}`,
-                  subtitle: 'Tổng hợp các phiên giao ban viện/khoa trong tháng',
+                  title: `Báo Cáo Tổng Hợp Giao Ban Tháng ${month}`,
+                  subtitle: 'Biên bản giao ban toàn viện và giao ban chuyên môn các khoa lâm sàng',
                   filename: `report_giao_ban_${month}`,
                   summaryItems: [
                     { label: 'Số phiên giao ban', value: filtered.length },
-                    { label: 'Tổng lượt BN ghi nhận', value: totalPatients },
-                    { label: 'Tổng ca nặng', value: totalCritical }
+                    { label: 'Tổng lượt BN nội trú', value: totalPatients },
+                    { label: 'Tổng ca nặng/hồi sức', value: totalCritical },
+                    { label: 'Tổng lượt cấp cứu', value: totalEmergencies },
+                    { label: 'Tổng ca phẫu thuật', value: totalSurgeries }
                   ],
                   columns: [
-                    { key: 'handover_date', label: 'Ngày' },
-                    { key: 'department_code', label: 'Khoa / Phạm vi' },
-                    { key: 'outgoing_staff_id', label: 'Chủ trì' },
-                    { key: 'patient_count', label: 'Số BN' },
+                    { key: 'handover_date', label: 'Ngày', formatter: (v, r) => v || (r.created_at ? r.created_at.slice(0, 10) : '') },
+                    { key: 'department_code', label: 'Khoa / Phạm vi', formatter: (v, r) => r.department_name || v || '-' },
+                    { key: 'handover_category', label: 'Loại', formatter: (v) => v === 'HOSPITAL_BRIEFING' ? 'Giao ban Viện' : 'Khoa phòng' },
+                    { key: 'doc_type', label: 'Hình thức', formatter: (v) => v === 'PHYSICAL_BOOK' ? 'Sổ vật lý' : v === 'IMAGE_UPLOAD' ? 'Ảnh chụp' : 'Điện tử' },
+                    { key: 'outgoing_staff_id', label: 'Chủ trì', formatter: (v, r: any) => r.logged_by_name || r.outgoing_staff_name || r.logged_by || v || '-' },
+                    { key: 'patient_count', label: 'BN nội trú' },
                     { key: 'critical_cases_count', label: 'Ca nặng' },
-                    { key: 'status', label: 'Trạng thái' }
+                    { key: 'status', label: 'Trạng thái', formatter: (v) => v === 'COMPLETED' ? 'Đã hoàn tất' : 'Chờ ký' },
+                    { key: 'critical_notes', label: 'Kết luận & Y lệnh trọng điểm' }
                   ],
                   rows: filtered
                 };
