@@ -829,7 +829,7 @@ export const PayrollManagement: React.FC = () => {
         <div>
           <div className="wd-card">
             <div className="wd-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-              <span className="wd-card-title">{t('payroll.runs_title', 'Các Đợt Quyết Toán Lương Bán Nguyệt')}</span>
+              <span className="wd-card-title">{t('payroll.runs_title', 'Các Đợt Quyết Toán Lương')}</span>
               <div className="d-flex align-items-center gap-2">
                 <ReportExportToolbar
                   compact
