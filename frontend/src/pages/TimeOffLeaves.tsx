@@ -267,14 +267,14 @@ export const TimeOffLeaves: React.FC = () => {
             id: b.leave_type.toLowerCase(),
             type: b.leave_type,
             name: b.leave_type === 'SICK'
-              ? (lang === 'vi' ? 'Ngày đã nghỉ BHXH trong năm / tháng' : 'BHXH Sick Days Used (Month / Year)')
+              ? (lang === 'vi' ? 'Nghỉ Ốm Hưởng BHXH' : 'BHXH Sick Leave')
               : getLeaveTypeName(b.leave_type),
-            availableDays: `${formatDays(usedMonth)} / ${formatDays(usedYear)}`,
+            availableDays: formatDays(usedYear),
             totalDays: formatDays(usedYear),
-            badgeLabel: lang === 'vi' ? 'Đã nghỉ (Tháng / Năm)' : 'Used (Month / Year)',
+            badgeLabel: lang === 'vi' ? 'Số ngày đã nghỉ trong năm' : 'Days Used This Year',
             note: lang === 'vi'
-              ? `Tháng ${currentMonthPrefix}: ${formatDays(usedMonth)} ngày | Năm ${currentYearPrefix}: ${formatDays(usedYear)} ngày (không trừ phép năm)`
-              : `Month ${currentMonthPrefix}: ${formatDays(usedMonth)} days | Year ${currentYearPrefix}: ${formatDays(usedYear)} days`
+              ? `Năm ${currentYearPrefix}: Đã nghỉ ${formatDays(usedYear)} ngày (Tháng này: ${formatDays(usedMonth)} ngày) | Chế độ BHXH chi trả (không áp trần max)`
+              : `Year ${currentYearPrefix}: ${formatDays(usedYear)} days used (This month: ${formatDays(usedMonth)} days) | Covered by BHXH (no cap)`
           };
         }
         return {
