@@ -149,6 +149,7 @@ export const ModuleAuditLogPanel: React.FC<ModuleAuditLogPanelProps> = ({
 
         <ReportExportToolbar
           compact
+          csvOnly
           filename={`audit_logs_${(effectiveModule || 'all').toLowerCase()}`}
           title={title || `Audit Logs (${effectiveModule || 'ALL'})`}
           subtitle={subtitle}

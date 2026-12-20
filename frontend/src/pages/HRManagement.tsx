@@ -1579,6 +1579,7 @@ export const HRManagement: React.FC = () => {
             <div className="d-flex flex-wrap align-items-center gap-2">
               <ReportExportToolbar
                 compact
+                csvOnly
                 filename="hop_dong_lao_dong"
                 title={t('hr.con_title')}
                 columns={[
@@ -1813,6 +1814,7 @@ export const HRManagement: React.FC = () => {
             <div className="d-flex flex-wrap align-items-center gap-2">
               <ReportExportToolbar
                 compact
+                csvOnly
                 filename="bao_hiem_xa_hoi_y_te"
                 title={t('hr.ins_title')}
                 columns={[
@@ -1956,6 +1958,38 @@ export const HRManagement: React.FC = () => {
                   { key: 'reward_or_fine_amount', label: lang === 'vi' ? 'Số tiền (VND)' : 'Amount' }
                 ]}
                 rows={commendationsDisciplines}
+                monthlyReport={{
+                  dateKeys: ['decision_date'],
+                  buildReport: (filtered, month) => {
+                    const comm = filtered.filter((r: any) => r.record_type === 'COMMENDATION');
+                    const disc = filtered.filter((r: any) => r.record_type === 'DISCIPLINE');
+                    const totalReward = comm.reduce((s: number, r: any) => s + Number(r.reward_or_fine_amount || 0), 0);
+                    const totalFine = disc.reduce((s: number, r: any) => s + Number(r.reward_or_fine_amount || 0), 0);
+                    const topReward = [...comm].sort((a: any, b: any) => Number(b.reward_or_fine_amount || 0) - Number(a.reward_or_fine_amount || 0))[0];
+                    const fmt = (n: number) => `${Math.round(Number(n || 0)).toLocaleString('vi-VN')} VND`;
+                    return {
+                      title: `Báo Cáo Khen Thưởng & Kỷ Luật Tháng ${month}`,
+                      subtitle: 'Tổng hợp quyết định khen thưởng và kỷ luật trong tháng',
+                      filename: `report_khen_thuong_ky_luat_${month}`,
+                      summaryItems: [
+                        { label: 'Số quyết định khen thưởng', value: comm.length },
+                        { label: 'Số quyết định kỷ luật', value: disc.length },
+                        { label: 'Tổng tiền thưởng', value: fmt(totalReward) },
+                        { label: 'Tổng tiền phạt/khấu trừ', value: fmt(totalFine) },
+                        { label: 'Khen thưởng cao nhất', value: topReward ? `${topReward.staff_id} (${fmt(topReward.reward_or_fine_amount)})` : '-' }
+                      ],
+                      columns: [
+                        { key: 'decision_date', label: 'Ngày QĐ' },
+                        { key: 'decision_number', label: 'Số QĐ' },
+                        { key: 'staff_id', label: 'Mã NV' },
+                        { key: 'record_type', label: 'Loại' },
+                        { key: 'title', label: 'Nội dung' },
+                        { key: 'reward_or_fine_amount', label: 'Số tiền (VND)', formatter: (v) => fmt(Number(v)) }
+                      ],
+                      rows: filtered
+                    };
+                  }
+                }}
               />
               <button
                 type="button"
@@ -2302,6 +2336,39 @@ export const HRManagement: React.FC = () => {
                 { key: 'evaluation_notes', label: lang === 'vi' ? 'Nhận xét' : 'Notes' }
               ]}
               rows={monthlyKpis}
+              monthlyReport={{
+                initialMonth: kpiMonthFilter || undefined,
+                dateKeys: ['kpi_month'],
+                buildReport: (filtered, month) => {
+                  const sorted = [...filtered].sort((a: any, b: any) => Number(b.total_kpi_score || 0) - Number(a.total_kpi_score || 0));
+                  const avg = sorted.length > 0 ? sorted.reduce((s: number, x: any) => s + Number(x.total_kpi_score || 0), 0) / sorted.length : 0;
+                  const top = sorted[0];
+                  const low = sorted[sorted.length - 1];
+                  const countGrade = (g: string) => sorted.filter((x: any) => String(x.kpi_grade || '').includes(g)).length;
+                  return {
+                    title: `Báo Cáo Đánh Giá KPI Tháng ${month}`,
+                    subtitle: 'Xếp hạng điểm KPI, trung bình, cao nhất / thấp nhất và phân bố hạng',
+                    filename: `report_kpi_${month}`,
+                    summaryItems: [
+                      { label: 'Số nhân sự đánh giá', value: sorted.length },
+                      { label: 'Điểm KPI trung bình', value: avg.toFixed(1) },
+                      { label: 'Cao nhất', value: top ? `${top.staff_name || top.staff_id} (${top.total_kpi_score})` : '-' },
+                      { label: 'Thấp nhất', value: low ? `${low.staff_name || low.staff_id} (${low.total_kpi_score})` : '-' },
+                      { label: 'Hạng A / B / C / D', value: `${countGrade('A')} / ${countGrade('B')} / ${countGrade('C')} / ${countGrade('D')}` }
+                    ],
+                    columns: [
+                      { key: 'staff_id', label: 'Mã NV' },
+                      { key: 'staff_name', label: 'Họ tên' },
+                      { key: 'department_code', label: 'Khoa' },
+                      { key: 'total_kpi_score', label: 'Điểm KPI' },
+                      { key: 'kpi_grade', label: 'Xếp hạng' },
+                      { key: 'actual_shifts', label: 'Số ca' },
+                      { key: 'actual_hours', label: 'Số giờ' }
+                    ],
+                    rows: sorted
+                  };
+                }
+              }}
             />
           </div>
         </div>

@@ -779,6 +779,56 @@ export const AttendanceClock: React.FC = () => {
                 { key: 'overtime_minutes', label: 'Tăng ca (phút)' }
               ]}
               rows={displayRecords}
+              monthlyReport={{
+                dateKeys: ['clock_in_time'],
+                buildReport: (filtered, month) => {
+                  const byStaff = new Map<string, { staff_id: string; staff_name: string; department_code: string; total_punches: number; present_count: number; late_count: number; overtime_minutes: number }>();
+                  filtered.forEach((r) => {
+                    const cur = byStaff.get(r.staff_id) || {
+                      staff_id: r.staff_id,
+                      staff_name: r.staff_name || r.staff_id,
+                      department_code: r.department_code || '-',
+                      total_punches: 0,
+                      present_count: 0,
+                      late_count: 0,
+                      overtime_minutes: 0
+                    };
+                    cur.total_punches += 1;
+                    if (r.attendance_status === 'LATE') cur.late_count += 1;
+                    else cur.present_count += 1;
+                    cur.overtime_minutes += Number(r.overtime_minutes || 0);
+                    byStaff.set(r.staff_id, cur);
+                  });
+                  const rows = Array.from(byStaff.values()).sort((a, b) => b.late_count - a.late_count || b.overtime_minutes - a.overtime_minutes);
+                  const totalLate = rows.reduce((s, x) => s + x.late_count, 0);
+                  const totalOt = rows.reduce((s, x) => s + x.overtime_minutes, 0);
+                  const mostLate = [...rows].sort((a, b) => b.late_count - a.late_count)[0];
+                  const mostOt = [...rows].sort((a, b) => b.overtime_minutes - a.overtime_minutes)[0];
+                  return {
+                    title: `Báo Cáo Chấm Công Tháng ${month}`,
+                    subtitle: 'Tổng hợp chuyên cần, đi trễ và tăng ca theo từng nhân viên',
+                    filename: `report_cham_cong_${month}`,
+                    summaryItems: [
+                      { label: 'Tổng lượt chấm công', value: filtered.length },
+                      { label: 'Tổng lượt đi trễ', value: totalLate },
+                      { label: 'Tổng phút tăng ca (OT)', value: `${totalOt} phút` },
+                      { label: 'Đi trễ nhiều nhất', value: mostLate ? `${mostLate.staff_name} (${mostLate.late_count} lần)` : '-' },
+                      { label: 'Tăng ca nhiều nhất', value: mostOt ? `${mostOt.staff_name} (${mostOt.overtime_minutes} phút)` : '-' },
+                      { label: 'Số nhân sự ghi nhận', value: rows.length }
+                    ],
+                    columns: [
+                      { key: 'staff_id', label: 'Mã NV' },
+                      { key: 'staff_name', label: 'Họ tên' },
+                      { key: 'department_code', label: 'Khoa' },
+                      { key: 'total_punches', label: 'Tổng lượt' },
+                      { key: 'present_count', label: 'Đúng giờ' },
+                      { key: 'late_count', label: 'Đi trễ' },
+                      { key: 'overtime_minutes', label: 'OT (phút)' }
+                    ],
+                    rows
+                  };
+                }
+              }}
             />
           </div>
         </div>

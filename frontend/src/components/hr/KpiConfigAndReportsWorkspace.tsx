@@ -122,6 +122,7 @@ export const KpiDynamicConfigPanel: React.FC = () => {
         </div>
         <ReportExportToolbar
           compact
+          csvOnly
           filename="cau_hinh_kpi_khoa_chuc_vu"
           title={isVi ? 'Cấu hình trọng số KPI theo Khoa / Chức vụ' : 'KPI Config Report'}
           columns={exportCols}

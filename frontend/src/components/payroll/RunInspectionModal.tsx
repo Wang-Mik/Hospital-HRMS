@@ -379,15 +379,32 @@ export const RunInspectionModal: React.FC<RunInspectionModalProps> = ({
               </button>
             </>
           )}
-          {slips.length > 0 && (
-            <ReportExportToolbar
-              compact
-              filename={`bang_luong_dot_${runId || 'run'}`}
-              title={`Bảng lương đợt ${runId || ''}`}
-              columns={runSlipExportCols}
-              rows={slips}
-            />
-          )}
+          {slips.length > 0 && (() => {
+            const sortedSlips = [...slips].sort((a, b) => Number(b.net_pay || 0) - Number(a.net_pay || 0));
+            const topSlip = sortedSlips[0];
+            const lowSlip = sortedSlips[sortedSlips.length - 1];
+            const totalNet = slips.reduce((s, x) => s + Number(x.net_pay || 0), 0);
+            const totalDed = slips.reduce((s, x) => s + Number(x.social_insurance || 0) + Number(x.tax_deductions || 0), 0);
+            const fmt = (n: number) => `${Math.round(Number(n || 0)).toLocaleString('vi-VN')} VND`;
+            return (
+              <ReportExportToolbar
+                compact
+                filename={`bang_luong_dot_${runId || 'run'}`}
+                title={`Báo cáo chi tiết đợt lương ${runId || ''}`}
+                subtitle="Tổng hợp thực lĩnh, cao nhất / thấp nhất và khấu trừ theo nhân viên"
+                summaryItems={[
+                  { label: 'Tổng nhân sự', value: slips.length },
+                  { label: 'Tổng thực lĩnh', value: fmt(totalNet) },
+                  { label: 'Thực lĩnh trung bình', value: fmt(totalNet / slips.length) },
+                  { label: 'Cao nhất', value: topSlip ? `${topSlip.staff_name || topSlip.staff_id} (${fmt(topSlip.net_pay)})` : '-' },
+                  { label: 'Thấp nhất', value: lowSlip ? `${lowSlip.staff_name || lowSlip.staff_id} (${fmt(lowSlip.net_pay)})` : '-' },
+                  { label: 'Tổng BHXH + Thuế', value: fmt(totalDed) }
+                ]}
+                columns={runSlipExportCols}
+                rows={sortedSlips}
+              />
+            );
+          })()}
           {isLocked && (
             <span className="d-inline-flex align-items-center gap-1 text-muted small px-2">
               <Lock size={14} />

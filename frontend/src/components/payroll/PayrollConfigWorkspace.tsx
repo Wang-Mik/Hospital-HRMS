@@ -775,6 +775,7 @@ export const PayrollConfigWorkspace: React.FC<PayrollConfigWorkspaceProps> = ({ 
             </div>
             <ReportExportToolbar
               compact
+              csvOnly
               filename="dinh_muc_luong_ca_nhan"
               title={isVi ? 'Bảng định mức lương & phụ cấp từng nhân sự' : 'Individual Staff Compensation Report'}
               columns={rateExportCols}

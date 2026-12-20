@@ -278,6 +278,7 @@ export const DailyTasks: React.FC = () => {
         <div className="d-flex flex-wrap gap-2 align-items-center">
           <ReportExportToolbar
             compact
+            csvOnly
             filename="nhiem_vu_lam_sang"
             title={t('tasks.title', 'Nhiệm Vụ Lâm Sàng')}
             columns={[

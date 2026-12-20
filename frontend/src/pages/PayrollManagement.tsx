@@ -845,6 +845,34 @@ export const PayrollManagement: React.FC = () => {
                     { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
                   ]}
                   rows={runs}
+                  monthlyReport={{
+                    dateKeys: ['end_date', 'start_date'],
+                    buildReport: (filtered, month) => {
+                      const totalFund = filtered.reduce((s, r) => s + Number(r.total_disbursed || 0), 0);
+                      const maxRun = [...filtered].sort((a, b) => Number(b.total_disbursed || 0) - Number(a.total_disbursed || 0))[0];
+                      const minRun = [...filtered].sort((a, b) => Number(a.total_disbursed || 0) - Number(b.total_disbursed || 0))[0];
+                      const fmt = (n: number) => `${Number(n || 0).toLocaleString('vi-VN')} VND`;
+                      return {
+                        title: lang === 'vi' ? `Báo Cáo Quỹ Lương Tháng ${month}` : `Payroll Fund Report (${month})`,
+                        subtitle: lang === 'vi' ? 'Tổng hợp các đợt quyết toán lương trong tháng' : 'Summary of payroll runs in selected month',
+                        filename: `report_quy_luong_${month}`,
+                        summaryItems: [
+                          { label: lang === 'vi' ? 'Tổng quỹ lương' : 'Total Fund', value: fmt(totalFund) },
+                          { label: lang === 'vi' ? 'Số đợt quyết toán' : 'Runs Count', value: filtered.length },
+                          { label: lang === 'vi' ? 'Đợt chi cao nhất' : 'Highest Run', value: maxRun ? `${maxRun.period_label} (${fmt(maxRun.total_disbursed)})` : '-' },
+                          { label: lang === 'vi' ? 'Đợt chi thấp nhất' : 'Lowest Run', value: minRun ? `${minRun.period_label} (${fmt(minRun.total_disbursed)})` : '-' }
+                        ],
+                        columns: [
+                          { key: 'id', label: 'Run ID' },
+                          { key: 'period_label', label: lang === 'vi' ? 'Kỳ lương' : 'Period' },
+                          { key: 'employee_count', label: lang === 'vi' ? 'Số NV' : 'Staff' },
+                          { key: 'total_disbursed', label: lang === 'vi' ? 'Tổng chi (VND)' : 'Total Disbursed', formatter: (v) => fmt(Number(v)) },
+                          { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
+                        ],
+                        rows: filtered
+                      };
+                    }
+                  }}
                 />
                 <span className="wd-badge-neutral">{runs.length} {t('payroll.badge_runs', 'Đợt')}</span>
               </div>

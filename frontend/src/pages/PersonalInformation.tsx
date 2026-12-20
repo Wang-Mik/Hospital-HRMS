@@ -477,6 +477,7 @@ export const PersonalInformation: React.FC = () => {
         <div className="d-flex flex-wrap align-items-center gap-2">
           <ReportExportToolbar
             compact
+            csvOnly
             filename={`ho_so_ca_nhan_${currentStaffId.toLowerCase()}`}
             title={`Hồ Sơ Nhân Sự (${currentStaffId})`}
             columns={[

@@ -193,6 +193,7 @@ export const OperationalPolicyConfigPanel: React.FC<{ focusSection?: 'all' | 'ro
           </h6>
           <ReportExportToolbar
             compact
+            csvOnly
             filename="dinh_muc_truc_theo_khoa"
             title={isVi ? 'Định mức nhân lực & Mô hình trực theo Khoa' : 'Department Rostering Config'}
             columns={deptCols}

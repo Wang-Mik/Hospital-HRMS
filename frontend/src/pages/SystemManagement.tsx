@@ -1099,6 +1099,7 @@ export const SystemManagement: React.FC = () => {
 
               <ReportExportToolbar
                 compact
+                csvOnly
                 filename={`nhat_ky_kiem_toan_${auditModuleFilter.toLowerCase()}`}
                 title={t('admin.audit_logs_title', 'Nhật Ký Kiểm Toán Toàn Hệ Thống')}
                 columns={[

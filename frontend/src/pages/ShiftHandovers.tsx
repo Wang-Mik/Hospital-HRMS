@@ -350,6 +350,42 @@ export const ShiftHandovers: React.FC = () => {
               { key: 'status', label: 'Trạng thái' }
             ]}
             rows={filteredHandovers}
+            monthlyReport={{
+              dateKeys: ['handover_date', 'created_at'],
+              buildReport: (filtered, month) => {
+                const byDept = new Map<string, { department_code: string; handover_count: number; total_patients: number; total_critical: number }>();
+                filtered.forEach((h: any) => {
+                  const dept = h.department_code || 'ALL';
+                  const cur = byDept.get(dept) || { department_code: dept, handover_count: 0, total_patients: 0, total_critical: 0 };
+                  cur.handover_count += 1;
+                  cur.total_patients += Number(h.patient_count || 0);
+                  cur.total_critical += Number(h.critical_cases_count || 0);
+                  byDept.set(dept, cur);
+                });
+                const rows = Array.from(byDept.values()).sort((a, b) => b.total_critical - a.total_critical);
+                const totalPatients = rows.reduce((s, x) => s + x.total_patients, 0);
+                const totalCritical = rows.reduce((s, x) => s + x.total_critical, 0);
+                const topDept = rows[0];
+                return {
+                  title: `Báo Cáo Bàn Giao Ca Tháng ${month}`,
+                  subtitle: 'Tổng hợp biên bản, số người bệnh và ca nặng theo khoa',
+                  filename: `report_ban_giao_ca_${month}`,
+                  summaryItems: [
+                    { label: 'Tổng biên bản', value: filtered.length },
+                    { label: 'Tổng lượt bệnh nhân', value: totalPatients },
+                    { label: 'Tổng ca nặng', value: totalCritical },
+                    { label: 'Khoa nhiều ca nặng nhất', value: topDept ? `${topDept.department_code} (${topDept.total_critical} ca)` : '-' }
+                  ],
+                  columns: [
+                    { key: 'department_code', label: 'Khoa' },
+                    { key: 'handover_count', label: 'Số biên bản' },
+                    { key: 'total_patients', label: 'Tổng BN' },
+                    { key: 'total_critical', label: 'Tổng ca nặng' }
+                  ],
+                  rows
+                };
+              }
+            }}
           />
           <button
             type="button"

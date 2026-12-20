@@ -238,6 +238,32 @@ export const DailyBriefings: React.FC = () => {
               { key: 'status', label: 'Trạng thái' }
             ]}
             rows={filteredBriefings}
+            monthlyReport={{
+              dateKeys: ['handover_date', 'created_at'],
+              buildReport: (filtered, month) => {
+                const totalPatients = filtered.reduce((s: number, x: any) => s + Number(x.patient_count || 0), 0);
+                const totalCritical = filtered.reduce((s: number, x: any) => s + Number(x.critical_cases_count || 0), 0);
+                return {
+                  title: `Báo Cáo Giao Ban Tháng ${month}`,
+                  subtitle: 'Tổng hợp các phiên giao ban viện/khoa trong tháng',
+                  filename: `report_giao_ban_${month}`,
+                  summaryItems: [
+                    { label: 'Số phiên giao ban', value: filtered.length },
+                    { label: 'Tổng lượt BN ghi nhận', value: totalPatients },
+                    { label: 'Tổng ca nặng', value: totalCritical }
+                  ],
+                  columns: [
+                    { key: 'handover_date', label: 'Ngày' },
+                    { key: 'department_code', label: 'Khoa / Phạm vi' },
+                    { key: 'outgoing_staff_id', label: 'Chủ trì' },
+                    { key: 'patient_count', label: 'Số BN' },
+                    { key: 'critical_cases_count', label: 'Ca nặng' },
+                    { key: 'status', label: 'Trạng thái' }
+                  ],
+                  rows: filtered
+                };
+              }
+            }}
           />
           <button
             type="button"

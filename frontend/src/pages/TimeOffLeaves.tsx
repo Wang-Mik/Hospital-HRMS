@@ -346,50 +346,71 @@ export const TimeOffLeaves: React.FC = () => {
           </p>
         </div>
         <div className="d-flex flex-wrap align-items-center gap-2">
-          {(() => {
-            const sourceRows = (Array.isArray(deptLeaves) && deptLeaves.length > 0)
-              ? deptLeaves
-              : (Array.isArray(serverRequests) ? serverRequests : []);
-            const byStaff = new Map<string, { staff_id: string; staff_name: string; total_days: number; bhxh_days: number; annual_days: number; request_count: number }>();
-            sourceRows.forEach((r: any) => {
-              const sid = r.staff_id || currentStaffId;
-              const sname = r.staff_name || sid;
-              const cur = byStaff.get(sid) || { staff_id: sid, staff_name: sname, total_days: 0, bhxh_days: 0, annual_days: 0, request_count: 0 };
-              const days = Number(r.days_requested || 0);
-              cur.total_days += days;
-              if (r.leave_type === 'SICK' || r.leave_type === 'MATERNITY') cur.bhxh_days += days;
-              if (r.leave_type === 'ANNUAL') cur.annual_days += days;
-              cur.request_count += 1;
-              byStaff.set(sid, cur);
-            });
-            const summaryRows = Array.from(byStaff.values()).sort((a, b) => b.total_days - a.total_days);
-            const summaryItems = buildRankingSummaryItems(summaryRows, {
-              labelKey: 'staff_name',
-              valueKey: 'total_days',
-              totalLabel: lang === 'vi' ? 'Tổng số ngày nghỉ' : 'Total Leave Days',
-              maxLabel: lang === 'vi' ? 'Nghỉ nhiều nhất' : 'Highest Leave',
-              minLabel: lang === 'vi' ? 'Nghỉ ít nhất' : 'Lowest Leave',
-              unit: lang === 'vi' ? 'ngày' : 'days'
-            });
-            return (
-              <ReportExportToolbar
-                compact
-                filename={`report_nghi_phep_${currentMonthPrefix}`}
-                title={lang === 'vi' ? `Báo Cáo Tổng Hợp Nghỉ Phép & BHXH (${currentMonthPrefix})` : `Leave & BHXH Summary Report (${currentMonthPrefix})`}
-                subtitle={lang === 'vi' ? 'Thống kê số ngày nghỉ theo từng nhân viên (nhiều nhất / ít nhất)' : 'Leave summary ranked by employee'}
-                summaryItems={summaryItems}
-                columns={[
-                  { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
-                  { key: 'staff_name', label: lang === 'vi' ? 'Họ tên' : 'Staff Name' },
-                  { key: 'annual_days', label: lang === 'vi' ? 'Phép năm (ngày)' : 'Annual Days' },
-                  { key: 'bhxh_days', label: lang === 'vi' ? 'Ngày đã nghỉ BHXH' : 'BHXH Days' },
-                  { key: 'total_days', label: lang === 'vi' ? 'Tổng ngày nghỉ' : 'Total Days' },
-                  { key: 'request_count', label: lang === 'vi' ? 'Số đơn' : 'Requests' }
-                ]}
-                rows={summaryRows}
-              />
-            );
-          })()}
+          <ReportExportToolbar
+            compact
+            filename="report_nghi_phep"
+            title={lang === 'vi' ? 'Báo Cáo Nghỉ Phép & BHXH Theo Tháng' : 'Monthly Leave & BHXH Report'}
+            columns={[
+              { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
+              { key: 'staff_name', label: lang === 'vi' ? 'Họ tên' : 'Staff Name' },
+              { key: 'leave_type', label: lang === 'vi' ? 'Loại nghỉ' : 'Leave Type' },
+              { key: 'start_date', label: lang === 'vi' ? 'Từ ngày' : 'Start Date' },
+              { key: 'end_date', label: lang === 'vi' ? 'Đến ngày' : 'End Date' },
+              { key: 'days_requested', label: lang === 'vi' ? 'Số ngày' : 'Days' },
+              { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
+            ]}
+            rows={(Array.isArray(deptLeaves) && deptLeaves.length > 0) ? deptLeaves : (Array.isArray(serverRequests) ? serverRequests : [])}
+            monthlyReport={{
+              dateKeys: ['start_date', 'created_at'],
+              buildReport: (filtered, month) => {
+                const byStaff = new Map<string, { staff_id: string; staff_name: string; annual_days: number; bhxh_days: number; other_days: number; total_days: number; request_count: number }>();
+                filtered.forEach((r: any) => {
+                  const sid = r.staff_id || currentStaffId;
+                  const sname = r.staff_name || sid;
+                  const cur = byStaff.get(sid) || { staff_id: sid, staff_name: sname, annual_days: 0, bhxh_days: 0, other_days: 0, total_days: 0, request_count: 0 };
+                  const days = Number(r.days_requested || 0);
+                  cur.total_days += days;
+                  if (r.leave_type === 'ANNUAL') cur.annual_days += days;
+                  else if (r.leave_type === 'SICK' || r.leave_type === 'MATERNITY') cur.bhxh_days += days;
+                  else cur.other_days += days;
+                  cur.request_count += 1;
+                  byStaff.set(sid, cur);
+                });
+                const summaryRows = Array.from(byStaff.values()).sort((a, b) => b.total_days - a.total_days);
+                const totalBhxh = summaryRows.reduce((s, x) => s + x.bhxh_days, 0);
+                const totalAnnual = summaryRows.reduce((s, x) => s + x.annual_days, 0);
+                const ranking = buildRankingSummaryItems(summaryRows, {
+                  labelKey: 'staff_name',
+                  valueKey: 'total_days',
+                  totalLabel: lang === 'vi' ? 'Tổng ngày nghỉ' : 'Total Leave Days',
+                  maxLabel: lang === 'vi' ? 'Nghỉ nhiều nhất' : 'Highest Leave',
+                  minLabel: lang === 'vi' ? 'Nghỉ ít nhất' : 'Lowest Leave',
+                  unit: lang === 'vi' ? 'ngày' : 'days'
+                });
+                return {
+                  title: lang === 'vi' ? `Báo Cáo Nghỉ Phép & BHXH Tháng ${month}` : `Leave & BHXH Report (${month})`,
+                  subtitle: lang === 'vi' ? 'Thống kê số ngày nghỉ theo từng nhân viên (tách phép năm và BHXH)' : 'Monthly leave & BHXH breakdown per employee',
+                  filename: `report_nghi_phep_${month}`,
+                  summaryItems: [
+                    ...ranking,
+                    { label: lang === 'vi' ? 'Tổng phép năm' : 'Total Annual', value: `${totalAnnual} ${lang === 'vi' ? 'ngày' : 'days'}` },
+                    { label: lang === 'vi' ? 'Tổng đã nghỉ BHXH' : 'Total BHXH', value: `${totalBhxh} ${lang === 'vi' ? 'ngày' : 'days'}` },
+                    { label: lang === 'vi' ? 'Số nhân sự phát sinh' : 'Staff Count', value: summaryRows.length }
+                  ],
+                  columns: [
+                    { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
+                    { key: 'staff_name', label: lang === 'vi' ? 'Họ tên' : 'Staff Name' },
+                    { key: 'annual_days', label: lang === 'vi' ? 'Phép năm (ngày)' : 'Annual' },
+                    { key: 'bhxh_days', label: lang === 'vi' ? 'Đã nghỉ BHXH (ngày)' : 'BHXH' },
+                    { key: 'other_days', label: lang === 'vi' ? 'Loại khác (ngày)' : 'Other' },
+                    { key: 'total_days', label: lang === 'vi' ? 'Tổng ngày nghỉ' : 'Total' },
+                    { key: 'request_count', label: lang === 'vi' ? 'Số đơn' : 'Requests' }
+                  ],
+                  rows: summaryRows
+                };
+              }
+            }}
+          />
           <button
             type="button"
             className="wd-pill-btn-primary"

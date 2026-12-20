@@ -110,6 +110,7 @@ export const PayrollDisputesPanel: React.FC<PayrollDisputesPanelProps> = ({ onSu
 
           <ReportExportToolbar
             compact
+            csvOnly
             filename="doi_soat_khieu_nai_luong"
             title={isVi ? 'Báo cáo phản ánh sai lệch bảng lương' : 'PaySlip Disputes Report'}
             columns={exportColumns}

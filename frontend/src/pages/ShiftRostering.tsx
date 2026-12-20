@@ -1054,6 +1054,58 @@ export const ShiftRostering: React.FC = () => {
               { key: 'status', label: lang === 'vi' ? 'Trạng thái' : 'Status' }
             ]}
             rows={shifts}
+            monthlyReport={{
+              dateKeys: ['start_time'],
+              buildReport: (filtered, month) => {
+                const byStaff = new Map<string, { staff_id: string; staff_name: string; department_code: string; total_shifts: number; night_shifts: number; cancelled_shifts: number }>();
+                filtered.forEach((s) => {
+                  const sid = s.staff_id || 'UNKNOWN';
+                  const cur = byStaff.get(sid) || {
+                    staff_id: sid,
+                    staff_name: s.staff_name || sid,
+                    department_code: s.department_code || '-',
+                    total_shifts: 0,
+                    night_shifts: 0,
+                    cancelled_shifts: 0
+                  };
+                  if (s.status === 'CANCELLED') {
+                    cur.cancelled_shifts += 1;
+                  } else {
+                    cur.total_shifts += 1;
+                    if (s.shift_type === 'NIGHT') cur.night_shifts += 1;
+                  }
+                  byStaff.set(sid, cur);
+                });
+                const rows = Array.from(byStaff.values()).sort((a, b) => b.total_shifts - a.total_shifts);
+                const totalShifts = rows.reduce((s, x) => s + x.total_shifts, 0);
+                const totalNight = rows.reduce((s, x) => s + x.night_shifts, 0);
+                const mostShifts = rows[0];
+                const leastShifts = rows[rows.length - 1];
+                const mostNight = [...rows].sort((a, b) => b.night_shifts - a.night_shifts)[0];
+                return {
+                  title: lang === 'vi' ? `Báo Cáo Lịch Trực Tháng ${month}` : `Shift Roster Report (${month})`,
+                  subtitle: lang === 'vi' ? 'Thống kê số ca trực và ca đêm theo từng nhân viên' : 'Monthly shifts and night duties per staff',
+                  filename: `report_lich_truc_${month}`,
+                  summaryItems: [
+                    { label: 'Tổng ca phân công', value: totalShifts },
+                    { label: 'Tổng ca đêm', value: totalNight },
+                    { label: 'Trực nhiều ca nhất', value: mostShifts ? `${mostShifts.staff_name} (${mostShifts.total_shifts} ca)` : '-' },
+                    { label: 'Trực ít ca nhất', value: leastShifts ? `${leastShifts.staff_name} (${leastShifts.total_shifts} ca)` : '-' },
+                    { label: 'Trực đêm nhiều nhất', value: mostNight ? `${mostNight.staff_name} (${mostNight.night_shifts} ca)` : '-' },
+                    { label: 'Số nhân sự trực', value: rows.length }
+                  ],
+                  columns: [
+                    { key: 'staff_id', label: 'Mã NV' },
+                    { key: 'staff_name', label: 'Họ tên' },
+                    { key: 'department_code', label: 'Khoa' },
+                    { key: 'total_shifts', label: 'Tổng ca' },
+                    { key: 'night_shifts', label: 'Ca đêm' },
+                    { key: 'cancelled_shifts', label: 'Ca hủy' }
+                  ],
+                  rows
+                };
+              }
+            }}
           />
 
           {canSchedule && (

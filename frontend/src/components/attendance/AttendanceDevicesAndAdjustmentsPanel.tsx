@@ -188,6 +188,7 @@ export const AttendanceDevicesAndAdjustmentsPanel: React.FC = () => {
             </h6>
             <ReportExportToolbar
               compact
+              csvOnly
               filename="de_xuat_sua_cong"
               title={isVi ? 'Báo cáo Đề xuất & Duyệt sửa công' : 'Attendance Adjustments Report'}
               columns={adjExportCols}
@@ -424,6 +425,7 @@ export const AttendanceDevicesAndAdjustmentsPanel: React.FC = () => {
             </div>
             <ReportExportToolbar
               compact
+              csvOnly
               filename="danh_muc_may_cham_cong"
               title={isVi ? 'Danh mục Máy chấm công & Vị trí' : 'Attendance Devices Registry'}
               columns={deviceExportCols}

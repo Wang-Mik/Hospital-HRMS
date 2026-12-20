@@ -514,6 +514,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
         <div className="d-flex flex-wrap align-items-center gap-2">
           <ReportExportToolbar
             compact
+            csvOnly
             filename={activeTab === 'licenses' ? 'danh_sach_cchn' : 'danh_ba_can_bo_y_te'}
             title={activeTab === 'licenses' ? 'Danh Sách Chứng Chỉ Hành Nghề' : 'Danh Bạ Cán Bộ Y Tế'}
             columns={
