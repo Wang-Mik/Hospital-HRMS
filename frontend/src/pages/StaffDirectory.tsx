@@ -175,6 +175,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [selectedRole, setSelectedRole] = useState('ALL');
+  const [selectedDegree, setSelectedDegree] = useState('ALL');
   const [viewFormat, setViewFormat] = useState<'grid' | 'table'>('grid');
 
   // Modals
@@ -352,18 +353,50 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       }))
     : [];
 
+  const normalizeDegreeCode = (deg?: string | null): string => {
+    const raw = String(deg || '').trim().toUpperCase();
+    if (!raw) return 'OTHER';
+    if (raw.includes('PROF') && !raw.includes('ASSOC') && !raw.includes('PGS')) return 'GS';
+    if (raw === 'GS' || raw.includes('GIAO SU') || raw.includes('GIÁO SƯ')) return 'GS';
+    if (raw === 'PGS' || raw.includes('ASSOC') || raw.includes('PHÓ GIÁO SƯ')) return 'PGS';
+    if (raw.includes('CKII') || raw.includes('CK2') || raw.includes('CK II') || raw.includes('CK 2')) return 'BSCKII';
+    if (raw.includes('CKI') || raw.includes('CK1') || raw.includes('CK I') || raw.includes('CK 1')) return 'BSCKI';
+    if (raw === 'PHD' || raw === 'TS' || raw.includes('TIẾN SĨ') || raw.includes('DOCTORATE')) return 'TS';
+    if (raw === 'MASTER' || raw === 'THS' || raw.includes('THẠC SĨ')) return 'ThS';
+    if (raw === 'BACHELOR' || raw === 'CN' || raw === 'ĐH' || raw.includes('CỬ NHÂN') || raw.includes('ĐẠI HỌC')) return 'BACHELOR';
+    if (raw === 'COLLEGE' || raw === 'CĐ' || raw.includes('CAO ĐẲNG') || raw.includes('TRUNG CẤP')) return 'COLLEGE';
+    return raw;
+  };
+
+  const getDegreeRank = (deg?: string | null): number => {
+    const code = normalizeDegreeCode(deg);
+    const ranks: Record<string, number> = {
+      GS: 8,
+      PGS: 7,
+      TS: 6,
+      BSCKII: 5,
+      ThS: 4,
+      BSCKI: 3,
+      BACHELOR: 2,
+      COLLEGE: 1,
+      OTHER: 0
+    };
+    return ranks[code] ?? 0;
+  };
+
   const filteredEmployees = employees.filter((e) => {
     const matchesDept =
       selectedDept === 'ALL' ||
       e.department_code === selectedDept ||
       (e.department_name && e.department_name.toLowerCase().includes(selectedDept.toLowerCase()));
     const matchesRole = selectedRole === 'ALL' || e.role === selectedRole;
+    const matchesDegree = selectedDegree === 'ALL' || normalizeDegreeCode(e.highest_degree_level) === selectedDegree;
     const fullName = `${e.first_name} ${e.last_name}`.toLowerCase();
     const matchesSearch =
       fullName.includes(searchQuery.toLowerCase()) ||
       e.employee_code.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (e.specialty && e.specialty.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesDept && matchesRole && matchesSearch;
+    return matchesDept && matchesRole && matchesDegree && matchesSearch;
   });
 
   const filteredLicenses = licenses.filter((l) => {
@@ -380,6 +413,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
       name: (e) => `${e.last_name || ''} ${e.first_name || ''}`.trim(),
       department: (e) => e.department_name || e.department_code || '',
       role: (e) => e.role || '',
+      degree: (e) => getDegreeRank(e.highest_degree_level),
       email: (e) => e.email || '',
       hire_date: (e) => e.hire_date || '',
       status: (e) => e.status || ''
@@ -621,7 +655,25 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                     <option value="NURSE">{t('directory.role_nurse', 'Điều Dưỡng')}</option>
                   </select>
                 </Col>
-                <Col xs={12} md={2} className="text-md-end">
+                <Col xs={6} md={2}>
+                  <select
+                    aria-label={lang === 'vi' ? 'Lọc theo học vị' : 'Filter by degree'}
+                    value={selectedDegree}
+                    onChange={(e) => setSelectedDegree(e.target.value)}
+                    className="wd-select w-100"
+                  >
+                    <option value="ALL">{lang === 'vi' ? 'Tất Cả Học Vị' : 'All Degrees'}</option>
+                    <option value="GS">GS</option>
+                    <option value="PGS">PGS</option>
+                    <option value="TS">TS (Tiến sĩ)</option>
+                    <option value="BSCKII">BSCKII</option>
+                    <option value="ThS">ThS (Thạc sĩ)</option>
+                    <option value="BSCKI">BSCKI</option>
+                    <option value="BACHELOR">{lang === 'vi' ? 'Đại học / Cử nhân' : 'Bachelor'}</option>
+                    <option value="COLLEGE">{lang === 'vi' ? 'Cao đẳng / Trung cấp' : 'College'}</option>
+                  </select>
+                </Col>
+                <Col xs={12} md={12} className="text-md-end pt-0">
                   <ButtonGroup size="sm">
                     <button
                       type="button"
@@ -749,6 +801,7 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                       <SortableTh label={t('directory.th_staff', 'CÁN BỘ Y TẾ')} sortKey="name" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
                       <SortableTh label={t('directory.th_department', 'KHOA PHÒNG')} sortKey="department" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
                       <SortableTh label={t('directory.th_role_specialty', 'CHỨC DANH & CHUYÊN MÔN')} sortKey="role" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
+                      <SortableTh label={lang === 'vi' ? 'HỌC VỊ' : 'DEGREE'} sortKey="degree" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
                       <SortableTh label={t('directory.th_contact', 'LIÊN HỆ')} sortKey="email" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
                       <SortableTh label={t('directory.th_hire_date', 'NGÀY TIẾP NHẬN')} sortKey="hire_date" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
                       <SortableTh label={t('directory.th_status', 'TRẠNG THÁI')} sortKey="status" activeSortKey={employeesTable.sortKey} sortDir={employeesTable.sortDir} onSort={employeesTable.toggleSort} />
@@ -757,10 +810,10 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                   </thead>
                   <tbody>
                     {isEmployeesLoading ? (
-                      <TheoryOfNextLoader isTableBody columns={7} rows={5} />
+                      <TheoryOfNextLoader isTableBody columns={8} rows={5} />
                     ) : employeesTable.pagedRows.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="text-center py-5 text-muted">
+                        <td colSpan={8} className="text-center py-5 text-muted">
                           {t('directory.no_records', 'Không tìm thấy cán bộ y tế nào phù hợp với bộ lọc.')}
                         </td>
                       </tr>
@@ -784,6 +837,11 @@ export const StaffDirectory: React.FC<StaffDirectoryProps> = ({ defaultTab = 'st
                         <td>
                           <div>{getRoleBadge(e.role)}</div>
                           <small className="text-muted">{e.specialty || t('directory.default_specialty', 'Đa khoa lâm sàng')}</small>
+                        </td>
+                        <td>
+                          <span className="wd-badge-neutral" style={{ fontSize: '11px' }}>
+                            {e.highest_degree_level || (lang === 'vi' ? 'Chưa cập nhật' : 'N/A')}
+                          </span>
                         </td>
                         <td>
                           <div style={{ fontSize: '12px' }}>{e.email}</div>

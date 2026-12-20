@@ -63,6 +63,35 @@ export function exportRowsToCsv<T extends Record<string, any>>(
   URL.revokeObjectURL(url);
 }
 
+export function buildRankingSummaryItems<T extends Record<string, any>>(
+  rows: T[],
+  options: {
+    labelKey: string;
+    valueKey: string;
+    totalLabel: string;
+    maxLabel: string;
+    minLabel: string;
+    unit?: string;
+  }
+): ReportSummaryItem[] {
+  const { labelKey, valueKey, totalLabel, maxLabel, minLabel, unit = '' } = options;
+  if (!rows || rows.length === 0) return [];
+  const valid = rows
+    .map((r) => ({ label: String(r[labelKey] || '-'), value: Number(r[valueKey] || 0) }))
+    .filter((x) => Number.isFinite(x.value));
+  if (valid.length === 0) return [];
+  const total = valid.reduce((acc, x) => acc + x.value, 0);
+  const sorted = [...valid].sort((a, b) => b.value - a.value);
+  const top = sorted[0];
+  const low = sorted[sorted.length - 1];
+  const fmt = (n: number) => `${Number(n.toFixed(2)).toLocaleString('vi-VN')}${unit ? ` ${unit}` : ''}`;
+  return [
+    { label: totalLabel, value: fmt(total) },
+    { label: maxLabel, value: `${top.label} (${fmt(top.value)})` },
+    { label: minLabel, value: `${low.label} (${fmt(low.value)})` }
+  ];
+}
+
 export function openPrintableReport<T extends Record<string, any>>(options: {
   title: string;
   subtitle?: string;
@@ -186,10 +215,43 @@ export function openPrintableReport<T extends Record<string, any>>(options: {
 </body>
 </html>`;
 
-  const printWin = window.open('', '_blank', 'width=1100,height=750');
-  if (printWin) {
-    printWin.document.open();
-    printWin.document.write(html);
-    printWin.document.close();
+  try {
+    const printWin = window.open('', '_blank', 'width=1100,height=750');
+    if (printWin) {
+      printWin.document.open();
+      printWin.document.write(html);
+      printWin.document.close();
+      return;
+    }
+  } catch {
+    // Fallback to hidden iframe when popup is blocked
+  }
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const iframeDoc = iframe.contentWindow?.document;
+  if (iframeDoc) {
+    iframeDoc.open();
+    iframeDoc.write(html.replace('<script>window.onload = function() { window.print(); };</script>', ''));
+    iframeDoc.close();
+    setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } finally {
+        setTimeout(() => {
+          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        }, 1500);
+      }
+    }, 250);
+  } else if (iframe.parentNode) {
+    iframe.parentNode.removeChild(iframe);
   }
 }

@@ -1118,6 +1118,45 @@ export const payrollService = {
       }
     }
 
+    let attByStaff = null;
+    if (!isMock) {
+      const [allAttRows] = await pool.query(`
+        SELECT
+          a.id,
+          a.staff_id,
+          a.clock_in_time,
+          a.clock_out_time,
+          a.overtime_minutes,
+          a.overrun_approval_status,
+          a.overrun_approved_at,
+          a.settled_run_id,
+          a.overtime_settled_run_id,
+          TIMESTAMPDIFF(MINUTE, a.clock_in_time, a.clock_out_time) AS worked_minutes
+        FROM Attendances a
+        WHERE a.clock_out_time IS NOT NULL
+          AND a.clock_out_time >= a.clock_in_time
+          AND (
+            (a.settled_run_id IS NULL AND a.clock_in_time >= DATE_SUB(?, INTERVAL 24 HOUR) AND a.clock_out_time <= ?)
+            OR (
+              a.settled_run_id IS NOT NULL
+              AND a.overtime_settled_run_id IS NULL
+              AND a.overrun_approval_status IN ('AUTO_APPROVED', 'APPROVED')
+              AND a.overtime_minutes > 0
+              AND COALESCE(a.overrun_approved_at, a.clock_out_time) <= ?
+            )
+          )
+      `, [startStr, effectiveCutoff, effectiveCutoff]);
+      attByStaff = new Map();
+      for (const row of allAttRows || []) {
+        if (!attByStaff.has(row.staff_id)) attByStaff.set(row.staff_id, []);
+        attByStaff.get(row.staff_id).push(row);
+      }
+    }
+
+    const slipsBatch = [];
+    const allBaseIdsToStamp = [];
+    const allOtIdsToStamp = [];
+
     for (const emp of employees) {
       const comp = resolveEmployeeCompensationPolicy({
         emp,
@@ -1137,33 +1176,39 @@ export const payrollService = {
       });
       const baseHourly = comp.effective_hourly_rate;
 
-      // Fetch settleable completed attendances up to effectiveCutoff (including prior-period retroactive approved OT)
-      const [attRows] = await pool.query(`
-        SELECT
-          a.id,
-          a.clock_in_time,
-          a.clock_out_time,
-          a.overtime_minutes,
-          a.overrun_approval_status,
-          a.overrun_approved_at,
-          a.settled_run_id,
-          a.overtime_settled_run_id,
-          TIMESTAMPDIFF(MINUTE, a.clock_in_time, a.clock_out_time) AS worked_minutes
-        FROM Attendances a
-        WHERE a.staff_id = ?
-          AND a.clock_out_time IS NOT NULL
-          AND a.clock_out_time >= a.clock_in_time
-          AND (
-            (a.settled_run_id IS NULL AND a.clock_in_time >= DATE_SUB(?, INTERVAL 24 HOUR) AND a.clock_out_time <= ?)
-            OR (
-              a.settled_run_id IS NOT NULL
-              AND a.overtime_settled_run_id IS NULL
-              AND a.overrun_approval_status IN ('AUTO_APPROVED', 'APPROVED')
-              AND a.overtime_minutes > 0
-              AND COALESCE(a.overrun_approved_at, a.clock_out_time) <= ?
+      // Fetch settleable completed attendances (batched when !isMock to avoid N+1 timeout on TiDB Cloud)
+      let attRows;
+      if (attByStaff) {
+        attRows = attByStaff.get(emp.employee_code) || [];
+      } else {
+        const [queried] = await pool.query(`
+          SELECT
+            a.id,
+            a.clock_in_time,
+            a.clock_out_time,
+            a.overtime_minutes,
+            a.overrun_approval_status,
+            a.overrun_approved_at,
+            a.settled_run_id,
+            a.overtime_settled_run_id,
+            TIMESTAMPDIFF(MINUTE, a.clock_in_time, a.clock_out_time) AS worked_minutes
+          FROM Attendances a
+          WHERE a.staff_id = ?
+            AND a.clock_out_time IS NOT NULL
+            AND a.clock_out_time >= a.clock_in_time
+            AND (
+              (a.settled_run_id IS NULL AND a.clock_in_time >= DATE_SUB(?, INTERVAL 24 HOUR) AND a.clock_out_time <= ?)
+              OR (
+                a.settled_run_id IS NOT NULL
+                AND a.overtime_settled_run_id IS NULL
+                AND a.overrun_approval_status IN ('AUTO_APPROVED', 'APPROVED')
+                AND a.overtime_minutes > 0
+                AND COALESCE(a.overrun_approved_at, a.clock_out_time) <= ?
+              )
             )
-          )
-      `, [emp.employee_code, startStr, effectiveCutoff, effectiveCutoff]);
+        `, [emp.employee_code, startStr, effectiveCutoff, effectiveCutoff]);
+        attRows = queried;
+      }
 
       let actualHours = 0;
       let nightHours = 0;
@@ -1232,41 +1277,108 @@ export const payrollService = {
       const tax = Math.round(taxable * comp.tax_rate);
       const netPay = Math.max(0, grossPay - socialInsurance - tax);
 
-      await this.createPaySlip({
-        run_id: run.id,
-        staff_id: emp.employee_code,
-        base_pay: basePay,
-        night_differential: nightDiff,
-        overtime_pay: overtime,
-        kpi_bonus: kpiBonus,
-        seniority_allowance: seniorityAllowance,
-        hazard_allowance: hazardAllowance,
-        social_insurance: socialInsurance,
-        tax_deductions: tax,
-        net_pay: netPay,
-        status: 'CALCULATED',
-        import_source: 'SYSTEM_AUTO',
-        notes:
-          otHours > 0 && actualHours === 0
-            ? `Truy lĩnh ${otHours}h vượt trực đã duyệt từ kỳ trước (Không nhân đôi lương cơ bản).`
-            : comp.seniority_tier_name
-            ? `Áp dụng bậc thâm niên: ${comp.seniority_tier_name}`
-            : null
-      });
+      const slipNotes =
+        otHours > 0 && actualHours === 0
+          ? `Truy lĩnh ${otHours}h vượt trực đã duyệt từ kỳ trước (Không nhân đôi lương cơ bản).`
+          : comp.seniority_tier_name
+          ? `Áp dụng bậc thâm niên: ${comp.seniority_tier_name}`
+          : null;
 
-      if (baseIdsToStamp.length > 0) {
-        const ph = baseIdsToStamp.map(() => '?').join(', ');
-        await pool.execute(
-          `UPDATE Attendances SET settled_run_id = ? WHERE id IN (${ph}) AND settled_run_id IS NULL`,
-          [run.id, ...baseIdsToStamp]
-        );
+      if (!isMock) {
+        slipsBatch.push([
+          randomUUID(),
+          run.id,
+          emp.employee_code,
+          basePay,
+          nightDiff,
+          overtime,
+          0,
+          0,
+          kpiBonus,
+          seniorityAllowance,
+          hazardAllowance,
+          socialInsurance,
+          tax,
+          0,
+          netPay,
+          'CALCULATED',
+          'SYSTEM_AUTO',
+          slipNotes
+        ]);
+        if (baseIdsToStamp.length > 0) allBaseIdsToStamp.push(...baseIdsToStamp);
+        if (otIdsToStamp.length > 0) allOtIdsToStamp.push(...otIdsToStamp);
+      } else {
+        await this.createPaySlip({
+          run_id: run.id,
+          staff_id: emp.employee_code,
+          base_pay: basePay,
+          night_differential: nightDiff,
+          overtime_pay: overtime,
+          kpi_bonus: kpiBonus,
+          seniority_allowance: seniorityAllowance,
+          hazard_allowance: hazardAllowance,
+          social_insurance: socialInsurance,
+          tax_deductions: tax,
+          net_pay: netPay,
+          status: 'CALCULATED',
+          import_source: 'SYSTEM_AUTO',
+          notes: slipNotes
+        });
+
+        if (baseIdsToStamp.length > 0) {
+          const ph = baseIdsToStamp.map(() => '?').join(', ');
+          await pool.execute(
+            `UPDATE Attendances SET settled_run_id = ? WHERE id IN (${ph}) AND settled_run_id IS NULL`,
+            [run.id, ...baseIdsToStamp]
+          );
+        }
+        if (otIdsToStamp.length > 0) {
+          const ph = otIdsToStamp.map(() => '?').join(', ');
+          await pool.execute(
+            `UPDATE Attendances SET overtime_settled_run_id = ? WHERE id IN (${ph}) AND overtime_settled_run_id IS NULL`,
+            [run.id, ...otIdsToStamp]
+          );
+        }
       }
-      if (otIdsToStamp.length > 0) {
-        const ph = otIdsToStamp.map(() => '?').join(', ');
-        await pool.execute(
-          `UPDATE Attendances SET overtime_settled_run_id = ? WHERE id IN (${ph}) AND overtime_settled_run_id IS NULL`,
-          [run.id, ...otIdsToStamp]
-        );
+    }
+
+    if (!isMock) {
+      if (slipsBatch.length > 0) {
+        const CHUNK = 50;
+        for (let i = 0; i < slipsBatch.length; i += CHUNK) {
+          const chunk = slipsBatch.slice(i, i + CHUNK);
+          const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+          await pool.execute(
+            `INSERT INTO Pay_Slips (
+              id, run_id, staff_id, base_pay, night_differential, overtime_pay,
+              on_call_allowance, surgery_allowance, kpi_bonus, seniority_allowance, hazard_allowance,
+              social_insurance, tax_deductions, other_deductions, net_pay, status, import_source, notes
+            ) VALUES ${placeholders}`,
+            chunk.flat()
+          );
+        }
+      }
+      if (allBaseIdsToStamp.length > 0) {
+        const CHUNK = 200;
+        for (let i = 0; i < allBaseIdsToStamp.length; i += CHUNK) {
+          const ids = allBaseIdsToStamp.slice(i, i + CHUNK);
+          const ph = ids.map(() => '?').join(', ');
+          await pool.execute(
+            `UPDATE Attendances SET settled_run_id = ? WHERE id IN (${ph}) AND settled_run_id IS NULL`,
+            [run.id, ...ids]
+          );
+        }
+      }
+      if (allOtIdsToStamp.length > 0) {
+        const CHUNK = 200;
+        for (let i = 0; i < allOtIdsToStamp.length; i += CHUNK) {
+          const ids = allOtIdsToStamp.slice(i, i + CHUNK);
+          const ph = ids.map(() => '?').join(', ');
+          await pool.execute(
+            `UPDATE Attendances SET overtime_settled_run_id = ? WHERE id IN (${ph}) AND overtime_settled_run_id IS NULL`,
+            [run.id, ...ids]
+          );
+        }
       }
     }
 
@@ -1332,6 +1444,25 @@ export const payrollService = {
       WHERE e.status = 'ACTIVE'
     `);
 
+    const [allRecalcAttRows] = await pool.query(
+      `SELECT staff_id, id, clock_in_time, clock_out_time, overtime_minutes, overrun_approval_status,
+              overrun_approved_at, settled_run_id, overtime_settled_run_id,
+              TIMESTAMPDIFF(MINUTE, clock_in_time, clock_out_time) AS worked_minutes
+       FROM Attendances
+       WHERE clock_out_time IS NOT NULL AND clock_out_time >= clock_in_time
+         AND (
+           ((settled_run_id IS NULL OR settled_run_id = ?) AND clock_in_time >= DATE_SUB(?, INTERVAL 24 HOUR) AND clock_out_time <= ?)
+           OR (overtime_settled_run_id = ?)
+         )`,
+      [runId, startStr, effectiveCutoff, runId]
+    );
+    const recalcAttByStaff = new Map();
+    for (const row of allRecalcAttRows || []) {
+      if (!recalcAttByStaff.has(row.staff_id)) recalcAttByStaff.set(row.staff_id, []);
+      recalcAttByStaff.get(row.staff_id).push(row);
+    }
+
+    const recalcBatch = [];
     let recalculatedCount = 0;
     for (const emp of employees) {
       const existing = slipByStaff.get(emp.employee_code);
@@ -1349,18 +1480,7 @@ export const payrollService = {
       });
       const baseHourly = comp.effective_hourly_rate;
 
-      const [attRows] = await pool.query(
-        `SELECT id, clock_in_time, clock_out_time, overtime_minutes, overrun_approval_status,
-                overrun_approved_at, settled_run_id, overtime_settled_run_id,
-                TIMESTAMPDIFF(MINUTE, clock_in_time, clock_out_time) AS worked_minutes
-         FROM Attendances
-         WHERE staff_id = ? AND clock_out_time IS NOT NULL AND clock_out_time >= clock_in_time
-           AND (
-             ((settled_run_id IS NULL OR settled_run_id = ?) AND clock_in_time >= DATE_SUB(?, INTERVAL 24 HOUR) AND clock_out_time <= ?)
-             OR (overtime_settled_run_id = ?)
-           )`,
-        [emp.employee_code, runId, startStr, effectiveCutoff, runId]
-      );
+      const attRows = recalcAttByStaff.get(emp.employee_code) || [];
 
       let actualHours = 0;
       let nightHours = 0;
@@ -1421,44 +1541,55 @@ export const payrollService = {
       const tax = Math.round(taxable * comp.tax_rate);
       const netPay = Math.max(0, grossPay - socialInsurance - tax - otherDed);
 
-      await pool.execute(
-        `INSERT INTO Pay_Slips (
-          id, run_id, staff_id, base_pay, night_differential, overtime_pay,
-          on_call_allowance, surgery_allowance, kpi_bonus, seniority_allowance, hazard_allowance,
-          social_insurance, tax_deductions, other_deductions, net_pay, status, import_source, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CALCULATED', 'SYSTEM_AUTO', ?)
-        ON DUPLICATE KEY UPDATE
-          base_pay = VALUES(base_pay),
-          night_differential = VALUES(night_differential),
-          overtime_pay = VALUES(overtime_pay),
-          kpi_bonus = VALUES(kpi_bonus),
-          seniority_allowance = VALUES(seniority_allowance),
-          hazard_allowance = VALUES(hazard_allowance),
-          social_insurance = VALUES(social_insurance),
-          tax_deductions = VALUES(tax_deductions),
-          net_pay = VALUES(net_pay),
-          status = 'CALCULATED',
-          updated_at = CURRENT_TIMESTAMP`,
-        [
-          existing?.id || randomUUID(),
-          runId,
-          emp.employee_code,
-          basePay,
-          nightDiff,
-          overtime,
-          onCall,
-          surgery,
-          kpiBonus,
-          seniorityAllowance,
-          hazardAllowance,
-          socialInsurance,
-          tax,
-          otherDed,
-          netPay,
-          `Đồng bộ tính lại theo công & chính sách mới (${new Date().toISOString().slice(0, 10)})`
-        ]
-      );
+      recalcBatch.push([
+        existing?.id || randomUUID(),
+        runId,
+        emp.employee_code,
+        basePay,
+        nightDiff,
+        overtime,
+        onCall,
+        surgery,
+        kpiBonus,
+        seniorityAllowance,
+        hazardAllowance,
+        socialInsurance,
+        tax,
+        otherDed,
+        netPay,
+        'CALCULATED',
+        'SYSTEM_AUTO',
+        `Đồng bộ tính lại theo công & chính sách mới (${new Date().toISOString().slice(0, 10)})`
+      ]);
       recalculatedCount += 1;
+    }
+
+    if (recalcBatch.length > 0) {
+      const CHUNK = 50;
+      for (let i = 0; i < recalcBatch.length; i += CHUNK) {
+        const chunk = recalcBatch.slice(i, i + CHUNK);
+        const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+        await pool.execute(
+          `INSERT INTO Pay_Slips (
+            id, run_id, staff_id, base_pay, night_differential, overtime_pay,
+            on_call_allowance, surgery_allowance, kpi_bonus, seniority_allowance, hazard_allowance,
+            social_insurance, tax_deductions, other_deductions, net_pay, status, import_source, notes
+          ) VALUES ${placeholders}
+          ON DUPLICATE KEY UPDATE
+            base_pay = VALUES(base_pay),
+            night_differential = VALUES(night_differential),
+            overtime_pay = VALUES(overtime_pay),
+            kpi_bonus = VALUES(kpi_bonus),
+            seniority_allowance = VALUES(seniority_allowance),
+            hazard_allowance = VALUES(hazard_allowance),
+            social_insurance = VALUES(social_insurance),
+            tax_deductions = VALUES(tax_deductions),
+            net_pay = VALUES(net_pay),
+            status = 'CALCULATED',
+            updated_at = CURRENT_TIMESTAMP`,
+          chunk.flat()
+        );
+      }
     }
 
     await pool.execute(

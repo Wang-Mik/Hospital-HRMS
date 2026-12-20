@@ -25,6 +25,7 @@ import { useAuthStore } from '../store/authStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
+import { buildRankingSummaryItems } from '../utils/reportCsv';
 import { ROLE_GROUPS, hasAnyRole } from '../constants/roles';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
@@ -36,6 +37,7 @@ interface LeaveBalanceItem {
   availableDays: number | string;
   totalDays: number | string;
   note: string;
+  badgeLabel?: string;
 }
 
 interface UpcomingLeave {
@@ -243,11 +245,38 @@ export const TimeOffLeaves: React.FC = () => {
   };
 
   // Map server balances directly from database (exclude MATERNITY for male employees)
+  const currentMonthPrefix = new Date().toISOString().slice(0, 7);
+  const currentYearPrefix = new Date().toISOString().slice(0, 4);
+  const getApprovedBhxhDays = (leaveType: string, prefix: string) => {
+    const reqs = Array.isArray(serverRequests) ? serverRequests : [];
+    return reqs
+      .filter((r: any) => r.leave_type === leaveType && r.status === 'APPROVED' && String(r.start_date || '').startsWith(prefix))
+      .reduce((acc: number, r: any) => acc + Number(r.days_requested || 0), 0);
+  };
+
   const displayBalances: LeaveBalanceItem[] = (serverBalances && serverBalances.length > 0)
     ? serverBalances
         .filter((b: any) => !isMale || b.leave_type !== 'MATERNITY')
         .map((b: any) => {
         const remaining = b.remaining_days !== undefined ? Number(b.remaining_days) : (Number(b.total_days) - Number(b.used_days));
+        const isBhxh = b.leave_type === 'SICK' || b.leave_type === 'MATERNITY';
+        if (isBhxh) {
+          const usedMonth = getApprovedBhxhDays(b.leave_type, currentMonthPrefix);
+          const usedYear = Math.max(Number(b.used_days || 0), getApprovedBhxhDays(b.leave_type, currentYearPrefix));
+          return {
+            id: b.leave_type.toLowerCase(),
+            type: b.leave_type,
+            name: b.leave_type === 'SICK'
+              ? (lang === 'vi' ? 'Ngày đã nghỉ BHXH trong năm / tháng' : 'BHXH Sick Days Used (Month / Year)')
+              : getLeaveTypeName(b.leave_type),
+            availableDays: `${formatDays(usedMonth)} / ${formatDays(usedYear)}`,
+            totalDays: formatDays(usedYear),
+            badgeLabel: lang === 'vi' ? 'Đã nghỉ (Tháng / Năm)' : 'Used (Month / Year)',
+            note: lang === 'vi'
+              ? `Tháng ${currentMonthPrefix}: ${formatDays(usedMonth)} ngày | Năm ${currentYearPrefix}: ${formatDays(usedYear)} ngày (không trừ phép năm)`
+              : `Month ${currentMonthPrefix}: ${formatDays(usedMonth)} days | Year ${currentYearPrefix}: ${formatDays(usedYear)} days`
+          };
+        }
         return {
           id: b.leave_type.toLowerCase(),
           type: b.leave_type,
@@ -317,21 +346,50 @@ export const TimeOffLeaves: React.FC = () => {
           </p>
         </div>
         <div className="d-flex flex-wrap align-items-center gap-2">
-          <ReportExportToolbar
-            compact
-            filename="don_nghi_phep_cua_toi"
-            title={t('timeoff.title', 'Quản Lý Nghỉ Phép')}
-            columns={[
-              { key: 'staff_id', label: 'Mã NV' },
-              { key: 'leave_type', label: 'Loại nghỉ phép' },
-              { key: 'start_date', label: 'Từ ngày' },
-              { key: 'end_date', label: 'Đến ngày' },
-              { key: 'days_count', label: 'Số ngày' },
-              { key: 'reason', label: 'Lý do' },
-              { key: 'status', label: 'Trạng thái' }
-            ]}
-            rows={displayRequests}
-          />
+          {(() => {
+            const sourceRows = (Array.isArray(deptLeaves) && deptLeaves.length > 0)
+              ? deptLeaves
+              : (Array.isArray(serverRequests) ? serverRequests : []);
+            const byStaff = new Map<string, { staff_id: string; staff_name: string; total_days: number; bhxh_days: number; annual_days: number; request_count: number }>();
+            sourceRows.forEach((r: any) => {
+              const sid = r.staff_id || currentStaffId;
+              const sname = r.staff_name || sid;
+              const cur = byStaff.get(sid) || { staff_id: sid, staff_name: sname, total_days: 0, bhxh_days: 0, annual_days: 0, request_count: 0 };
+              const days = Number(r.days_requested || 0);
+              cur.total_days += days;
+              if (r.leave_type === 'SICK' || r.leave_type === 'MATERNITY') cur.bhxh_days += days;
+              if (r.leave_type === 'ANNUAL') cur.annual_days += days;
+              cur.request_count += 1;
+              byStaff.set(sid, cur);
+            });
+            const summaryRows = Array.from(byStaff.values()).sort((a, b) => b.total_days - a.total_days);
+            const summaryItems = buildRankingSummaryItems(summaryRows, {
+              labelKey: 'staff_name',
+              valueKey: 'total_days',
+              totalLabel: lang === 'vi' ? 'Tổng số ngày nghỉ' : 'Total Leave Days',
+              maxLabel: lang === 'vi' ? 'Nghỉ nhiều nhất' : 'Highest Leave',
+              minLabel: lang === 'vi' ? 'Nghỉ ít nhất' : 'Lowest Leave',
+              unit: lang === 'vi' ? 'ngày' : 'days'
+            });
+            return (
+              <ReportExportToolbar
+                compact
+                filename={`report_nghi_phep_${currentMonthPrefix}`}
+                title={lang === 'vi' ? `Báo Cáo Tổng Hợp Nghỉ Phép & BHXH (${currentMonthPrefix})` : `Leave & BHXH Summary Report (${currentMonthPrefix})`}
+                subtitle={lang === 'vi' ? 'Thống kê số ngày nghỉ theo từng nhân viên (nhiều nhất / ít nhất)' : 'Leave summary ranked by employee'}
+                summaryItems={summaryItems}
+                columns={[
+                  { key: 'staff_id', label: lang === 'vi' ? 'Mã NV' : 'Staff ID' },
+                  { key: 'staff_name', label: lang === 'vi' ? 'Họ tên' : 'Staff Name' },
+                  { key: 'annual_days', label: lang === 'vi' ? 'Phép năm (ngày)' : 'Annual Days' },
+                  { key: 'bhxh_days', label: lang === 'vi' ? 'Ngày đã nghỉ BHXH' : 'BHXH Days' },
+                  { key: 'total_days', label: lang === 'vi' ? 'Tổng ngày nghỉ' : 'Total Days' },
+                  { key: 'request_count', label: lang === 'vi' ? 'Số đơn' : 'Requests' }
+                ]}
+                rows={summaryRows}
+              />
+            );
+          })()}
           <button
             type="button"
             className="wd-pill-btn-primary"
@@ -479,7 +537,7 @@ export const TimeOffLeaves: React.FC = () => {
                             {item.availableDays}
                           </div>
                           <div className="text-muted fw-semibold" style={{ fontSize: '11px' }}>
-                            {t('timeoff.available_days_badge', 'Ngày Khả Dụng')}
+                            {item.badgeLabel || t('timeoff.available_days_badge', 'Ngày Khả Dụng')}
                           </div>
                         </div>
                       </div>
