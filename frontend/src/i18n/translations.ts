@@ -1116,6 +1116,17 @@ export const translations = {
     'briefings.save_btn': 'Lưu Vào Sổ Giao Ban',
     'briefings.photo_modal_title': 'Ảnh Chụp Sổ Giao Ban',
 
+    // Voice Dictation (STT)
+    'voice.start_btn': 'Ghi âm',
+    'voice.stop_btn': 'Dừng ghi',
+    'voice.start_label': 'Chuyển giọng nói thành văn bản',
+    'voice.stop_label': 'Dừng chuyển giọng nói thành văn bản',
+    'voice.interim_prefix': 'Đang nhận dạng:',
+    'voice.error_permission': 'Chưa được cấp quyền micro trên trình duyệt.',
+    'voice.error_no_mic': 'Không tìm thấy thiết bị micro.',
+    'voice.error_network': 'Lỗi mạng khi nhận dạng giọng nói.',
+    'voice.error_generic': 'Không thể nhận dạng giọng nói. Vui lòng thử lại.',
+
     // Daily Tasks
     'tasks.title': 'Giao Việc Hàng Ngày',
     'tasks.subtitle': 'Quản lý tiến độ công việc, chỉ đạo lâm sàng và nhiệm vụ điều hành',
@@ -4356,6 +4367,17 @@ export const translations = {
     'briefings.modal_conclusion_placeholder': 'Record duty evaluation, elective surgery assignments, staff allocation, problem resolutions...',
     'briefings.save_btn': 'Save Briefing Record',
     'briefings.photo_modal_title': 'Daily Briefing Page Photo',
+
+    // Voice Dictation (STT)
+    'voice.start_btn': 'Dictate',
+    'voice.stop_btn': 'Stop',
+    'voice.start_label': 'Speech to text',
+    'voice.stop_label': 'Stop speech to text',
+    'voice.interim_prefix': 'Listening:',
+    'voice.error_permission': 'Microphone permission was denied in the browser.',
+    'voice.error_no_mic': 'No microphone device found.',
+    'voice.error_network': 'Network error during speech recognition.',
+    'voice.error_generic': 'Speech recognition failed. Please try again.',
 
     // Daily Tasks
     'tasks.title': 'Daily Tasks',

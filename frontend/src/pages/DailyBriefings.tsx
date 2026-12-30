@@ -33,6 +33,7 @@ import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
+import { VoiceDictationButton } from '../components/common/VoiceDictationButton';
 
 export const DailyBriefings: React.FC = () => {
   const { t, lang } = useTranslation();
@@ -62,6 +63,7 @@ export const DailyBriefings: React.FC = () => {
   const [fileUrl, setFileUrl] = useState('');
   const [externalLink, setExternalLink] = useState('');
   const [criticalNotes, setCriticalNotes] = useState('');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
 
   // 24h Metrics State
   const [metricEmergency, setMetricEmergency] = useState<number>(0);
@@ -116,6 +118,7 @@ export const DailyBriefings: React.FC = () => {
     setFileUrl('');
     setExternalLink('');
     setCriticalNotes('');
+    setVoiceError(null);
     setMetricEmergency(0);
     setMetricAdmitted(0);
     setMetricSurgeries(0);
@@ -944,9 +947,17 @@ export const DailyBriefings: React.FC = () => {
             )}
 
             <Form.Group className="mb-3">
-              <label className="wd-label">
-                {t('briefings.modal_conclusion_label', 'Ý Kiến Kết Luận & Chỉ Đạo Của Chủ Trì *')}
-              </label>
+              <div className="d-flex align-items-center justify-content-between mb-1.5">
+                <label className="wd-label mb-0">
+                  {t('briefings.modal_conclusion_label', 'Ý Kiến Kết Luận & Chỉ Đạo Của Chủ Trì *')}
+                </label>
+                <VoiceDictationButton
+                  active={showCreateModal}
+                  value={criticalNotes}
+                  onChange={setCriticalNotes}
+                  onError={setVoiceError}
+                />
+              </div>
               <textarea
                 rows={4}
                 required
@@ -955,6 +966,11 @@ export const DailyBriefings: React.FC = () => {
                 onChange={(e) => setCriticalNotes(e.target.value)}
                 className="wd-input w-100"
               />
+              {voiceError && (
+                <div className="small text-danger mt-1">
+                  {voiceError}
+                </div>
+              )}
             </Form.Group>
           </Modal.Body>
           <Modal.Footer className="border-top py-2.5" style={{ borderColor: 'var(--wd-border)' }}>

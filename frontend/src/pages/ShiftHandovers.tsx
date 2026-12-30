@@ -35,6 +35,7 @@ import { TheoryOfNextLoader } from '../components/common/TheoryOfNextLoader';
 import { ReportExportToolbar } from '../components/common/ReportExportToolbar';
 import { useTableControls } from '../hooks/useTableControls';
 import { SortableTh, TablePaginationBar } from '../components/common/DataTableControls';
+import { VoiceDictationButton } from '../components/common/VoiceDictationButton';
 
 export const ShiftHandovers: React.FC = () => {
   const queryClient = useQueryClient();
@@ -70,6 +71,7 @@ export const ShiftHandovers: React.FC = () => {
   const [fileUrl, setFileUrl] = useState('');
   const [externalLink, setExternalLink] = useState('');
   const [criticalNotes, setCriticalNotes] = useState('');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [formStatus, setFormStatus] = useState<HandoverStatus>('PENDING_SIGNATURE');
 
   // 1. Fetch Shift Handovers (category = SHIFT_HANDOVER)
@@ -132,6 +134,7 @@ export const ShiftHandovers: React.FC = () => {
     setFileUrl('');
     setExternalLink('');
     setCriticalNotes('');
+    setVoiceError(null);
     setFormStatus('PENDING_SIGNATURE');
   };
 
@@ -1115,17 +1118,25 @@ export const ShiftHandovers: React.FC = () => {
                 <label className="wd-label mb-0">
                   {t('handovers.section_notes', 'Tóm Tắt Tình Hình Bệnh Nhân Nặng & Y Lệnh Bàn Giao')}
                 </label>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-link text-primary p-0 text-decoration-none small fw-medium"
-                  style={{ fontSize: '12px' }}
-                  onClick={() => {
-                    const sbarTemplate = t('handovers.sbar_template');
-                    setCriticalNotes(prev => prev ? `${prev}\n\n${sbarTemplate}` : sbarTemplate);
-                  }}
-                >
-                  {t('handovers.insert_sbar_btn')}
-                </button>
+                <div className="d-flex align-items-center gap-2">
+                  <VoiceDictationButton
+                    active={showCreateModal}
+                    value={criticalNotes}
+                    onChange={setCriticalNotes}
+                    onError={setVoiceError}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-link text-primary p-0 text-decoration-none small fw-medium"
+                    style={{ fontSize: '12px' }}
+                    onClick={() => {
+                      const sbarTemplate = t('handovers.sbar_template');
+                      setCriticalNotes(prev => prev ? `${prev}\n\n${sbarTemplate}` : sbarTemplate);
+                    }}
+                  >
+                    {t('handovers.insert_sbar_btn')}
+                  </button>
+                </div>
               </div>
               <textarea
                 rows={5}
@@ -1134,6 +1145,11 @@ export const ShiftHandovers: React.FC = () => {
                 onChange={(e) => setCriticalNotes(e.target.value)}
                 className="wd-input w-100"
               />
+              {voiceError && (
+                <div className="small text-danger mt-1">
+                  {voiceError}
+                </div>
+              )}
             </Form.Group>
 
             {/* Equipment, Records & Patient Assets Verification Card */}
