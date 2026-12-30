@@ -136,7 +136,7 @@ export function isNightOrLongDuty(shift) {
   return s.includes('21:00') || s.includes('17:00') || e.includes('07:00') || e.includes('07:30');
 }
 
-function isStaffLicensedOnDate(emp, dateStr) {
+export function isStaffLicensedOnDate(emp, startDateStr, endDateStr = null) {
   if (emp.verified_license_count === undefined) return true;
   if (Number(emp.verified_license_count) <= 0) return false;
   if (emp.license_expiration_date) {
@@ -144,7 +144,8 @@ function isStaffLicensedOnDate(emp, dateStr) {
       emp.license_expiration_date instanceof Date
         ? emp.license_expiration_date.toISOString().slice(0, 10)
         : String(emp.license_expiration_date).slice(0, 10);
-    return expStr >= dateStr;
+    if (expStr < startDateStr) return false;
+    if (endDateStr && expStr < endDateStr) return false;
   }
   return true;
 }
@@ -322,9 +323,10 @@ export function verifyRosterInvariants({
   for (const s of shifts) {
     const emp = staffMap.get(s.staff_id);
     const sDate = String(s.start_time).slice(0, 10);
+    const eDate = s.end_time ? String(s.end_time).slice(0, 10) : sDate;
     const errors = [];
 
-    if (!emp || emp.is_unlicensed_for_window || !isStaffLicensedOnDate(emp, sDate)) {
+    if (!emp || emp.is_unlicensed_for_window || !isStaffLicensedOnDate(emp, sDate, eDate)) {
       cchnViolations += 1;
       errors.push('C1_CCHN_INVALID_OR_EXPIRED');
     }
@@ -560,6 +562,39 @@ function buildStaffWorkloadSummary(eligibleStaff, shifts, historyStatsMap, postN
   });
 }
 
+function sanitizeCrewObject(obj, fallback = { DOCTOR: 0, NURSE: 0, TECHNICIAN: 0 }) {
+  if (!obj || typeof obj !== 'object') return fallback;
+  const parseCount = (val, fb) => {
+    if (val === undefined || val === null || val === '') return fb;
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fb;
+    return Math.max(0, Math.floor(n));
+  };
+  return {
+    DOCTOR: parseCount(obj.DOCTOR ?? obj.min_doctors, fallback.DOCTOR || 0),
+    NURSE: parseCount(obj.NURSE ?? obj.min_nurses, fallback.NURSE || 0),
+    TECHNICIAN: parseCount(obj.TECHNICIAN ?? obj.min_technicians, fallback.TECHNICIAN || 0)
+  };
+}
+
+export function normalizeMinCrewByShift(raw, baseMinCrew) {
+  if (!raw || typeof raw !== 'object') return null;
+  const result = {};
+  for (const key of ['MORNING', 'AFTERNOON', 'NIGHT', 'ON_CALL']) {
+    if (raw[key] && typeof raw[key] === 'object') {
+      result[key] = sanitizeCrewObject(raw[key], baseMinCrew);
+    }
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}
+
+export function resolveSlotMinCrew(shiftType, baseMinCrew, minCrewByShift) {
+  if (!minCrewByShift) return baseMinCrew;
+  if (minCrewByShift[shiftType]) return minCrewByShift[shiftType];
+  if (shiftType === 'ON_CALL' && minCrewByShift.NIGHT) return minCrewByShift.NIGHT;
+  return baseMinCrew;
+}
+
 function buildCoverageMatrix(
   dates,
   templates,
@@ -573,7 +608,8 @@ function buildCoverageMatrix(
     excludeDateSet = new Set(),
     weekend24h = true,
     minDayOffice = 1,
-    postNightOffByDate = new Map()
+    postNightOffByDate = new Map(),
+    minCrewByShift = null
   } = options;
 
   if (rotationModel === 'HYBRID_OFFICE_NIGHT') {
@@ -597,9 +633,11 @@ function buildCoverageMatrix(
       const dutyNur = dutyMatching.filter((s) => normalizeRoleBucket(s.staff_role) === 'NURSE').length;
       const dutyTech = dutyMatching.filter((s) => normalizeRoleBucket(s.staff_role) === 'TECHNICIAN').length;
 
-      const reqDoc = minCrewConfig.DOCTOR || 0;
-      const reqNurse = minCrewConfig.NURSE || 0;
-      const reqTech = minCrewConfig.TECHNICIAN || 0;
+      const dutyShiftType = weekend24h && isOffDay ? 'ON_CALL' : 'NIGHT';
+      const dutyQuota = resolveSlotMinCrew(dutyShiftType, minCrewConfig, minCrewByShift);
+      const reqDoc = dutyQuota.DOCTOR || 0;
+      const reqNurse = dutyQuota.NURSE || 0;
+      const reqTech = dutyQuota.TECHNICIAN || 0;
       const dutyMet = useRoleMode
         ? dutyDoc >= reqDoc && dutyNur >= reqNurse && dutyTech >= reqTech
         : dutyMatching.length > 0;
@@ -626,13 +664,14 @@ function buildCoverageMatrix(
             status: officeShortfall ? 'UNDERSTAFFED' : 'OK'
           },
           {
-            shift_type: weekend24h && isOffDay ? 'ON_CALL' : 'NIGHT',
+            shift_type: dutyShiftType,
             doctors: dutyDoc,
             nurses: dutyNur,
             technicians: dutyTech,
             required_doctors: useRoleMode ? reqDoc : 0,
             required_nurses: useRoleMode ? reqNurse : 0,
             required_technicians: useRoleMode ? reqTech : 0,
+            total_required: useRoleMode ? reqDoc + reqNurse + reqTech : 0,
             total: dutyMatching.length,
             total_assigned: dutyMatching.length,
             backfilled_count: dutyMatching.filter(
@@ -656,9 +695,10 @@ function buildCoverageMatrix(
       const nurseCount = matching.filter((s) => normalizeRoleBucket(s.staff_role) === 'NURSE').length;
       const techCount = matching.filter((s) => normalizeRoleBucket(s.staff_role) === 'TECHNICIAN').length;
 
-      const reqDoc = minCrewConfig.DOCTOR || 0;
-      const reqNurse = minCrewConfig.NURSE || 0;
-      const reqTech = minCrewConfig.TECHNICIAN || 0;
+      const slotQuota = resolveSlotMinCrew(tpl.shift_type, minCrewConfig, minCrewByShift);
+      const reqDoc = slotQuota.DOCTOR || 0;
+      const reqNurse = slotQuota.NURSE || 0;
+      const reqTech = slotQuota.TECHNICIAN || 0;
       const isMet = useRoleMode
         ? docCount >= reqDoc && nurseCount >= reqNurse && techCount >= reqTech
         : matching.length > 0;
@@ -674,6 +714,7 @@ function buildCoverageMatrix(
         required_doctors: useRoleMode ? reqDoc : 0,
         required_nurses: useRoleMode ? reqNurse : 0,
         required_technicians: useRoleMode ? reqTech : 0,
+        total_required: useRoleMode ? reqDoc + reqNurse + reqTech : 0,
         total: matching.length,
         total_assigned: matching.length,
         backfilled_count: backfilledCount,
@@ -699,8 +740,9 @@ function evaluateCandidateFeasibility(emp, slot, state) {
     nightCountMap
   } = state;
 
-  if (!isStaffLicensedOnDate(emp, dateStr)) {
-    return { ok: false, gate: 'C1', reason: 'Chứng chỉ hành nghề hết hạn trước ngày trực.' };
+  const shiftEndDate = shiftEnd ? String(shiftEnd).slice(0, 10) : dateStr;
+  if (!isStaffLicensedOnDate(emp, dateStr, shiftEndDate)) {
+    return { ok: false, gate: 'C1', reason: 'Chứng chỉ hành nghề hết hạn trước khi kết thúc ca trực.' };
   }
   if (busySurgeSet.has(emp.employee_code)) {
     return { ok: false, gate: 'SURGE', reason: 'Đang khóa trong phiên điều động khẩn cấp.' };
@@ -877,6 +919,7 @@ export function runEligibleCyclicBaseline({
   existingShiftMap,
   busySurgeSet,
   minCrewConfig,
+  minCrewByShift = null,
   policyConstraints,
   useRoleMode,
   resolvedDeptCode,
@@ -960,8 +1003,9 @@ export function runEligibleCyclicBaseline({
         return;
       }
 
+      const slotQuota = resolveSlotMinCrew(tpl.shift_type, minCrewConfig, minCrewByShift);
       for (const roleKey of ['DOCTOR', 'NURSE', 'TECHNICIAN']) {
-        const needed = minCrewConfig[roleKey] || 0;
+        const needed = slotQuota[roleKey] || 0;
         if (needed <= 0) continue;
         const roleMembers = members.filter((m) => m.role_bucket === roleKey);
         let filled = 0;
@@ -1098,11 +1142,13 @@ export function validateCustomDraftRoster({
   resolvedDeptCode,
   rotationModel = '3CA_4KIP',
   minCrewConfig = null,
+  minCrewByShift = null,
   policyConstraints = {},
   exclude_dates = [],
   hybridConfig = {}
 }) {
   const effectiveMinCrew = minCrewConfig || MIN_CREW_PRESETS[resolvedDeptCode] || MIN_CREW_PRESETS.DEFAULT;
+  const normalizedCrewByShift = normalizeMinCrewByShift(minCrewByShift, effectiveMinCrew);
   const hasExplicitRoles = rawStaff.some((e) => e && e.role);
   const excludeDateSet = new Set((exclude_dates || []).map((d) => String(d).slice(0, 10)));
   const weekend24h = hybridConfig?.weekend_24h !== false;
@@ -1161,7 +1207,8 @@ export function validateCustomDraftRoster({
     rotationModel,
     excludeDateSet,
     weekend24h,
-    minDayOffice
+    minDayOffice,
+    minCrewByShift: normalizedCrewByShift
   });
   const staffWorkload = buildStaffWorkloadSummary(eligibleStaff, normalizedShifts, historyStatsMap);
   const fairness = computeRoleFairnessMetrics(normalizedShifts, eligibleStaff, historyStatsMap);
@@ -1216,6 +1263,10 @@ export function optimizeClinicalRoster(inputParams = {}) {
 
   const templates = buildAutoShiftTemplates(rotationModel, hybridConfig, customTemplates);
   const effectiveMinCrew = minCrew || MIN_CREW_PRESETS[resolvedDeptCode] || MIN_CREW_PRESETS.DEFAULT;
+  const normalizedCrewByShift = normalizeMinCrewByShift(
+    inputParams.minCrewByShift !== undefined ? inputParams.minCrewByShift : (inputParams.min_crew_by_shift ?? null),
+    effectiveMinCrew
+  );
   const hasExplicitRoles = rawStaff.some((e) => e && e.role);
   const lastDate = dates[dates.length - 1] || new Date().toISOString().slice(0, 10);
 
@@ -1353,8 +1404,9 @@ export function optimizeClinicalRoster(inputParams = {}) {
         return;
       }
 
+      const slotQuota = resolveSlotMinCrew(tpl.shift_type, effectiveMinCrew, normalizedCrewByShift);
       for (const roleKey of ['DOCTOR', 'NURSE', 'TECHNICIAN']) {
-        const required = Number(effectiveMinCrew[roleKey] || 0);
+        const required = Number(slotQuota[roleKey] || 0);
         if (required <= 0) continue;
         const roleMembers = eligibleStaff.filter(
           (e) => e.role_bucket === roleKey && e.assigned_team === preferredTeam
@@ -1876,6 +1928,7 @@ export function optimizeClinicalRoster(inputParams = {}) {
       existingShiftMap,
       busySurgeSet,
       minCrewConfig: effectiveMinCrew,
+      minCrewByShift: normalizedCrewByShift,
       policyConstraints,
       useRoleMode: hasExplicitRoles,
       resolvedDeptCode,
@@ -2034,8 +2087,10 @@ export function optimizeClinicalRoster(inputParams = {}) {
       excludeDateSet,
       weekend24h,
       minDayOffice,
-      postNightOffByDate
+      postNightOffByDate,
+      minCrewByShift: normalizedCrewByShift
     }),
+    min_crew_by_shift: normalizedCrewByShift,
     staff_workload: buildStaffWorkloadSummary(eligibleStaff, generatedShifts, historyStatsMap, postNightOffMap),
     optimization_metrics: {
       solver_name: 'Dynamic MRV + LCV + Ejection Repair + Bounded 2-Opt Swap',

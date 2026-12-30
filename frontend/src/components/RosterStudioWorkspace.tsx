@@ -199,6 +199,13 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     );
   }, [modalEmployees]);
 
+  const buildDefaultCrewByShift = (doc: number, nur: number, tech: number) => ({
+    MORNING: { DOCTOR: doc, NURSE: nur, TECHNICIAN: tech },
+    AFTERNOON: { DOCTOR: doc, NURSE: nur, TECHNICIAN: tech },
+    NIGHT: { DOCTOR: doc, NURSE: nur, TECHNICIAN: tech },
+    ON_CALL: { DOCTOR: doc, NURSE: nur, TECHNICIAN: tech }
+  });
+
   const [rotateForm, setRotateForm] = useState({
     rotation_model: '3CA_4KIP' as '3CA_4KIP' | '2CA_3KIP' | 'HYBRID_OFFICE_NIGHT',
     department_code: resolvedDefaultDept,
@@ -207,6 +214,8 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     min_doctors: 1,
     min_nurses: 1,
     min_technicians: 0,
+    use_per_shift_crew: false,
+    min_crew_by_shift: buildDefaultCrewByShift(1, 1, 0),
     enable_auto_backfill: true,
     hybrid_night_slot_mode: 'NIGHT_1630_0730' as 'NIGHT_21_07' | 'NIGHT_1630_0730',
     hybrid_weekend_24h: true,
@@ -497,6 +506,34 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
     }
   };
 
+  const getActivePerShiftKeys = (): Array<'MORNING' | 'AFTERNOON' | 'NIGHT' | 'ON_CALL'> => {
+    if (rotateForm.rotation_model === '2CA_3KIP') {
+      return ['MORNING', 'NIGHT'];
+    }
+    if (rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT') {
+      return rotateForm.hybrid_weekend_24h ? ['NIGHT', 'ON_CALL'] : ['NIGHT'];
+    }
+    return ['MORNING', 'AFTERNOON', 'NIGHT'];
+  };
+
+  const buildMinCrewByShiftPayload = () => {
+    if (!rotateForm.use_per_shift_crew) return undefined;
+    const payload: Record<string, { DOCTOR: number; NURSE: number; TECHNICIAN: number }> = {};
+    for (const key of getActivePerShiftKeys()) {
+      const q = rotateForm.min_crew_by_shift[key] || {
+        DOCTOR: rotateForm.min_doctors,
+        NURSE: rotateForm.min_nurses,
+        TECHNICIAN: rotateForm.min_technicians
+      };
+      payload[key] = {
+        DOCTOR: Math.max(0, Math.floor(Number(q.DOCTOR) || 0)),
+        NURSE: Math.max(0, Math.floor(Number(q.NURSE) || 0)),
+        TECHNICIAN: Math.max(0, Math.floor(Number(q.TECHNICIAN) || 0))
+      };
+    }
+    return payload;
+  };
+
   const buildCleanPolicyPayload = () => ({
     max_night_shifts_per_staff:
       policyConstraints.max_night_shifts_per_staff === ''
@@ -546,6 +583,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
         min_doctors: rotateForm.min_doctors,
         min_nurses: rotateForm.min_nurses,
         min_technicians: rotateForm.min_technicians,
+        min_crew_by_shift: buildMinCrewByShiftPayload(),
         enable_auto_backfill: rotateForm.enable_auto_backfill,
         policy_constraints: buildCleanPolicyPayload(),
         exclude_dates: rotateForm.exclude_dates,
@@ -584,6 +622,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
         min_doctors: rotateForm.min_doctors,
         min_nurses: rotateForm.min_nurses,
         min_technicians: rotateForm.min_technicians,
+        min_crew_by_shift: buildMinCrewByShiftPayload(),
         custom_shifts: customShifts,
         policy_constraints: buildCleanPolicyPayload(),
         exclude_dates: rotateForm.exclude_dates,
@@ -678,6 +717,7 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
         min_doctors: rotateForm.min_doctors,
         min_nurses: rotateForm.min_nurses,
         min_technicians: rotateForm.min_technicians,
+        min_crew_by_shift: buildMinCrewByShiftPayload(),
         enable_auto_backfill: rotateForm.enable_auto_backfill,
         policy_constraints: buildCleanPolicyPayload(),
         exclude_dates: rotateForm.exclude_dates,
@@ -1394,6 +1434,15 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                       setRotateForm((prev) => ({
                         ...prev,
                         ...restoredDraft.rotateForm,
+                        use_per_shift_crew: restoredDraft.rotateForm.use_per_shift_crew ?? false,
+                        min_crew_by_shift: {
+                          ...buildDefaultCrewByShift(
+                            restoredDraft.rotateForm.min_doctors,
+                            restoredDraft.rotateForm.min_nurses,
+                            restoredDraft.rotateForm.min_technicians
+                          ),
+                          ...(restoredDraft.rotateForm.min_crew_by_shift || {})
+                        },
                         hybrid_night_slot_mode: restoredDraft.rotateForm.hybrid_night_slot_mode || 'NIGHT_1630_0730',
                         hybrid_weekend_24h: restoredDraft.rotateForm.hybrid_weekend_24h ?? true,
                         hybrid_min_day_office: restoredDraft.rotateForm.hybrid_min_day_office ?? 1,
@@ -1673,10 +1722,16 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                               return (
                                 <td key={`${day.date}-${sl.shift_type}`} style={{ backgroundColor: bg, color }}>
                                   <div className="font-mono fw-semibold">
-                                    {t('roster.studio.cov_doc_short')} {sl.doctors} | {t('roster.studio.cov_nur_short')} {sl.nurses} | {t('roster.studio.cov_tech_short')} {sl.technicians}
+                                    {t('roster.studio.cov_doc_short')} {sl.doctors}
+                                    {sl.required_doctors !== undefined && sl.total_required > 0 ? `/${sl.required_doctors}` : ''} |{' '}
+                                    {t('roster.studio.cov_nur_short')} {sl.nurses}
+                                    {sl.required_nurses !== undefined && sl.total_required > 0 ? `/${sl.required_nurses}` : ''} |{' '}
+                                    {t('roster.studio.cov_tech_short')} {sl.technicians}
+                                    {sl.required_technicians !== undefined && sl.total_required > 0 ? `/${sl.required_technicians}` : ''}
                                   </div>
                                   <div style={{ fontSize: '10px' }}>
                                     {sl.team_code?.replace('TEAM_', t('roster.studio.cov_team_prefix'))} | {t('roster.studio.cov_total')} {sl.total}
+                                    {sl.total_required > 0 ? `/${sl.total_required}` : ''}
                                     {sl.backfilled_count > 0 ? ` (${t('roster.studio.cov_backfilled')} ${sl.backfilled_count})` : ''}
                                     {sl.status === 'UNDERSTAFFED' ? ` ${t('roster.studio.cov_understaffed')}` : ''}
                                   </div>
@@ -1896,6 +1951,11 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                                   min_doctors: preset.min_doctors,
                                   min_nurses: preset.min_nurses,
                                   min_technicians: preset.min_technicians,
+                                  min_crew_by_shift: buildDefaultCrewByShift(
+                                    preset.min_doctors,
+                                    preset.min_nurses,
+                                    preset.min_technicians
+                                  ),
                                   hybrid_night_slot_mode: preset.night_slot_mode || prev.hybrid_night_slot_mode,
                                   hybrid_weekend_24h:
                                     preset.weekend_24h !== undefined ? preset.weekend_24h : prev.hybrid_weekend_24h
@@ -1946,62 +2006,201 @@ export const RosterStudioWorkspace: React.FC<RosterStudioWorkspaceProps> = ({
                     </div>
 
                     <div className="p-2.5 rounded-2 border bg-light d-flex flex-column gap-2">
-                      <div className="fw-semibold text-dark small" style={{ fontSize: '12px' }}>
-                        {t('roster.studio.min_crew_title')}
+                      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div className="fw-semibold text-dark small" style={{ fontSize: '12px' }}>
+                          {t('roster.studio.min_crew_title')}
+                        </div>
+                        <Form.Check
+                          type="switch"
+                          id={`per-shift-crew-toggle-${isModalMode ? 'modal' : 'hr'}`}
+                          label={t('roster.studio.per_shift_toggle')}
+                          checked={rotateForm.use_per_shift_crew}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setRotateForm((prev) => ({
+                              ...prev,
+                              use_per_shift_crew: checked,
+                              min_crew_by_shift: checked
+                                ? buildDefaultCrewByShift(prev.min_doctors, prev.min_nurses, prev.min_technicians)
+                                : prev.min_crew_by_shift
+                            }));
+                          }}
+                          className="small text-primary mb-0"
+                          style={{ fontSize: '11.5px' }}
+                        />
                       </div>
-                      <div className="row g-2">
-                        <div className="col-4">
-                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
-                            {t('roster.studio.min_doc')}
-                          </Form.Label>
-                          <Form.Control
-                            type="number"
-                            min={0}
-                            max={10}
-                            size="sm"
-                            value={rotateForm.min_doctors}
-                            onChange={(e) =>
-                              setRotateForm({ ...rotateForm, min_doctors: Math.max(0, Number(e.target.value) || 0) })
-                            }
-                            className="font-mono"
-                          />
+
+                      {!rotateForm.use_per_shift_crew ? (
+                        <div className="row g-2">
+                          <div className="col-4">
+                            <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
+                              {t('roster.studio.min_doc')}
+                            </Form.Label>
+                            <Form.Control
+                              type="number"
+                              min={0}
+                              max={20}
+                              size="sm"
+                              value={rotateForm.min_doctors}
+                              onChange={(e) =>
+                                setRotateForm({ ...rotateForm, min_doctors: Math.max(0, Number(e.target.value) || 0) })
+                              }
+                              className="font-mono"
+                            />
+                          </div>
+                          <div className="col-4">
+                            <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
+                              {t('roster.studio.min_nur')}
+                            </Form.Label>
+                            <Form.Control
+                              type="number"
+                              min={0}
+                              max={20}
+                              size="sm"
+                              value={rotateForm.min_nurses}
+                              onChange={(e) =>
+                                setRotateForm({ ...rotateForm, min_nurses: Math.max(0, Number(e.target.value) || 0) })
+                              }
+                              className="font-mono"
+                            />
+                          </div>
+                          <div className="col-4">
+                            <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
+                              {t('roster.studio.min_tech')}
+                            </Form.Label>
+                            <Form.Control
+                              type="number"
+                              min={0}
+                              max={20}
+                              size="sm"
+                              value={rotateForm.min_technicians}
+                              onChange={(e) =>
+                                setRotateForm({
+                                  ...rotateForm,
+                                  min_technicians: Math.max(0, Number(e.target.value) || 0)
+                                })
+                              }
+                              className="font-mono"
+                            />
+                          </div>
                         </div>
-                        <div className="col-4">
-                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
-                            {t('roster.studio.min_nur')}
-                          </Form.Label>
-                          <Form.Control
-                            type="number"
-                            min={0}
-                            max={10}
-                            size="sm"
-                            value={rotateForm.min_nurses}
-                            onChange={(e) =>
-                              setRotateForm({ ...rotateForm, min_nurses: Math.max(0, Number(e.target.value) || 0) })
-                            }
-                            className="font-mono"
-                          />
+                      ) : (
+                        <div className="d-flex flex-column gap-1.5" data-testid="per-shift-crew-matrix">
+                          <div className="text-muted" style={{ fontSize: '11px' }}>
+                            {t('roster.studio.per_shift_hint')}
+                          </div>
+                          <div className="table-responsive">
+                            <table className="table table-sm table-bordered align-middle mb-0 bg-white" style={{ fontSize: '11.5px' }}>
+                              <thead className="table-light">
+                                <tr>
+                                  <th>{t('roster.studio.per_shift_shift_col')}</th>
+                                  <th className="text-center" style={{ width: '74px' }}>{t('roster.studio.per_shift_doc_col')}</th>
+                                  <th className="text-center" style={{ width: '74px' }}>{t('roster.studio.per_shift_nur_col')}</th>
+                                  <th className="text-center" style={{ width: '74px' }}>{t('roster.studio.per_shift_tech_col')}</th>
+                                  <th className="text-center" style={{ width: '68px' }}>{t('roster.studio.per_shift_total_col')}</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {getActivePerShiftKeys().map((shiftKey) => {
+                                  const quota = rotateForm.min_crew_by_shift[shiftKey] || {
+                                    DOCTOR: rotateForm.min_doctors,
+                                    NURSE: rotateForm.min_nurses,
+                                    TECHNICIAN: rotateForm.min_technicians
+                                  };
+                                  const total = quota.DOCTOR + quota.NURSE + quota.TECHNICIAN;
+                                  const label =
+                                    rotateForm.rotation_model === '2CA_3KIP'
+                                      ? shiftKey === 'MORNING'
+                                        ? t('roster.studio.per_shift_day_10h')
+                                        : t('roster.studio.per_shift_night_14h')
+                                      : rotateForm.rotation_model === 'HYBRID_OFFICE_NIGHT'
+                                        ? shiftKey === 'ON_CALL'
+                                          ? t('roster.studio.per_shift_oncall_24h')
+                                          : t('roster.studio.per_shift_night_hybrid')
+                                        : shiftKey === 'MORNING'
+                                          ? t('roster.studio.per_shift_morning')
+                                          : shiftKey === 'AFTERNOON'
+                                            ? t('roster.studio.per_shift_afternoon')
+                                            : t('roster.studio.per_shift_night');
+
+                                  const updateCell = (role: 'DOCTOR' | 'NURSE' | 'TECHNICIAN', val: number) => {
+                                    setRotateForm((prev) => ({
+                                      ...prev,
+                                      min_crew_by_shift: {
+                                        ...prev.min_crew_by_shift,
+                                        [shiftKey]: {
+                                          ...(prev.min_crew_by_shift[shiftKey] || {
+                                            DOCTOR: prev.min_doctors,
+                                            NURSE: prev.min_nurses,
+                                            TECHNICIAN: prev.min_technicians
+                                          }),
+                                          [role]: Math.max(0, Math.min(20, Math.floor(Number(val) || 0)))
+                                        }
+                                      }
+                                    }));
+                                  };
+
+                                  return (
+                                    <tr key={shiftKey} data-testid={`per-shift-row-${shiftKey}`}>
+                                      <td className="fw-medium text-dark">{label}</td>
+                                      <td>
+                                        <Form.Control
+                                          type="number"
+                                          min={0}
+                                          max={20}
+                                          size="sm"
+                                          aria-label={`${label} ${t('roster.studio.per_shift_doc_col')}`}
+                                          value={quota.DOCTOR}
+                                          onChange={(e) => updateCell('DOCTOR', Number(e.target.value))}
+                                          className="font-mono text-center px-1"
+                                        />
+                                      </td>
+                                      <td>
+                                        <Form.Control
+                                          type="number"
+                                          min={0}
+                                          max={20}
+                                          size="sm"
+                                          aria-label={`${label} ${t('roster.studio.per_shift_nur_col')}`}
+                                          value={quota.NURSE}
+                                          onChange={(e) => updateCell('NURSE', Number(e.target.value))}
+                                          className="font-mono text-center px-1"
+                                        />
+                                      </td>
+                                      <td>
+                                        <Form.Control
+                                          type="number"
+                                          min={0}
+                                          max={20}
+                                          size="sm"
+                                          aria-label={`${label} ${t('roster.studio.per_shift_tech_col')}`}
+                                          value={quota.TECHNICIAN}
+                                          onChange={(e) => updateCell('TECHNICIAN', Number(e.target.value))}
+                                          className="font-mono text-center px-1"
+                                        />
+                                      </td>
+                                      <td className="text-center">
+                                        <span
+                                          className="badge bg-primary-subtle text-primary border border-primary-subtle font-mono"
+                                          data-testid={`per-shift-total-${shiftKey}`}
+                                        >
+                                          {total}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                          {!rotateForm.enable_auto_backfill && (
+                            <div className="text-warning-emphasis" style={{ fontSize: '11px' }}>
+                              {t('roster.studio.per_shift_backfill_warn')}
+                            </div>
+                          )}
                         </div>
-                        <div className="col-4">
-                          <Form.Label className="small text-muted mb-0.5" style={{ fontSize: '11px' }}>
-                            {t('roster.studio.min_tech')}
-                          </Form.Label>
-                          <Form.Control
-                            type="number"
-                            min={0}
-                            max={10}
-                            size="sm"
-                            value={rotateForm.min_technicians}
-                            onChange={(e) =>
-                              setRotateForm({
-                                ...rotateForm,
-                                min_technicians: Math.max(0, Number(e.target.value) || 0)
-                              })
-                            }
-                            className="font-mono"
-                          />
-                        </div>
-                      </div>
+                      )}
+
                       <Form.Check
                         type="checkbox"
                         id={`auto-backfill-toggle-${isModalMode ? 'modal' : 'hr'}`}

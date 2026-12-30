@@ -20,6 +20,10 @@ export interface PersistedRosterDraftPayload {
     min_doctors: number;
     min_nurses: number;
     min_technicians: number;
+    use_per_shift_crew?: boolean;
+    min_crew_by_shift?: Partial<
+      Record<'MORNING' | 'AFTERNOON' | 'NIGHT' | 'ON_CALL', { DOCTOR: number; NURSE: number; TECHNICIAN: number }>
+    >;
     enable_auto_backfill: boolean;
     hybrid_night_slot_mode?: 'NIGHT_21_07' | 'NIGHT_1630_0730';
     hybrid_weekend_24h?: boolean;

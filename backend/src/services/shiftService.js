@@ -725,6 +725,7 @@ export const shiftService = {
       min_doctors,
       min_nurses,
       min_technicians,
+      min_crew_by_shift = null,
       enable_auto_backfill = true,
       include_benchmark = true,
       custom_shifts = null,
@@ -796,10 +797,13 @@ export const shiftService = {
                 (SELECT COUNT(*) FROM Medical_Licenses ml
                  WHERE ml.employee_id = e.id
                    AND ml.verification_status = 'VERIFIED'
-                   AND ml.expiration_date >= ?) AS verified_license_count
+                   AND ml.expiration_date >= ?) AS verified_license_count,
+                (SELECT MAX(ml2.expiration_date) FROM Medical_Licenses ml2
+                 WHERE ml2.employee_id = e.id
+                   AND ml2.verification_status = 'VERIFIED') AS license_expiration_date
          FROM Employees e
          WHERE e.employee_code IN (?)`,
-        [end_date, manualCodes]
+        [start_date, manualCodes]
       );
       rawStaff = Array.isArray(empRes) && Array.isArray(empRes[0]) ? empRes[0] : [];
       if (rawStaff.length === 0) {
@@ -813,7 +817,7 @@ export const shiftService = {
                  WHERE ml.employee_id = e.id
                    AND ml.verification_status = 'VERIFIED'
                    AND ml.expiration_date >= ?) AS verified_license_count,
-                (SELECT MIN(ml2.expiration_date) FROM Medical_Licenses ml2
+                (SELECT MAX(ml2.expiration_date) FROM Medical_Licenses ml2
                  WHERE ml2.employee_id = e.id
                    AND ml2.verification_status = 'VERIFIED') AS license_expiration_date,
                 (SELECT COUNT(*) FROM Surge_Dispatches sd
@@ -823,7 +827,7 @@ export const shiftService = {
          FROM Employees e
          WHERE e.employee_code IN (?)
            AND e.status = 'ACTIVE'`,
-        [end_date, targetCodes]
+        [start_date, targetCodes]
       );
       rawStaff = selectedRows || [];
     } else {
@@ -833,7 +837,7 @@ export const shiftService = {
                  WHERE ml.employee_id = e.id
                    AND ml.verification_status = 'VERIFIED'
                    AND ml.expiration_date >= ?) AS verified_license_count,
-                (SELECT MIN(ml2.expiration_date) FROM Medical_Licenses ml2
+                (SELECT MAX(ml2.expiration_date) FROM Medical_Licenses ml2
                  WHERE ml2.employee_id = e.id
                    AND ml2.verification_status = 'VERIFIED') AS license_expiration_date,
                 (SELECT COUNT(*) FROM Surge_Dispatches sd
@@ -843,7 +847,7 @@ export const shiftService = {
          FROM Employees e
          WHERE e.department_code = ?
            AND e.status = 'ACTIVE'`,
-        [end_date, resolvedDeptCode]
+        [start_date, resolvedDeptCode]
       );
       rawStaff = allDeptRows || [];
     }
@@ -1006,6 +1010,7 @@ export const shiftService = {
         resolvedDeptCode,
         rotationModel: normalizedModel,
         minCrewConfig: customMinCrew,
+        minCrewByShift: min_crew_by_shift,
         policyConstraints: policy_constraints || {},
         exclude_dates,
         hybridConfig: hybrid_config || {}
@@ -1145,6 +1150,7 @@ export const shiftService = {
       department_code: resolvedDeptCode,
       rotation_model: normalizedModel,
       min_crew: minCrewConfig,
+      min_crew_by_shift,
       leaveMap,
       existingShiftMap,
       historyStatsMap,
@@ -1211,6 +1217,7 @@ export const shiftService = {
         decision_explanations: optimized.decision_explanations,
         audit: optimized.audit,
         coverage_matrix: optimized.coverage_matrix,
+        min_crew_by_shift: optimized.min_crew_by_shift,
         staff_workload: optimized.staff_workload,
         optimization_metrics: optimized.optimization_metrics,
         benchmark: optimized.benchmark,
@@ -1273,6 +1280,7 @@ export const shiftService = {
       min_doctors = null,
       min_nurses = null,
       min_technicians = null,
+      min_crew_by_shift = null,
       custom_shifts = [],
       policy_constraints = {},
       expected_shift_count_snapshot = null,
@@ -1297,7 +1305,7 @@ export const shiftService = {
                WHERE ml.employee_id = e.id
                  AND ml.verification_status = 'VERIFIED'
                  AND ml.expiration_date >= ?) AS verified_license_count,
-              (SELECT MIN(ml2.expiration_date) FROM Medical_Licenses ml2
+              (SELECT MAX(ml2.expiration_date) FROM Medical_Licenses ml2
                WHERE ml2.employee_id = e.id
                  AND ml2.verification_status = 'VERIFIED') AS license_expiration_date,
               (SELECT COUNT(*) FROM Surge_Dispatches sd
@@ -1307,7 +1315,7 @@ export const shiftService = {
        FROM Employees e
        WHERE (e.department_code = ? OR e.employee_code IN (?))
          AND e.status = 'ACTIVE'`,
-      [end_date, resolvedDeptCode, staffCodesFromDraft.length > 0 ? staffCodesFromDraft : ['__NONE__']]
+      [start_date, resolvedDeptCode, staffCodesFromDraft.length > 0 ? staffCodesFromDraft : ['__NONE__']]
     );
 
     const rawStaff = deptStaff || [];
@@ -1441,6 +1449,7 @@ export const shiftService = {
       resolvedDeptCode,
       rotationModel: rotation_model,
       minCrewConfig,
+      minCrewByShift: min_crew_by_shift,
       policyConstraints: policy_constraints || {},
       exclude_dates,
       hybridConfig: hybrid_config || {}

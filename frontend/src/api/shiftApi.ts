@@ -97,6 +97,15 @@ export interface ShiftFilters {
   date?: string;
 }
 
+export interface ShiftCrewQuota {
+  DOCTOR: number;
+  NURSE: number;
+  TECHNICIAN: number;
+}
+
+export type MinCrewByShiftKey = 'MORNING' | 'AFTERNOON' | 'NIGHT' | 'ON_CALL';
+export type MinCrewByShiftMap = Partial<Record<MinCrewByShiftKey, ShiftCrewQuota>>;
+
 export const shiftApi = {
   getAll: async (filters?: ShiftFilters) => {
     const res = await axiosClient.get('/shifts', { params: filters });
@@ -143,6 +152,7 @@ export const shiftApi = {
     min_doctors?: number;
     min_nurses?: number;
     min_technicians?: number;
+    min_crew_by_shift?: MinCrewByShiftMap | null;
     enable_auto_backfill?: boolean;
     include_benchmark?: boolean;
     exclude_dates?: string[];
@@ -186,6 +196,7 @@ export const shiftApi = {
     min_doctors?: number;
     min_nurses?: number;
     min_technicians?: number;
+    min_crew_by_shift?: MinCrewByShiftMap | null;
     custom_shifts: any[];
     policy_constraints?: any;
     exclude_dates?: string[];
